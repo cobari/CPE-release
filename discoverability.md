@@ -8,16 +8,15 @@ The publication target is the `main` branch's `/docs` folder at
 `https://cobari.github.io/CPE-release/`. Check the Pages build and the published URLs
 to confirm deployment. Search Console ownership verification is a separate step.
 
-## GitHub About box (pending v3.3 publication)
+## GitHub About box
 
-Target settings for `gh repo view cobari/CPE-release` (GitHub About update awaits explicit user publication instruction):
+The public repository lists these settings for v3.3.
 
 - **Description**: `Classic Pattern Explorer (CPE): Desktop, CLI, and MCP pattern search for Literary Sinitic (Classical Chinese), with 19 online source connections and local text imports.`
 - **Topics** (10): `literary-sinitic`, `classical-chinese`, `digital-humanities`,
   `itkc`, `cbeta`, `korean-studies`, `sinology`, `corpus-linguistics`, `hanja`,
   `python`.
-- **Website**: `https://cobari.github.io/CPE-release/`. Set this repository field
-  after the pages answer at that address.
+- **Website**: `https://cobari.github.io/CPE-release/`.
 
 ## Project pages (GitHub Pages)
 
@@ -36,7 +35,7 @@ Target settings for `gh repo view cobari/CPE-release` (GitHub About update await
   If the repository is renamed or a custom domain is added, every page and the
   sitemap must be changed together, or search engines are pointed at missing pages.
 - **What the pages say**:
-  - The 24 static pages, `SoftwareApplication` JSON-LD, and `CITATION.cff` describe `v3.3` (six interface languages, 19 online sources including Digital Engishiki, SHIPS 7-database selector, Pattern DSL visual builder, and Review Notebook). Package metadata (`pyproject.toml`, `release.json` with `v3.3` binary SHA-256 hashes), GitHub About update, Pages push, GitHub Release creation, and Zenodo DOI minting await user publication instruction.
+  - The 24 static pages, `SoftwareApplication` JSON-LD, and `CITATION.cff` describe `v3.3` (six interface languages, 19 online sources including Digital Engishiki, SHIPS 7-database selector, Pattern DSL visual builder, and Review Notebook). [The published GitHub Release](https://github.com/cobari/CPE-release/releases/tag/v3.3) is recorded in [`release.json`](release.json) with the release date, source snapshot, and binary SHA-256 hashes.
   - The landing-page titles, meta descriptions, and topic guides highlight flagship database coverage (ITKC, Sillok, Kyujanggak, NDL OCR, SAT, CBETA, DocuSky, Việt Điện) and `v3.3` capabilities (Digital Engishiki as the 19th online source, SHIPS 7-database selector, Pattern DSL builder, and Review Notebook) while preserving provider limits and non-affiliation notices.
   - Local full texts, provider-returned excerpts and source-linked references remain distinct; a source connection is not complete corpus coverage. Indexing of a page is requested only after that page answers 200.
 - **No external requests**: no analytics, tracker, remote font or remote script.
@@ -86,14 +85,16 @@ Target settings for `gh repo view cobari/CPE-release` (GitHub About update await
   confirm Search Console discovers all **24 URLs**, and run URL Inspection on `/vi/`
   and each newly added or updated guide page after confirming HTTP 200.
 
-## v3.3 release-bump & Zenodo DOI checklist
+## Release updates and Zenodo DOI checklist
 
-Static site copy (24 pages), `SoftwareApplication` JSON-LD, `CITATION.cff`, and this file are updated for `v3.3` (19 online sources). Remaining publication steps await explicit user publication instruction:
-1. Update `pyproject.toml` and `release.json` in `CPE-release` from `3.2` / `v3.2` to `3.3` / `v3.3` with the actual `v3.3` binary SHA-256 hashes and source snapshot.
-2. Confirm the six landing pages (`docs/index.html` and `docs/{ko,ja,zh-hans,zh-hant,vi}/index.html`) and 18 topic guide pages (`databases/`, `patterns/`, `mcp/`) match `v3.3`; update the 24 PNG preview/OG captures if the GUI screenshots change.
-3. Update GitHub About box description to `19 online source connections` (and add `mcp` / `model-context-protocol` topics if desired).
-4. Run `python scripts/check_site_bundle.py local-space/site-refresh/cpe-release/docs` after `pyproject.toml` and `release.json` are bumped to `3.3`, and confirm 24 URLs pass before pushing to GitHub Pages (`main` `/docs`).
-5. **Zenodo DOI**: Enable `cobari/CPE-release` in Zenodo before creating the `v3.3` GitHub Release so Zenodo mints a DOI on release publication; then record the minted `doi:` field in `CITATION.cff`. All live actions (Pages push, GitHub About update, GitHub Release creation, and Zenodo DOI minting) await user publication instruction.
+`release.json` records v3.3 as published on 2026-11-28 with 19 online sources.
+Use this checklist when preparing a subsequent release.
+
+1. Update `pyproject.toml` and `release.json` with the new version, tag, binary SHA-256 hashes and source snapshot.
+2. Confirm the six landing pages (`docs/index.html` and `docs/{ko,ja,zh-hans,zh-hant,vi}/index.html`) and 18 topic guide pages (`databases/`, `patterns/`, `mcp/`) match the release. Update the 24 PNG preview and Open Graph captures when the GUI screenshots change.
+3. Update the GitHub About description when the online source count or published capabilities change.
+4. From the development repository, run `python scripts/check_site_bundle.py <distribution-checkout>/docs --snapshot-root <snapshot-checkout>` and confirm that the 24 URLs pass. Use the distribution checkout as the snapshot for an unpublished candidate and the release tag checkout for a published release.
+5. Before an authorized GitHub Release publication, verify the Zenodo repository integration if a DOI is planned. Record the DOI in `CITATION.cff` after Zenodo supplies it. Pages pushes, GitHub About changes, release publication, and Zenodo integration changes require explicit user authorization.
 - **Performance review**: read the Performance report by query, country and page to
   see which real queries surface which language page. Treat the numbers as
   observation only; they do not promise traffic or ranking, and passing local
