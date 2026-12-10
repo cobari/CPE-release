@@ -3,6 +3,7 @@
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://cobari.github.io/CPE-release/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/"/>
@@ -13,6 +14,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/ko/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/"/>
@@ -23,6 +25,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/ja/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/"/>
@@ -33,6 +36,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/zh-hans/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/"/>
@@ -43,6 +47,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/zh-hant/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/"/>
@@ -53,6 +58,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/vi/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/"/>
@@ -63,6 +69,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/databases/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/databases/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/databases/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/databases/"/>
@@ -73,6 +80,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/ko/databases/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/databases/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/databases/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/databases/"/>
@@ -83,6 +91,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/ja/databases/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/databases/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/databases/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/databases/"/>
@@ -93,6 +102,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/zh-hans/databases/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/databases/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/databases/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/databases/"/>
@@ -103,6 +113,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/zh-hant/databases/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/databases/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/databases/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/databases/"/>
@@ -113,6 +124,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/vi/databases/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/databases/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/databases/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/databases/"/>
@@ -123,6 +135,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/patterns/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/patterns/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/patterns/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/patterns/"/>
@@ -133,6 +146,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/ko/patterns/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/patterns/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/patterns/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/patterns/"/>
@@ -143,6 +157,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/ja/patterns/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/patterns/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/patterns/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/patterns/"/>
@@ -153,6 +168,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/zh-hans/patterns/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/patterns/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/patterns/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/patterns/"/>
@@ -163,6 +179,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/zh-hant/patterns/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/patterns/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/patterns/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/patterns/"/>
@@ -173,6 +190,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/vi/patterns/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/patterns/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/patterns/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/patterns/"/>
@@ -183,6 +201,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/mcp/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/mcp/"/>
@@ -193,6 +212,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/ko/mcp/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/mcp/"/>
@@ -203,6 +223,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/ja/mcp/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/mcp/"/>
@@ -213,6 +234,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/zh-hans/mcp/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/mcp/"/>
@@ -223,6 +245,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/zh-hant/mcp/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/mcp/"/>
@@ -233,6 +256,7 @@
   </url>
   <url>
     <loc>https://cobari.github.io/CPE-release/vi/mcp/</loc>
+    <lastmod>2026-12-11</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/"/>
     <xhtml:link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/"/>
     <xhtml:link rel="alternate" hreflang="ja" href="https://cobari.github.io/CPE-release/ja/mcp/"/>

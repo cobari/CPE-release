@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
-  <title>汉文句式检索流程与常见问题（以…爲·雖…而·模式 DSL）｜Classic Pattern Explorer</title>
-  <meta name="description" content="介绍单项检索、组合检索（以…爲、雖…而、非…不）、模式 DSL 语法、结构线索分组、原文不转换原则与常见问题解答。">
+  <title>汉文句式检索与FAQ (以…爲・雖…而・DSL)｜CPE</title>
+  <meta name="description" content="使用单项检索、组合检索与模式DSL定位以…爲、雖…而、非…不等句式，在不改动原文的前提下进行异体字比对与研读记录。">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/zh-hans/patterns/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/patterns/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/patterns/">
@@ -17,8 +17,8 @@
   <link rel="alternate" hreflang="x-default" href="https://cobari.github.io/CPE-release/patterns/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
-  <meta property="og:title" content="汉文句式检索流程与常见问题（以…爲·雖…而·模式 DSL）｜Classic Pattern Explorer">
-  <meta property="og:description" content="介绍单项检索、组合检索（以…爲、雖…而、非…不）、模式 DSL 语法、结构线索分组、原文不转换原则与常见问题解答。">
+  <meta property="og:title" content="汉文句式检索与FAQ (以…爲・雖…而・DSL)｜CPE">
+  <meta property="og:description" content="使用单项检索、组合检索与模式DSL定位以…爲、雖…而、非…不等句式，在不改动原文的前提下进行异体字比对与研读记录。">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/zh-hans/patterns/">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:locale:alternate" content="en_US">
@@ -31,11 +31,11 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Classic Pattern Explorer 检索界面（简体中文）。">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="汉文句式检索流程与常见问题（以…爲·雖…而·模式 DSL）｜Classic Pattern Explorer">
-  <meta name="twitter:description" content="介绍单项检索、组合检索（以…爲、雖…而、非…不）、模式 DSL 语法、结构线索分组、原文不转换原则与常见问题解答。">
+  <meta name="twitter:title" content="汉文句式检索与FAQ (以…爲・雖…而・DSL)｜CPE">
+  <meta name="twitter:description" content="使用单项检索、组合检索与模式DSL定位以…爲、雖…而、非…不等句式，在不改动原文的前提下进行异体字比对与研读记录。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hans.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 检索界面（简体中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"汉文（文言文）句式检索流程与常见问题","description":"介绍单项检索、组合检索（以…爲、雖…而、非…不）、模式 DSL 语法、结构线索分组、原文不转换原则与常见问题解答。","url":"https://cobari.github.io/CPE-release/zh-hans/patterns/","inLanguage":"zh-Hans","author":{"@type":"Person","name":"cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"汉文（文言文）句式检索流程与常见问题","description":"使用单项检索、组合检索与模式DSL定位以…爲、雖…而、非…不等句式，在不改动原文的前提下进行异体字比对与研读记录。","url":"https://cobari.github.io/CPE-release/zh-hans/patterns/","inLanguage":"zh-Hans","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hans.png","datePublished":"2026-11-28","dateModified":"2026-12-11","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hans/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概览","item":"https://cobari.github.io/CPE-release/zh-hans/"},{"@type":"ListItem","position":2,"name":"句式检索与FAQ","item":"https://cobari.github.io/CPE-release/zh-hans/patterns/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"为什么部分在线数据库返回 0 条结果或拒绝包含空格的检索词？","acceptedAnswer":{"@type":"Answer","text":"实录、韩国史数据库、NAHF、NRICH、ITH、SAT、AKS、THDL、CSID、CanD、奎章阁、SHIPS、数字延喜式等公开检索入口仅接受不含空格、引号或运算符的连续词语；NDL 则要求至少 2 个字符。无结果仅表示当前返回切片未命中，不能证明全库无此用例。"}},{"@type":"Question","name":"“可能性较高/较低”分组是否代表程序给出了语法判断？","acceptedAnswer":{"@type":"Answer","text":"不是。组合检索的分组（以及模式 DSL 中的“已匹配”/“需核查”）仅依据是否跳过更近的第二要素或是否跨越分句标点等结构线索排序，不能替代研究者的原文研读与语法判断。"}},{"@type":"Question","name":"切换界面语言会改变原文的繁简字体或异体字吗？","acceptedAnswer":{"@type":"Answer","text":"不会。在简体中文、繁体中文、韩语、日语、越南语和英语之间切换仅改变软件界面文字，绝不改写或转换原文用字与标点。"}},{"@type":"Question","name":"本地文件夹中的 .docx 或 .pdf 文件为什么无法读取？","acceptedAnswer":{"@type":"Answer","text":"本地资料库仅扫描 UTF-8 纯文本（.txt、.md）以及程序导入生成的 .texts.jsonl 文件。请先将 Word 或 PDF 文档另存为 UTF-8 纯文本（.txt）。"}},{"@type":"Question","name":"能否导出检索结果和研读记录用于论文引用或统计？","acceptedAnswer":{"@type":"Answer","text":"可以。桌面端导出功能（CSV/JSONL 及 .meta.json 来源元数据）、命令行（cpe match）及研读笔记均支持导出当前结果与笔记。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -129,7 +129,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         </article>
         <article class="method-item">
           <h3>研读笔记与候选对比</h3>
-          <p>可将本地或在线卡片中的用例存入研读笔记，记录审核状态、批注与来源字段并对照查看。</p>
+          <p>可将本地或在线卡片中的用例存入研读笔记，记录审核状态、批注与来源字段并对照查看。 另支持基于异体字表的<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">2–4 条候选对勘流程</a>。</p>
         </article>
         <article class="method-item">
           <h3>截断边界省略号（…）</h3>

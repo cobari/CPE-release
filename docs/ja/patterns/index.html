@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
-  <title>漢文の文型検索手順・FAQ（以…爲・雖…而・パターンDSL）｜Classic Pattern Explorer</title>
-  <meta name="description" content="単一検索、複合検索（以…爲・雖…而・非…不）、パターンDSLの記述法、構造的な手がかり分類、原文非変換ポリシーとよくある質問をまとめました。">
+  <title>漢文文型検索・FAQ (以…爲・雖…而・DSL)｜CPE</title>
+  <meta name="description" content="以…爲・雖…而・非…不などの文型を単一検索・複合検索・パターンDSLで探し、原文を改変せず異体字照合や検討ノートで確認する手順とFAQ。">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/ja/patterns/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/patterns/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/patterns/">
@@ -17,8 +17,8 @@
   <link rel="alternate" hreflang="x-default" href="https://cobari.github.io/CPE-release/patterns/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
-  <meta property="og:title" content="漢文の文型検索手順・FAQ（以…爲・雖…而・パターンDSL）｜Classic Pattern Explorer">
-  <meta property="og:description" content="単一検索、複合検索（以…爲・雖…而・非…不）、パターンDSLの記述法、構造的な手がかり分類、原文非変換ポリシーとよくある質問をまとめました。">
+  <meta property="og:title" content="漢文文型検索・FAQ (以…爲・雖…而・DSL)｜CPE">
+  <meta property="og:description" content="以…爲・雖…而・非…不などの文型を単一検索・複合検索・パターンDSLで探し、原文を改変せず異体字照合や検討ノートで確認する手順とFAQ。">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/ja/patterns/">
   <meta property="og:locale" content="ja_JP">
   <meta property="og:locale:alternate" content="en_US">
@@ -31,11 +31,11 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="漢文の文型検索手順・FAQ（以…爲・雖…而・パターンDSL）｜Classic Pattern Explorer">
-  <meta name="twitter:description" content="単一検索、複合検索（以…爲・雖…而・非…不）、パターンDSLの記述法、構造的な手がかり分類、原文非変換ポリシーとよくある質問をまとめました。">
+  <meta name="twitter:title" content="漢文文型検索・FAQ (以…爲・雖…而・DSL)｜CPE">
+  <meta name="twitter:description" content="以…爲・雖…而・非…不などの文型を単一検索・複合検索・パターンDSLで探し、原文を改変せず異体字照合や検討ノートで確認する手順とFAQ。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ja.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文の文型検索手順とよくある質問","description":"単一検索、複合検索（以…爲・雖…而・非…不）、パターンDSLの記述法、構造的な手がかり分類、原文非変換ポリシーとよくある質問をまとめました。","url":"https://cobari.github.io/CPE-release/ja/patterns/","inLanguage":"ja","author":{"@type":"Person","name":"cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文の文型検索手順とよくある質問","description":"以…爲・雖…而・非…不などの文型を単一検索・複合検索・パターンDSLで探し、原文を改変せず異体字照合や検討ノートで確認する手順とFAQ。","url":"https://cobari.github.io/CPE-release/ja/patterns/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-11","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概要","item":"https://cobari.github.io/CPE-release/ja/"},{"@type":"ListItem","position":2,"name":"文型検索・FAQ","item":"https://cobari.github.io/CPE-release/ja/patterns/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"オンライン資料源で結果が0件になる、または空白を入力できないのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"実録・韓国史DB・NAHF・NRICH・ITH・SAT・AKS・THDL・CSID・CanD・奎章閣・SHIPS・デジタル延喜式など多くの公開検索画面は、空白・引用符・演算子を含まない連続した1語句のみを受け付けます。また NDL は2文字以上が必要です。0件であってもコーパス全体に存在しないことを意味しません。"}},{"@type":"Question","name":"「可能性が高い／低い」という分類は文法的な正解を意味しますか？","acceptedAnswer":{"@type":"Answer","text":"いいえ。複合検索の分類（パターンDSLの「一致」／「要確認」）は、より近い第2要素を飛び越えているか、句読点をまたいでいるかなどの構造的な手がかりを示すだけで、文法判断を確定しません。必ず出典リンクから原文全体を確認してください。"}},{"@type":"Question","name":"表示言語を切り替えると漢文原文の文字（旧字体・簡体字など）は変換されますか？","acceptedAnswer":{"@type":"Answer","text":"変換されません。日本語・韓国語・簡体字中国語・繁体字中国語・ベトナム語・英語の切り替えはUI表示のみを対象とし、原文の文字や句読点を変更しません。"}},{"@type":"Question","name":"フォルダーに入れた .docx や .pdf ファイルが読み込まれません。","acceptedAnswer":{"@type":"Answer","text":"ローカル検索が対象とするのは UTF-8 プレーンテキスト（.txt, .md）と変換済み .texts.jsonl のみです。Word や PDF は UTF-8 の .txt 形式で保存してから追加してください。"}},{"@type":"Question","name":"検索結果やメモを引用・分析用に書き出せますか？","acceptedAnswer":{"@type":"Answer","text":"はい。GUI のエクスポート（CSV/JSONL と .meta.json 来歴ファイル）、CLI（cpe match）、検討ノートの JSONL エクスポートが利用できます。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -129,7 +129,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         </article>
         <article class="method-item">
           <h3>検討ノートと候補比較</h3>
-          <p>ローカル・オンラインの結果カードを「検討ノート」へ保存し、検討状態やメモを付けて横並びで比較できます。</p>
+          <p>ローカル・オンラインの結果カードを「検討ノート」へ保存し、検討状態やメモを付けて横並びで比較できます。 異体字テーブルを用いた<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">2〜4件の候補対照ワークフロー</a>にも対応しています。</p>
         </article>
         <article class="method-item">
           <h3>切り詰め境界の省略記号（…）</h3>

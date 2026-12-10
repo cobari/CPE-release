@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
-  <title>本機 MCP 伺服器指南（20 項研究工具）｜Classic Pattern Explorer</title>
-  <meta name="description" content="了解 Classic Pattern Explorer 本機 stdio MCP 伺服器的安裝、預設僅傳回參照與中繼資料的安全策略、--allow-source-text 逐來源授權與 20 項工具清單。">
+  <title>本機 MCP 伺服器指南 (20項工具)｜CPE</title>
+  <meta name="description" content="透過本機stdio MCP伺服器執行20項研究工具（預設僅回傳參照，以--allow-source-text明確授權原文）及Windows設定範例。">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/zh-hant/mcp/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/">
@@ -17,8 +17,8 @@
   <link rel="alternate" hreflang="x-default" href="https://cobari.github.io/CPE-release/mcp/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
-  <meta property="og:title" content="本機 MCP 伺服器指南（20 項研究工具）｜Classic Pattern Explorer">
-  <meta property="og:description" content="了解 Classic Pattern Explorer 本機 stdio MCP 伺服器的安裝、預設僅傳回參照與中繼資料的安全策略、--allow-source-text 逐來源授權與 20 項工具清單。">
+  <meta property="og:title" content="本機 MCP 伺服器指南 (20項工具)｜CPE">
+  <meta property="og:description" content="透過本機stdio MCP伺服器執行20項研究工具（預設僅回傳參照，以--allow-source-text明確授權原文）及Windows設定範例。">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/zh-hant/mcp/">
   <meta property="og:locale" content="zh_TW">
   <meta property="og:locale:alternate" content="en_US">
@@ -31,11 +31,11 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="本機 MCP 伺服器指南（20 項研究工具）｜Classic Pattern Explorer">
-  <meta name="twitter:description" content="了解 Classic Pattern Explorer 本機 stdio MCP 伺服器的安裝、預設僅傳回參照與中繼資料的安全策略、--allow-source-text 逐來源授權與 20 項工具清單。">
+  <meta name="twitter:title" content="本機 MCP 伺服器指南 (20項工具)｜CPE">
+  <meta name="twitter:description" content="透過本機stdio MCP伺服器執行20項研究工具（預設僅回傳參照，以--allow-source-text明確授權原文）及Windows設定範例。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"面向 AI 研究工作流程的本機 stdio MCP 伺服器","description":"了解 Classic Pattern Explorer 本機 stdio MCP 伺服器的安裝、預設僅傳回參照與中繼資料的安全策略、--allow-source-text 逐來源授權與 20 項工具清單。","url":"https://cobari.github.io/CPE-release/zh-hant/mcp/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"面向 AI 研究工作流程的本機 stdio MCP 伺服器","description":"透過本機stdio MCP伺服器執行20項研究工具（預設僅回傳參照，以--allow-source-text明確授權原文）及Windows設定範例。","url":"https://cobari.github.io/CPE-release/zh-hant/mcp/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-11","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概覽","item":"https://cobari.github.io/CPE-release/zh-hant/"},{"@type":"ListItem","position":2,"name":"本機 MCP 伺服器","item":"https://cobari.github.io/CPE-release/zh-hant/mcp/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
@@ -97,13 +97,27 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     &quot;cpe&quot;: {
       &quot;command&quot;: &quot;uv&quot;,
       &quot;args&quot;: [
-        &quot;--directory&quot;, &quot;/absolute/path/to/classic&quot;,
+        &quot;--directory&quot;, &quot;/absolute/path/to/CPE-release&quot;,
         &quot;run&quot;, &quot;--extra&quot;, &quot;mcp&quot;, &quot;cpe&quot;, &quot;mcp&quot;,
         &quot;/absolute/path/to/texts&quot;,
         &quot;--enable-online&quot;, &quot;itkc&quot;,
         &quot;--itkc-log&quot;, &quot;/absolute/path/to/itkc-requests.jsonl&quot;,
         &quot;--read-root&quot;, &quot;/absolute/path/to&quot;,
         &quot;--write-root&quot;, &quot;/absolute/path/to/output&quot;
+      ]
+    }
+  }
+}</code></pre>
+        <h3>Windows 獨立執行檔設定範例</h3>
+        <p>若無需安裝 Python 環境，可直接下載 Windows 獨立執行檔 <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> 並於 stdio MCP 用戶端中如下設定：</p>
+        <pre class="code-block"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;cpe&quot;: {
+      &quot;command&quot;: &quot;C:\\path\\to\\cpe-mcp.exe&quot;,
+      &quot;args&quot;: [
+        &quot;C:\\path\\to\\texts&quot;,
+        &quot;--read-root&quot;, &quot;C:\\path\\to&quot;,
+        &quot;--write-root&quot;, &quot;C:\\path\\to\\output&quot;
       ]
     }
   }

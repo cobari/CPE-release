@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
-  <title>ローカル MCP サーバーガイド（20ツール）｜Classic Pattern Explorer</title>
-  <meta name="description" content="Classic Pattern Explorer のローカル stdio MCP サーバー（20ツール）の起動方法、既定の参照専用モード、資料源ごとの --allow-source-text 許可と境界を解説します。">
+  <title>ローカル MCP サーバーガイド (20ツール)｜CPE</title>
+  <meta name="description" content="20の研究ツールを備えたローカルstdio MCPサーバー（既定の参照専用出力・--allow-source-text承認制）とWindows実行形式の設定ガイド。">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/ja/mcp/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/">
@@ -17,8 +17,8 @@
   <link rel="alternate" hreflang="x-default" href="https://cobari.github.io/CPE-release/mcp/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
-  <meta property="og:title" content="ローカル MCP サーバーガイド（20ツール）｜Classic Pattern Explorer">
-  <meta property="og:description" content="Classic Pattern Explorer のローカル stdio MCP サーバー（20ツール）の起動方法、既定の参照専用モード、資料源ごとの --allow-source-text 許可と境界を解説します。">
+  <meta property="og:title" content="ローカル MCP サーバーガイド (20ツール)｜CPE">
+  <meta property="og:description" content="20の研究ツールを備えたローカルstdio MCPサーバー（既定の参照専用出力・--allow-source-text承認制）とWindows実行形式の設定ガイド。">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/ja/mcp/">
   <meta property="og:locale" content="ja_JP">
   <meta property="og:locale:alternate" content="en_US">
@@ -31,11 +31,11 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="ローカル MCP サーバーガイド（20ツール）｜Classic Pattern Explorer">
-  <meta name="twitter:description" content="Classic Pattern Explorer のローカル stdio MCP サーバー（20ツール）の起動方法、既定の参照専用モード、資料源ごとの --allow-source-text 許可と境界を解説します。">
+  <meta name="twitter:title" content="ローカル MCP サーバーガイド (20ツール)｜CPE">
+  <meta name="twitter:description" content="20の研究ツールを備えたローカルstdio MCPサーバー（既定の参照専用出力・--allow-source-text承認制）とWindows実行形式の設定ガイド。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ja.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"AI 研究ワークフロー向けローカル stdio MCP サーバー","description":"Classic Pattern Explorer のローカル stdio MCP サーバー（20ツール）の起動方法、既定の参照専用モード、資料源ごとの --allow-source-text 許可と境界を解説します。","url":"https://cobari.github.io/CPE-release/ja/mcp/","inLanguage":"ja","author":{"@type":"Person","name":"cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"AI 研究ワークフロー向けローカル stdio MCP サーバー","description":"20の研究ツールを備えたローカルstdio MCPサーバー（既定の参照専用出力・--allow-source-text承認制）とWindows実行形式の設定ガイド。","url":"https://cobari.github.io/CPE-release/ja/mcp/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-11","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概要","item":"https://cobari.github.io/CPE-release/ja/"},{"@type":"ListItem","position":2,"name":"ローカルMCP","item":"https://cobari.github.io/CPE-release/ja/mcp/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
@@ -97,13 +97,27 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     &quot;cpe&quot;: {
       &quot;command&quot;: &quot;uv&quot;,
       &quot;args&quot;: [
-        &quot;--directory&quot;, &quot;/absolute/path/to/classic&quot;,
+        &quot;--directory&quot;, &quot;/absolute/path/to/CPE-release&quot;,
         &quot;run&quot;, &quot;--extra&quot;, &quot;mcp&quot;, &quot;cpe&quot;, &quot;mcp&quot;,
         &quot;/absolute/path/to/texts&quot;,
         &quot;--enable-online&quot;, &quot;itkc&quot;,
         &quot;--itkc-log&quot;, &quot;/absolute/path/to/itkc-requests.jsonl&quot;,
         &quot;--read-root&quot;, &quot;/absolute/path/to&quot;,
         &quot;--write-root&quot;, &quot;/absolute/path/to/output&quot;
+      ]
+    }
+  }
+}</code></pre>
+        <h3>Windows 単体実行ファイルの設定例</h3>
+        <p>Python 環境を使わない場合は、Windows 版の単体実行ファイル <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> をダウンロードして stdio MCP ホストへ登録できます:</p>
+        <pre class="code-block"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;cpe&quot;: {
+      &quot;command&quot;: &quot;C:\\path\\to\\cpe-mcp.exe&quot;,
+      &quot;args&quot;: [
+        &quot;C:\\path\\to\\texts&quot;,
+        &quot;--read-root&quot;, &quot;C:\\path\\to&quot;,
+        &quot;--write-root&quot;, &quot;C:\\path\\to\\output&quot;
       ]
     }
   }

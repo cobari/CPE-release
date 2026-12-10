@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
-  <title>Hướng dẫn máy chủ MCP cục bộ (20 công cụ) | Classic Pattern Explorer</title>
-  <meta name="description" content="Cấu hình máy chủ stdio MCP cục bộ của Classic Pattern Explorer với 20 công cụ nghiên cứu, mặc định chỉ trả về tham chiếu và quyền --allow-source-text theo từng nguồn.">
+  <title>Hướng dẫn máy chủ MCP cục bộ (20 công cụ) | CPE</title>
+  <meta name="description" content="Chạy CPE như máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu, mặc định chỉ trả tham chiếu và cấp quyền --allow-source-text rõ ràng.">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/vi/mcp/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/">
@@ -17,8 +17,8 @@
   <link rel="alternate" hreflang="x-default" href="https://cobari.github.io/CPE-release/mcp/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
-  <meta property="og:title" content="Hướng dẫn máy chủ MCP cục bộ (20 công cụ) | Classic Pattern Explorer">
-  <meta property="og:description" content="Cấu hình máy chủ stdio MCP cục bộ của Classic Pattern Explorer với 20 công cụ nghiên cứu, mặc định chỉ trả về tham chiếu và quyền --allow-source-text theo từng nguồn.">
+  <meta property="og:title" content="Hướng dẫn máy chủ MCP cục bộ (20 công cụ) | CPE">
+  <meta property="og:description" content="Chạy CPE như máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu, mặc định chỉ trả tham chiếu và cấp quyền --allow-source-text rõ ràng.">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/vi/mcp/">
   <meta property="og:locale" content="vi_VN">
   <meta property="og:locale:alternate" content="en_US">
@@ -31,11 +31,11 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Màn hình tìm kiếm Classic Pattern Explorer bằng tiếng Việt.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Hướng dẫn máy chủ MCP cục bộ (20 công cụ) | Classic Pattern Explorer">
-  <meta name="twitter:description" content="Cấu hình máy chủ stdio MCP cục bộ của Classic Pattern Explorer với 20 công cụ nghiên cứu, mặc định chỉ trả về tham chiếu và quyền --allow-source-text theo từng nguồn.">
+  <meta name="twitter:title" content="Hướng dẫn máy chủ MCP cục bộ (20 công cụ) | CPE">
+  <meta name="twitter:description" content="Chạy CPE như máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu, mặc định chỉ trả tham chiếu và cấp quyền --allow-source-text rõ ràng.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-vi.png">
   <meta name="twitter:image:alt" content="Màn hình tìm kiếm Classic Pattern Explorer bằng tiếng Việt.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Máy chủ stdio MCP cục bộ cho quy trình nghiên cứu AI","description":"Cấu hình máy chủ stdio MCP cục bộ của Classic Pattern Explorer với 20 công cụ nghiên cứu, mặc định chỉ trả về tham chiếu và quyền --allow-source-text theo từng nguồn.","url":"https://cobari.github.io/CPE-release/vi/mcp/","inLanguage":"vi","author":{"@type":"Person","name":"cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Máy chủ stdio MCP cục bộ cho quy trình nghiên cứu AI","description":"Chạy CPE như máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu, mặc định chỉ trả tham chiếu và cấp quyền --allow-source-text rõ ràng.","url":"https://cobari.github.io/CPE-release/vi/mcp/","inLanguage":"vi","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-vi.png","datePublished":"2026-11-28","dateModified":"2026-12-11","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/vi/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Tổng quan","item":"https://cobari.github.io/CPE-release/vi/"},{"@type":"ListItem","position":2,"name":"Máy chủ MCP","item":"https://cobari.github.io/CPE-release/vi/mcp/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
@@ -97,13 +97,27 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     &quot;cpe&quot;: {
       &quot;command&quot;: &quot;uv&quot;,
       &quot;args&quot;: [
-        &quot;--directory&quot;, &quot;/absolute/path/to/classic&quot;,
+        &quot;--directory&quot;, &quot;/absolute/path/to/CPE-release&quot;,
         &quot;run&quot;, &quot;--extra&quot;, &quot;mcp&quot;, &quot;cpe&quot;, &quot;mcp&quot;,
         &quot;/absolute/path/to/texts&quot;,
         &quot;--enable-online&quot;, &quot;itkc&quot;,
         &quot;--itkc-log&quot;, &quot;/absolute/path/to/itkc-requests.jsonl&quot;,
         &quot;--read-root&quot;, &quot;/absolute/path/to&quot;,
         &quot;--write-root&quot;, &quot;/absolute/path/to/output&quot;
+      ]
+    }
+  }
+}</code></pre>
+        <h3>Mẫu cấu hình tệp thực thi Windows</h3>
+        <p>Trên Windows không cần cài Python, bạn có thể tải tệp thực thi độc lập <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> và cấu hình trực tiếp trong máy khách stdio MCP:</p>
+        <pre class="code-block"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;cpe&quot;: {
+      &quot;command&quot;: &quot;C:\\path\\to\\cpe-mcp.exe&quot;,
+      &quot;args&quot;: [
+        &quot;C:\\path\\to\\texts&quot;,
+        &quot;--read-root&quot;, &quot;C:\\path\\to&quot;,
+        &quot;--write-root&quot;, &quot;C:\\path\\to\\output&quot;
       ]
     }
   }

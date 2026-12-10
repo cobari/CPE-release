@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
-  <title>Local MCP Server for Literary Sinitic Research (20 Tools) | Classic Pattern Explorer</title>
-  <meta name="description" content="Run Classic Pattern Explorer as a local stdio MCP server with 20 research tools, references-only default output, and explicit --allow-source-text host grants.">
+  <title>Local MCP Server Guide (20 Research Tools) | CPE</title>
+  <meta name="description" content="Run CPE as a local stdio MCP server with 20 research tools, references-only default output, and explicit --allow-source-text host grants.">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/mcp/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/">
@@ -17,8 +17,8 @@
   <link rel="alternate" hreflang="x-default" href="https://cobari.github.io/CPE-release/mcp/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
-  <meta property="og:title" content="Local MCP Server for Literary Sinitic Research (20 Tools) | Classic Pattern Explorer">
-  <meta property="og:description" content="Run Classic Pattern Explorer as a local stdio MCP server with 20 research tools, references-only default output, and explicit --allow-source-text host grants.">
+  <meta property="og:title" content="Local MCP Server Guide (20 Research Tools) | CPE">
+  <meta property="og:description" content="Run CPE as a local stdio MCP server with 20 research tools, references-only default output, and explicit --allow-source-text host grants.">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/mcp/">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="ko_KR">
@@ -31,11 +31,11 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Classic Pattern Explorer search screen in English.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Local MCP Server for Literary Sinitic Research (20 Tools) | Classic Pattern Explorer">
-  <meta name="twitter:description" content="Run Classic Pattern Explorer as a local stdio MCP server with 20 research tools, references-only default output, and explicit --allow-source-text host grants.">
+  <meta name="twitter:title" content="Local MCP Server Guide (20 Research Tools) | CPE">
+  <meta name="twitter:description" content="Run CPE as a local stdio MCP server with 20 research tools, references-only default output, and explicit --allow-source-text host grants.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-en.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer search screen in English.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Local stdio MCP server for AI research workflows","description":"Run Classic Pattern Explorer as a local stdio MCP server with 20 research tools, references-only default output, and explicit --allow-source-text host grants.","url":"https://cobari.github.io/CPE-release/mcp/","inLanguage":"en","author":{"@type":"Person","name":"cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Local stdio MCP server for AI research workflows","description":"Run CPE as a local stdio MCP server with 20 research tools, references-only default output, and explicit --allow-source-text host grants.","url":"https://cobari.github.io/CPE-release/mcp/","inLanguage":"en","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-11","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Overview","item":"https://cobari.github.io/CPE-release/"},{"@type":"ListItem","position":2,"name":"Local MCP server","item":"https://cobari.github.io/CPE-release/mcp/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png">
@@ -97,13 +97,27 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     &quot;cpe&quot;: {
       &quot;command&quot;: &quot;uv&quot;,
       &quot;args&quot;: [
-        &quot;--directory&quot;, &quot;/absolute/path/to/classic&quot;,
+        &quot;--directory&quot;, &quot;/absolute/path/to/CPE-release&quot;,
         &quot;run&quot;, &quot;--extra&quot;, &quot;mcp&quot;, &quot;cpe&quot;, &quot;mcp&quot;,
         &quot;/absolute/path/to/texts&quot;,
         &quot;--enable-online&quot;, &quot;itkc&quot;,
         &quot;--itkc-log&quot;, &quot;/absolute/path/to/itkc-requests.jsonl&quot;,
         &quot;--read-root&quot;, &quot;/absolute/path/to&quot;,
         &quot;--write-root&quot;, &quot;/absolute/path/to/output&quot;
+      ]
+    }
+  }
+}</code></pre>
+        <h3>Windows standalone executable template</h3>
+        <p>Windows users without Python can download standalone <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> and configure it directly in a stdio MCP host:</p>
+        <pre class="code-block"><code>{
+  &quot;mcpServers&quot;: {
+    &quot;cpe&quot;: {
+      &quot;command&quot;: &quot;C:\\path\\to\\cpe-mcp.exe&quot;,
+      &quot;args&quot;: [
+        &quot;C:\\path\\to\\texts&quot;,
+        &quot;--read-root&quot;, &quot;C:\\path\\to&quot;,
+        &quot;--write-root&quot;, &quot;C:\\path\\to\\output&quot;
       ]
     }
   }
