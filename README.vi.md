@@ -2,6 +2,8 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Tiếng Việt](README.vi.md)
 
+**Hướng dẫn web:** [Tổng quan](https://cobari.github.io/CPE-release/vi/) · [CSDL kết nối](https://cobari.github.io/CPE-release/vi/databases/) · [Tìm mẫu câu & FAQ](https://cobari.github.io/CPE-release/vi/patterns/) · [Máy chủ MCP cục bộ](https://cobari.github.io/CPE-release/vi/mcp/)
+
 Classic Pattern Explorer là một ứng dụng máy tính và công cụ dòng lệnh giúp tìm kiếm các đoạn có thể chứa mẫu câu, chẳng hạn như 以…爲 hoặc 雖…而, trong các văn bản Hán văn (Literary Sinitic). Mỗi kết quả được hiển thị kèm ngữ cảnh từ văn bản hoặc đoạn trích do nguồn cung cấp, cùng liên kết xuất xứ (khi có) để nhà nghiên cứu có thể tự đọc và đưa ra nhận định. Giao diện hỗ trợ tiếng Việt, tiếng Hàn, tiếng Nhật, tiếng Trung giản thể, tiếng Trung phồn thể và tiếng Anh; việc thay đổi ngôn ngữ giao diện không bao giờ làm biến đổi hay thay thế văn bản gốc.
 
 Đây là một công cụ hỗ trợ nghiên cứu nhân văn số, không phải là bộ phân tích cú pháp hay phán quyết ngữ pháp tự động. Công cụ thu thập các kết quả khả dĩ, và trong chế độ Tìm kiếm cặp, phân loại chúng theo các dấu hiệu cấu trúc thành nhóm kết quả khả năng phù hợp cao và thấp hơn; việc đọc và phán đoán ngữ nghĩa hoàn toàn thuộc về nhà nghiên cứu.

@@ -2,6 +2,8 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Tiếng Việt](README.vi.md)
 
+**웹 안내:** [개요](https://cobari.github.io/CPE-release/ko/) · [연결된 DB](https://cobari.github.io/CPE-release/ko/databases/) · [문형 검색·FAQ](https://cobari.github.io/CPE-release/ko/patterns/) · [로컬 MCP 서버](https://cobari.github.io/CPE-release/ko/mcp/)
+
 Classic Pattern Explorer는 한문(漢文, Literary Sinitic) 원문에서 以…爲, 雖…而 같은 문형의 후보를 찾아 주는 데스크톱 프로그램이자 명령줄 도구입니다. 후보가 나오는 텍스트나 발췌문의 문맥을 보여 주며, 출처에서 제공하는 경우 링크도 함께 표시합니다. 연구자는 이를 직접 읽고 판단할 수 있습니다. 화면은 한국어, 일본어, 중국어 간체·번체, 베트남어, 영어로 쓸 수 있으며, 화면 언어를 바꿔도 원문은 변환되거나 바뀌지 않습니다.
 
 문법 판정기나 구문 분석기가 아니라 디지털 인문학 연구를 위한 보조 도구입니다. 후보를 모으고, 복합 검색에서는 구조적 단서에 따라 가능성 높은 검색결과와 가능성 낮은 검색결과로 나눌 뿐이며, 읽고 판단하는 일은 연구자의 몫입니다.

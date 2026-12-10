@@ -2,6 +2,8 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Tiếng Việt](README.vi.md)
 
+**Web ガイド:** [概要](https://cobari.github.io/CPE-release/ja/) · [接続 DB 一覧](https://cobari.github.io/CPE-release/ja/databases/) · [文型検索・FAQ](https://cobari.github.io/CPE-release/ja/patterns/) · [ローカル MCP](https://cobari.github.io/CPE-release/ja/mcp/)
+
 Classic Pattern Explorer は、漢文（Literary Sinitic）の原文から「以…爲」「雖…而」のような文型の候補を探すデスクトップアプリ兼コマンドラインツールです。候補ごとに、テキストや資料源の抜粋が示す文脈と出典リンク（提供時）を表示します。結果の解釈は研究者自身が原文を読んで判断できます。画面は日本語・韓国語・簡体字中国語・繁体字中国語・ベトナム語・英語に対応し、画面の言語を変えても原文が変換・改変されることはありません。
 
 文法の判定機や構文解析器ではなく、人文情報学（デジタル・ヒューマニティーズ）のための研究支援ツールです。候補を集め、複合検索では構造的な手がかりにより「該当する可能性が高い結果」と「該当する可能性が低い結果」に分けるだけで、読んで判断するのは研究者自身です。

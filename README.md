@@ -2,6 +2,8 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Tiếng Việt](README.vi.md)
 
+**Web guide:** [Overview](https://cobari.github.io/CPE-release/) · [Connected DBs](https://cobari.github.io/CPE-release/databases/) · [Pattern Search & FAQ](https://cobari.github.io/CPE-release/patterns/) · [Local MCP Server](https://cobari.github.io/CPE-release/mcp/)
+
 Classic Pattern Explorer is a desktop application and command-line tool for finding sentence-pattern candidates, such as 以…爲 or 雖…而, in Literary Sinitic source texts (漢文, often called Classical Chinese). Each candidate is shown with the context its text or the source's excerpt provides and, where the source gives one, a link back to it, so you can read and judge it yourself. The window is available in Korean, Japanese, Simplified Chinese, Traditional Chinese, Vietnamese, and English; changing the interface language never converts or alters the source text.
 
 It is a digital humanities research aid, not a grammar oracle or syntactic parser. It collects candidates, and in compound search it sorts them by structural cues into likely and less likely results; the reading stays with the researcher.

@@ -1,4 +1,10 @@
 User-agent: *
 Allow: /
+Disallow: /*.md$
+Disallow: /CPE-release/mcp.md
+Disallow: /CPE-release/mcp-data-policy.md
+Disallow: /CPE-release/mcp-dsl-classification.md
+Disallow: /CPE-release/mcp-parity.md
+Disallow: /CPE-release/variant-comparison-workflow.md
 
 Sitemap: https://cobari.github.io/CPE-release/sitemap.xml

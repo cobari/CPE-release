@@ -55,7 +55,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 16px/1.7 "Pretendard", "Segoe UI", -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  font: 16px/1.7 "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
   text-rendering: optimizeLegibility;
 }
 
@@ -238,11 +238,13 @@ a:focus-visible {
 /* Each language name is shown in its own script's font. Inheriting the page's
    font made a name like 繁體中文 fall back to a heavier system face than its
    neighbours (for example Malgun Gothic on the Korean page). */
-.languages a:lang(ko) { font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif; }
+/* Keep ui-font.woff2 (Pretendard) strictly scoped to Korean pages so other locales do not download it. */
+html:lang(ko) .languages a:lang(ko) { font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif; }
+.languages a:lang(ko) { font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif; }
 .languages a:lang(ja) { font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP", system-ui, sans-serif; }
 .languages a:lang(zh-Hans) { font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif; }
 .languages a:lang(zh-Hant) { font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; }
-.languages a:lang(en), .languages a:lang(vi) { font-family: "Pretendard", "Segoe UI", -apple-system, Roboto, Arial, sans-serif; }
+.languages a:lang(en), .languages a:lang(vi) { font-family: "Segoe UI", -apple-system, Roboto, Arial, sans-serif; }
 .languages a:hover {
   background: var(--surface-hover);
   color: var(--ink);
@@ -839,6 +841,30 @@ main > section {
   background: var(--nav-active-bg);
   color: var(--nav-active-text);
   font-weight: 700;
+}
+
+.jump-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.jump-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--interaction);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+.jump-nav a:hover {
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
 }
 
 /* Breadcrumb navigation on subpages */

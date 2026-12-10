@@ -2,6 +2,8 @@
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Tiếng Việt](README.vi.md)
 
+**在线指南：** [概览](https://cobari.github.io/CPE-release/zh-hans/) · [已连接数据库](https://cobari.github.io/CPE-release/zh-hans/databases/) · [句式检索与 FAQ](https://cobari.github.io/CPE-release/zh-hans/patterns/) · [本地 MCP 服务器](https://cobari.github.io/CPE-release/zh-hans/mcp/)
+
 Classic Pattern Explorer 是一款桌面程序兼命令行工具，用于在文言文（汉文，Literary Sinitic）原文中查找“以…爲”“雖…而”等句式的候选用例。每个候选都会连同该文本或数据源摘录所含的上下文一并显示（出处有链接时也附上链接），供研究者亲自阅读和判断。界面支持韩语、日语、简体中文、繁体中文、越南语和英语；切换界面语言不会转换或改动原文。
 
 它不是语法判定器或句法分析器，而是面向数字人文研究的辅助工具：只负责收集候选，并在组合检索中按结构线索分为“较可能符合的结果”和“较不可能符合的结果”，阅读和判断仍由研究者完成。
