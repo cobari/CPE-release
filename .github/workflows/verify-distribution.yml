@@ -1,0 +1,63 @@
+name: Verify distribution
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the distribution
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: distribution
+          persist-credentials: false
+      - name: Check out the development verifier
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: cobari/CPE
+          ref: main
+          path: verifier
+          persist-credentials: false
+      - name: Select the source snapshot
+        id: snapshot
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          manifest_path = Path("distribution") / "release.json"
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          published = manifest["published"]
+          if type(published) is not bool:
+              raise SystemExit("release.json published must be a boolean")
+          tag = manifest["tag"] if published else ""
+          if published and (
+              not isinstance(tag, str) or not re.fullmatch(r"v[0-9][0-9A-Za-z.-]*", tag)
+          ):
+              raise SystemExit("Invalid published release tag")
+          directory = "release-snapshot" if published else "distribution"
+          output_path = Path(os.environ["GITHUB_OUTPUT"])
+          with output_path.open("a", encoding="utf-8", newline="") as output:
+              output.write(f"tag={tag}\ndirectory={directory}\n")
+          PY
+      - name: Check out the published snapshot
+        if: steps.snapshot.outputs.tag != ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ steps.snapshot.outputs.tag }}
+          path: release-snapshot
+          persist-credentials: false
+      - name: Verify the site and release hashes
+        env:
+          SNAPSHOT_DIRECTORY: ${{ steps.snapshot.outputs.directory }}
+        run: >-
+          python3 verifier/scripts/check_site_bundle.py distribution/docs
+          --snapshot-root "$SNAPSHOT_DIRECTORY"
