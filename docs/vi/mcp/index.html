@@ -93,7 +93,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <h2 id="mcp-config">Mẫu cấu hình máy khách (mặc định chỉ trả tham chiếu)</h2>
       <div class="prose-card">
         <p>Dán đoạn JSON dưới đây vào cấu hình máy chủ stdio MCP. Khi thiếu <code>--allow-source-text</code>, các công cụ chỉ trả về mã định danh, tiêu đề, liên kết và siêu dữ liệu:</p>
-        <p>Trong <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>, <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> hoặc <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a>, hãy dùng cấu hình khởi chạy máy chủ MCP bằng lệnh trên máy. Xem cách cài đặt của ứng dụng bạn dùng trước khi dán mẫu bên dưới.</p>
+        <p>Mở cấu hình cục bộ từ <code>Developer → Edit Config</code> trong <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>, từ tệp <code>mcp.json</code> trong <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> hoặc từ phần cài đặt Cascade MCP trong <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a>. Nếu đã có <code>mcpServers</code>, hãy thêm mục <code>cpe</code> vào đó. Nếu tạo cấu hình mới, hãy dùng toàn bộ ví dụ bên dưới.</p>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
@@ -124,6 +124,19 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     }
   }
 }</code></pre>
+      </div>
+    </section>
+    <section aria-labelledby="mcp-source-faq">
+      <h2 id="mcp-source-faq">Câu hỏi về kết quả tìm kiếm qua MCP</h2>
+      <div class="faq-list">
+        <article class="faq-item">
+          <h3>Vì sao ứng dụng khách chỉ hiển thị tham chiếu mà không có đoạn trích?</h3>
+          <p>Theo mặc định, CPE chỉ trả về tham chiếu và siêu dữ liệu. Dùng <code>list_sources</code> để xem nguồn đã bật và <code>get_source_details</code> để xem chế độ tìm kiếm của từng nguồn. Để nhận đoạn trích CBETA, dùng <code>--enable-online cbeta</code> để cho phép gửi yêu cầu và <code>--allow-source-text cbeta</code> để cho phép trả văn bản về ứng dụng khách.</p>
+        </article>
+        <article class="faq-item">
+          <h3>Kiểm tra kết quả từ CBETA hoặc NDL như thế nào?</h3>
+          <p>Với <a href="../databases/#db-cbeta">CBETA</a>, mở liên kết đến quyển tương ứng để đọc ngữ cảnh quanh chỗ khớp. Với <a href="../databases/#db-ndl">NDL</a>, nhập một cụm ít nhất hai ký tự liền nhau và đối chiếu đoạn trích OCR với ảnh quét của trang.</p>
+        </article>
       </div>
     </section>
     <section>

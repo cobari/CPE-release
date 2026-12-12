@@ -93,7 +93,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <h2 id="mcp-config">クライアント設定テンプレート（既定・参照専用）</h2>
       <div class="prose-card">
         <p>stdio 対応 MCP ホストの設定例です。<code>--allow-source-text</code> を付けない限り、識別子・タイトル・URL・メタデータのみが返り、原文抜粋と正規レコードは抑制されます。</p>
-        <p><a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>、<a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a>、<a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a> では、ローカルコマンドで MCP サーバーを起動する設定を使います。下の例を貼り付ける前に、ホストごとの設定方法を確認してください。</p>
+        <p><a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a> では <code>Developer → Edit Config</code>、<a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> では <code>mcp.json</code>、<a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a> では Cascade MCP 設定からローカル設定ファイルを開きます。既存の <code>mcpServers</code> には <code>cpe</code> の項目を追加してください。新規設定には下の例全体を使ってください。</p>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
@@ -124,6 +124,19 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     }
   }
 }</code></pre>
+      </div>
+    </section>
+    <section aria-labelledby="mcp-source-faq">
+      <h2 id="mcp-source-faq">MCP の検索結果に関する質問</h2>
+      <div class="faq-list">
+        <article class="faq-item">
+          <h3>ホストに出典だけが表示され、抜粋がないのはなぜですか？</h3>
+          <p>CPE は既定で出典情報とメタデータだけを返します。<code>list_sources</code> で有効な資料源を、<code>get_source_details</code> で利用できる検索方式を確認できます。CBETA の抜粋を受け取るには、<code>--enable-online cbeta</code> でリクエストを、<code>--allow-source-text cbeta</code> でホストへの本文の返却を許可します。</p>
+        </article>
+        <article class="faq-item">
+          <h3>CBETA や NDL の検索結果はどのように確認しますか？</h3>
+          <p><a href="../databases/#db-cbeta">CBETA</a> では結果のリンクから該当の巻を開き、前後の文脈を確認します。<a href="../databases/#db-ndl">NDL</a> では二文字以上の連続した語句で検索し、OCR の抜粋を該当ページの画像と照合します。</p>
+        </article>
       </div>
     </section>
     <section>

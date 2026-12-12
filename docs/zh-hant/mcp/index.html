@@ -93,7 +93,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <h2 id="mcp-config">用戶端設定範本（預設僅傳回參照）</h2>
       <div class="prose-card">
         <p>將以下 JSON 填入支援 stdio 的 MCP 主機設定。未設定 <code>--allow-source-text</code> 時，工具僅傳回識別碼、題名、連結與中繼資料，不傳回正文與標準記錄：</p>
-        <p>在 <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>、<a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> 或 <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a> 中，使用透過本機指令啟動 MCP 伺服器的設定。貼上下方範例前，請先查看所用用戶端的設定方式。</p>
+        <p>在 <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a> 中透過 <code>Developer → Edit Config</code> 開啟本機設定檔，在 <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> 中開啟 <code>mcp.json</code>，在 <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a> 中透過 Cascade MCP 設定開啟設定檔。若已有 <code>mcpServers</code>，請在其中加入 <code>cpe</code> 項目。建立新設定時，請使用下方的完整範例。</p>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
@@ -124,6 +124,19 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     }
   }
 }</code></pre>
+      </div>
+    </section>
+    <section aria-labelledby="mcp-source-faq">
+      <h2 id="mcp-source-faq">MCP 檢索結果常見問題</h2>
+      <div class="faq-list">
+        <article class="faq-item">
+          <h3>為什麼 MCP 主機只顯示出處資訊，沒有摘錄？</h3>
+          <p>CPE 預設只傳回出處資訊和中繼資料。用 <code>list_sources</code> 查看已啟用的來源，用 <code>get_source_details</code> 查看支援的檢索方式。若要取得 CBETA 摘錄，使用 <code>--enable-online cbeta</code> 允許發出請求，再用 <code>--allow-source-text cbeta</code> 允許傳回正文給 MCP 主機。</p>
+        </article>
+        <article class="faq-item">
+          <h3>如何核對 CBETA 或 NDL 的檢索結果？</h3>
+          <p>檢索 <a href="../databases/#db-cbeta">CBETA</a> 時，開啟結果連結指向的卷，查看命中處的上下文。檢索 <a href="../databases/#db-ndl">NDL</a> 時，請輸入至少兩個連續字元，並將 OCR 摘錄與該頁的掃描影像核對。</p>
+        </article>
       </div>
     </section>
     <section>

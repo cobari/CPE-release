@@ -124,6 +124,15 @@ Use this checklist when preparing a subsequent release.
     writing; "tìm" matches software UI usage such as Microsoft vi-vn Support.
     No native-speaker review is claimed.
 
+The six pattern guides present three researcher-confirmed original-text G1
+examples with pinned chapter citations and an FAQ on reviewing multiple
+candidate placements. The six MCP guides document how to merge the local server
+entry in Claude Desktop, Cursor, and Windsurf, and explain how to verify CBETA
+and NDL results. An independent model reviewed these edits in all six locales
+for terminology, attestation, and source-disclosure scope. Host instructions
+were checked against the published configuration guides, and the CBETA flags
+were checked with the local v3.3 preflight.
+
 ## Official references
 
 - Title links: <https://developers.google.com/search/docs/appearance/title-link>

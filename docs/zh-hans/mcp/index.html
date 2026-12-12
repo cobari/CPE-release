@@ -93,7 +93,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <h2 id="mcp-config">客户端配置模板（默认仅返回引用）</h2>
       <div class="prose-card">
         <p>将以下 JSON 填入支持 stdio 的 MCP 宿主配置。未配置 <code>--allow-source-text</code> 时，工具仅返回标识符、题名、链接与元数据，不返回正文与规范记录：</p>
-        <p>在 <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>、<a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> 或 <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a> 中，使用通过本地命令启动 MCP 服务器的配置。粘贴下方示例前，请先查看所用客户端的设置方法。</p>
+        <p>在 <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a> 中通过 <code>Developer → Edit Config</code> 打开本地配置文件，在 <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> 中打开 <code>mcp.json</code>，在 <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a> 中通过 Cascade MCP 设置打开配置文件。已有 <code>mcpServers</code> 时，请在其中加入 <code>cpe</code> 条目。新建配置时，请使用下面的完整示例。</p>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
@@ -124,6 +124,19 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     }
   }
 }</code></pre>
+      </div>
+    </section>
+    <section aria-labelledby="mcp-source-faq">
+      <h2 id="mcp-source-faq">MCP 检索结果常见问题</h2>
+      <div class="faq-list">
+        <article class="faq-item">
+          <h3>为什么宿主只显示出处信息，没有摘录？</h3>
+          <p>CPE 默认只返回出处信息和元数据。用 <code>list_sources</code> 查看已启用的来源，用 <code>get_source_details</code> 查看支持的检索方式。若要获取 CBETA 摘录，使用 <code>--enable-online cbeta</code> 允许发起请求，再用 <code>--allow-source-text cbeta</code> 允许向宿主返回正文。</p>
+        </article>
+        <article class="faq-item">
+          <h3>怎样核对 CBETA 或 NDL 的检索结果？</h3>
+          <p>检索 <a href="../databases/#db-cbeta">CBETA</a> 时，打开结果链接所指的卷，查看命中处的上下文。检索 <a href="../databases/#db-ndl">NDL</a> 时，请输入至少两个连续字符，并将 OCR 摘录与对应页的扫描图像核对。</p>
+        </article>
       </div>
     </section>
     <section>

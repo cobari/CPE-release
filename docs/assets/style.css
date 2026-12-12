@@ -1120,6 +1120,9 @@ main > section {
   line-height: 1.7;
   color: var(--ink);
 }
+.faq-item code {
+  white-space: nowrap;
+}
 
 /* Bottom CTA band */
 .cta-band {

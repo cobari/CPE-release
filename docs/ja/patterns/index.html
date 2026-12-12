@@ -37,7 +37,7 @@
   <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文の文型検索手順とよくある質問","description":"以…爲・雖…而・非…不などの文型を単一検索・複合検索・パターンDSLで探し、原文を改変せず異体字照合や検討ノートで確認する手順とFAQ。","url":"https://cobari.github.io/CPE-release/ja/patterns/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概要","item":"https://cobari.github.io/CPE-release/ja/"},{"@type":"ListItem","position":2,"name":"文型検索・FAQ","item":"https://cobari.github.io/CPE-release/ja/patterns/"}]}</script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"オンライン資料源で結果が0件になる、または空白を入力できないのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"実録・韓国史DB・NAHF・NRICH・ITH・SAT・AKS・THDL・CSID・CanD・奎章閣・SHIPS・デジタル延喜式など多くの公開検索画面は、空白・引用符・演算子を含まない連続した1語句のみを受け付けます。また NDL は2文字以上が必要です。0件であってもコーパス全体に存在しないことを意味しません。"}},{"@type":"Question","name":"「可能性が高い／低い」という分類は文法的な正解を意味しますか？","acceptedAnswer":{"@type":"Answer","text":"いいえ。複合検索の分類（パターンDSLの「一致」／「要確認」）は、より近い第2要素を飛び越えているか、句読点をまたいでいるかなどの構造的な手がかりを示すだけで、文法判断を確定しません。必ず出典リンクから原文全体を確認してください。"}},{"@type":"Question","name":"表示言語を切り替えると漢文原文の文字（旧字体・簡体字など）は変換されますか？","acceptedAnswer":{"@type":"Answer","text":"変換されません。日本語・韓国語・簡体字中国語・繁体字中国語・ベトナム語・英語の切り替えはUI表示のみを対象とし、原文の文字や句読点を変更しません。"}},{"@type":"Question","name":"フォルダーに入れた .docx や .pdf ファイルが読み込まれません。","acceptedAnswer":{"@type":"Answer","text":"ローカル検索が対象とするのは UTF-8 プレーンテキスト（.txt, .md）と変換済み .texts.jsonl のみです。Word や PDF は UTF-8 の .txt 形式で保存してから追加してください。"}},{"@type":"Question","name":"検索結果やメモを引用・分析用に書き出せますか？","acceptedAnswer":{"@type":"Answer","text":"はい。GUI のエクスポート（CSV/JSONL と .meta.json 来歴ファイル）、CLI（cpe match）、検討ノートの JSONL エクスポートが利用できます。"}},{"@type":"Question","name":"一つの要素で複数の形を検索するには？","acceptedAnswer":{"@type":"Answer","text":"ローカルのパターン DSL ビルダーでは、一つの要素に指定する候補を | で区切ります。調べたい箇所に合わせてスロットの文字数と検索範囲を設定し、原文で実際に一致した形を確認してください。"}}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"オンライン資料源で結果が0件になる、または空白を入力できないのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"実録・韓国史DB・NAHF・NRICH・ITH・SAT・AKS・THDL・CSID・CanD・奎章閣・SHIPS・デジタル延喜式など多くの公開検索画面は、空白・引用符・演算子を含まない連続した1語句のみを受け付けます。また NDL は2文字以上が必要です。0件であってもコーパス全体に存在しないことを意味しません。"}},{"@type":"Question","name":"「可能性が高い／低い」という分類は文法的な正解を意味しますか？","acceptedAnswer":{"@type":"Answer","text":"いいえ。複合検索の分類（パターンDSLの「一致」／「要確認」）は、より近い第2要素を飛び越えているか、句読点をまたいでいるかなどの構造的な手がかりを示すだけで、文法判断を確定しません。必ず出典リンクから原文全体を確認してください。"}},{"@type":"Question","name":"表示言語を切り替えると漢文原文の文字（旧字体・簡体字など）は変換されますか？","acceptedAnswer":{"@type":"Answer","text":"変換されません。日本語・韓国語・簡体字中国語・繁体字中国語・ベトナム語・英語の切り替えはUI表示のみを対象とし、原文の文字や句読点を変更しません。"}},{"@type":"Question","name":"フォルダーに入れた .docx や .pdf ファイルが読み込まれません。","acceptedAnswer":{"@type":"Answer","text":"ローカル検索が対象とするのは UTF-8 プレーンテキスト（.txt, .md）と変換済み .texts.jsonl のみです。Word や PDF は UTF-8 の .txt 形式で保存してから追加してください。"}},{"@type":"Question","name":"検索結果やメモを引用・分析用に書き出せますか？","acceptedAnswer":{"@type":"Answer","text":"はい。GUI のエクスポート（CSV/JSONL と .meta.json 来歴ファイル）、CLI（cpe match）、検討ノートの JSONL エクスポートが利用できます。"}},{"@type":"Question","name":"一つの要素で複数の形を検索するには？","acceptedAnswer":{"@type":"Answer","text":"ローカルのパターン DSL ビルダーでは、一つの要素に指定する候補を | で区切ります。調べたい箇所に合わせてスロットの文字数と検索範囲を設定し、原文で実際に一致した形を確認してください。"}},{"@type":"Question","name":"一つの抜粋から候補が複数見つかるのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"固定文字の位置の組み合わせが複数見つかる場合があります。上の〈中庸〉の例では、最初の不と後に続く不を比べてください。前後の文脈を読み、残す候補を判断してください。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
@@ -137,6 +137,17 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         </article>
       </div>
     </section>
+    <section aria-labelledby="attested-examples">
+      <h2 id="attested-examples">出典を確認できる三つの文型例</h2>
+      <div class="prose-card">
+        <p>例文を一つ選んで UTF-8 のテキストファイルに保存し、上の対応する文型で検索してください。抜粋と一緒に篇名と出典リンクを記録してください。</p>
+        <ul>
+          <li><span class="pattern" lang="lzh">以…爲</span> <span lang="lzh">狂屈聞之，以黃帝爲知言。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> <span lang="lzh">其辭雖參差，而諔詭可觀。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> <span lang="lzh">非天子不議禮，不制度，不考文。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
+        </ul>
+      </div>
+    </section>
     <section id="faq">
       <h2>よくある質問（FAQ）</h2>
       <div class="faq-list">
@@ -163,6 +174,10 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         <article class="faq-item">
           <h3>一つの要素で複数の形を検索するには？</h3>
           <p>ローカルのパターン DSL ビルダーでは、一つの要素に指定する候補を <code>|</code> で区切ります。調べたい箇所に合わせてスロットの文字数と検索範囲を設定し、原文で実際に一致した形を確認してください。</p>
+        </article>
+        <article class="faq-item">
+          <h3>一つの抜粋から候補が複数見つかるのはなぜですか？</h3>
+          <p>固定文字の位置の組み合わせが複数見つかる場合があります。上の〈中庸〉の例では、最初の<span lang="lzh">不</span>と後に続く<span lang="lzh">不</span>を比べてください。前後の文脈を読み、残す候補を判断してください。</p>
         </article>
       </div>
     </section>

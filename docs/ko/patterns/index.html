@@ -37,7 +37,7 @@
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 검색 화면(한국어 인터페이스).">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"한문 문형 검색 방법 및 자주 묻는 질문","description":"以…爲·雖…而·非…不 문형을 단일 검색, 복합 검색, 패턴 DSL로 찾고 이체자 비교·검토 노트로 원문 문맥을 직접 확인하는 방법과 FAQ.","url":"https://cobari.github.io/CPE-release/ko/patterns/","inLanguage":"ko","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ko.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ko/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"개요","item":"https://cobari.github.io/CPE-release/ko/"},{"@type":"ListItem","position":2,"name":"문형 검색·FAQ","item":"https://cobari.github.io/CPE-release/ko/patterns/"}]}</script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"온라인 자료원 검색에서 결과가 0건이거나 공백을 입력할 수 없는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"조선왕조실록(NIKH)·한국사DB·동북아역사넷·NRICH·ITH·SAT·AKS·THDL·CSID·CanD·규장각·SHIPS·연희식 등 다수의 공개 검색창은 공백·따옴표·연산자가 없는 연속된 단일 어구만 허용합니다. 또한 NDL은 2자 이상이 필요합니다. 결과가 없더라도 전체 문헌에 해당 용례가 없음을 뜻하지는 않습니다."}},{"@type":"Question","name":"‘가능성 높음/낮음’ 분류가 문법적 정답을 판정해 주나요?","acceptedAnswer":{"@type":"Answer","text":"아닙니다. 복합 검색의 높음/낮음(패턴 DSL의 ‘일치’/‘검토 필요’)은 더 가까운 둘째 요소를 건너뛰었는지, 절 경계 구두점을 넘는지 같은 구조적 단서만 표시합니다. 실제 문법 해석과 인용 여부는 반드시 원문 링크를 열어 연구자가 직접 판단해야 합니다."}},{"@type":"Question","name":"화면 언어를 바꾸면 한문 원문의 번체자·간체자·이체자가 바뀌나요?","acceptedAnswer":{"@type":"Answer","text":"바뀌지 않습니다. 한국어·일본어·중국어 간체·중국어 번체·베트남어·영어 전환은 UI 메뉴와 안내 문구만 바꾸며 원문 글자를 절대 변환하지 않습니다."}},{"@type":"Question","name":"내 폴더에 넣은 .docx나 .pdf 파일이 읽히지 않는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"로컬 텍스트 폴더는 UTF-8 일반 텍스트(.txt, .md)와 CPE 가져오기로 저장한 .texts.jsonl 파일만 읽습니다. 워드(.docx), 한글(HWP), PDF 파일은 해당 프로그램에서 UTF-8 .txt로 저장한 뒤 불러오세요."}},{"@type":"Question","name":"검색 결과와 연구 메모를 파일로 내보낼 수 있나요?","acceptedAnswer":{"@type":"Answer","text":"네. GUI 상단의 내보내기(CSV/JSONL 및 .meta.json 출처 사이드카), CLI(cpe match), 검토 노트 JSONL 내보내기를 통해 확인한 결과와 연구 메모를 저장할 수 있습니다."}},{"@type":"Question","name":"한 요소에 여러 형태를 넣으려면 어떻게 하나요?","acceptedAnswer":{"@type":"Answer","text":"로컬 패턴 DSL 빌더에서 한 요소의 대안은 |로 구분합니다. 살펴볼 구절에 맞게 슬롯 길이와 검색 범위를 설정한 뒤, 원문에서 실제로 일치한 형태를 확인하세요."}}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"온라인 자료원 검색에서 결과가 0건이거나 공백을 입력할 수 없는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"조선왕조실록(NIKH)·한국사DB·동북아역사넷·NRICH·ITH·SAT·AKS·THDL·CSID·CanD·규장각·SHIPS·연희식 등 다수의 공개 검색창은 공백·따옴표·연산자가 없는 연속된 단일 어구만 허용합니다. 또한 NDL은 2자 이상이 필요합니다. 결과가 없더라도 전체 문헌에 해당 용례가 없음을 뜻하지는 않습니다."}},{"@type":"Question","name":"‘가능성 높음/낮음’ 분류가 문법적 정답을 판정해 주나요?","acceptedAnswer":{"@type":"Answer","text":"아닙니다. 복합 검색의 높음/낮음(패턴 DSL의 ‘일치’/‘검토 필요’)은 더 가까운 둘째 요소를 건너뛰었는지, 절 경계 구두점을 넘는지 같은 구조적 단서만 표시합니다. 실제 문법 해석과 인용 여부는 반드시 원문 링크를 열어 연구자가 직접 판단해야 합니다."}},{"@type":"Question","name":"화면 언어를 바꾸면 한문 원문의 번체자·간체자·이체자가 바뀌나요?","acceptedAnswer":{"@type":"Answer","text":"바뀌지 않습니다. 한국어·일본어·중국어 간체·중국어 번체·베트남어·영어 전환은 UI 메뉴와 안내 문구만 바꾸며 원문 글자를 절대 변환하지 않습니다."}},{"@type":"Question","name":"내 폴더에 넣은 .docx나 .pdf 파일이 읽히지 않는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"로컬 텍스트 폴더는 UTF-8 일반 텍스트(.txt, .md)와 CPE 가져오기로 저장한 .texts.jsonl 파일만 읽습니다. 워드(.docx), 한글(HWP), PDF 파일은 해당 프로그램에서 UTF-8 .txt로 저장한 뒤 불러오세요."}},{"@type":"Question","name":"검색 결과와 연구 메모를 파일로 내보낼 수 있나요?","acceptedAnswer":{"@type":"Answer","text":"네. GUI 상단의 내보내기(CSV/JSONL 및 .meta.json 출처 사이드카), CLI(cpe match), 검토 노트 JSONL 내보내기를 통해 확인한 결과와 연구 메모를 저장할 수 있습니다."}},{"@type":"Question","name":"한 요소에 여러 형태를 넣으려면 어떻게 하나요?","acceptedAnswer":{"@type":"Answer","text":"로컬 패턴 DSL 빌더에서 한 요소의 대안은 |로 구분합니다. 살펴볼 구절에 맞게 슬롯 길이와 검색 범위를 설정한 뒤, 원문에서 실제로 일치한 형태를 확인하세요."}},{"@type":"Question","name":"한 구절에서 후보가 여러 개 나오는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"고정 글자가 놓인 위치 조합을 여러 개 찾을 수 있습니다. 위 《禮記》의 〈中庸〉 예문에서 첫 번째 不와 뒤에 나오는 不를 비교해 보세요. 앞뒤 문맥을 읽고 남길 후보를 판단하세요."}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
@@ -137,6 +137,17 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         </article>
       </div>
     </section>
+    <section aria-labelledby="attested-examples">
+      <h2 id="attested-examples">출처가 있는 문형 예시 세 가지</h2>
+      <div class="prose-card">
+        <p>예문 하나를 UTF-8 텍스트 파일로 저장한 뒤 위의 문형으로 검색해 보세요. 발췌문과 함께 편명과 출처 링크를 기록하세요.</p>
+        <ul>
+          <li><span class="pattern" lang="lzh">以…爲</span> <span lang="lzh">狂屈聞之，以黃帝爲知言。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> <span lang="lzh">其辭雖參差，而諔詭可觀。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> <span lang="lzh">非天子不議禮，不制度，不考文。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
+        </ul>
+      </div>
+    </section>
     <section id="faq">
       <h2>자주 묻는 질문 (FAQ)</h2>
       <div class="faq-list">
@@ -163,6 +174,10 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         <article class="faq-item">
           <h3>한 요소에 여러 형태를 넣으려면 어떻게 하나요?</h3>
           <p>로컬 패턴 DSL 빌더에서 한 요소의 대안은 <code>|</code>로 구분합니다. 살펴볼 구절에 맞게 슬롯 길이와 검색 범위를 설정한 뒤, 원문에서 실제로 일치한 형태를 확인하세요.</p>
+        </article>
+        <article class="faq-item">
+          <h3>한 구절에서 후보가 여러 개 나오는 이유는 무엇인가요?</h3>
+          <p>고정 글자가 놓인 위치 조합을 여러 개 찾을 수 있습니다. 위 《禮記》의 〈中庸〉 예문에서 첫 번째 <span lang="lzh">不</span>와 뒤에 나오는 <span lang="lzh">不</span>를 비교해 보세요. 앞뒤 문맥을 읽고 남길 후보를 판단하세요.</p>
         </article>
       </div>
     </section>

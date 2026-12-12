@@ -37,7 +37,7 @@
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文（文言文）句式檢索流程與常見問題","description":"運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與檢討筆記。","url":"https://cobari.github.io/CPE-release/zh-hant/patterns/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概覽","item":"https://cobari.github.io/CPE-release/zh-hant/"},{"@type":"ListItem","position":2,"name":"句式檢索與FAQ","item":"https://cobari.github.io/CPE-release/zh-hant/patterns/"}]}</script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"為何部分線上資料庫回傳 0 筆結果或拒絕包含空白的檢索詞？","acceptedAnswer":{"@type":"Answer","text":"實錄、韓國史資料庫、NAHF、NRICH、ITH、SAT、AKS、THDL、CSID、CanD、奎章閣、SHIPS、數位延喜式等公開檢索入口僅接受不含空白、引號或運算子的連續詞語；NDL 則要求至少 2 個字元。無結果僅表示目前回傳片段未命中，不能證明全庫無此用例。"}},{"@type":"Question","name":"「可能性較高／較低」分組是否代表程式給出了語法判斷？","acceptedAnswer":{"@type":"Answer","text":"不是。組合檢索的分組（以及模式 DSL 中的「已比對」／「待確認」）僅依據是否跳過較近的第二要素或是否跨越分句標點等結構線索排序，不能替代研究者的原文研讀與語法判斷。"}},{"@type":"Question","name":"切換介面語言會改變原文的繁簡字體或異體字嗎？","acceptedAnswer":{"@type":"Answer","text":"不會。在繁體中文、簡體中文、韓語、日語、越南語與英語之間切換僅改變軟體介面文字，絕不改寫或轉換原文用字與標點。"}},{"@type":"Question","name":"本機資料夾中的 .docx 或 .pdf 檔案為何無法讀取？","acceptedAnswer":{"@type":"Answer","text":"本機資料庫僅掃描 UTF-8 純文字（.txt、.md）以及程式匯入產生的 .texts.jsonl 檔案。請先將 Word 或 PDF 文件另存為 UTF-8 純文字（.txt）。"}},{"@type":"Question","name":"能否匯出檢索結果與研讀記錄用於論文引用或分析？","acceptedAnswer":{"@type":"Answer","text":"可以。桌面端匯出功能（CSV/JSONL 及 .meta.json 來源中繼資料）、命令列（cpe match）及檢討筆記皆支援匯出目前結果與筆記。"}},{"@type":"Question","name":"如何檢索同一元素的多種寫法？","acceptedAnswer":{"@type":"Answer","text":"在本機句型 DSL 建構器中，同一元素的備選寫法以 | 分隔。依研究段落設定槽位長度和檢索範圍，再到原文確認實際比對到的寫法。"}}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"為何部分線上資料庫回傳 0 筆結果或拒絕包含空白的檢索詞？","acceptedAnswer":{"@type":"Answer","text":"實錄、韓國史資料庫、NAHF、NRICH、ITH、SAT、AKS、THDL、CSID、CanD、奎章閣、SHIPS、數位延喜式等公開檢索入口僅接受不含空白、引號或運算子的連續詞語；NDL 則要求至少 2 個字元。無結果僅表示目前回傳片段未命中，不能證明全庫無此用例。"}},{"@type":"Question","name":"「可能性較高／較低」分組是否代表程式給出了語法判斷？","acceptedAnswer":{"@type":"Answer","text":"不是。組合檢索的分組（以及模式 DSL 中的「已比對」／「待確認」）僅依據是否跳過較近的第二要素或是否跨越分句標點等結構線索排序，不能替代研究者的原文研讀與語法判斷。"}},{"@type":"Question","name":"切換介面語言會改變原文的繁簡字體或異體字嗎？","acceptedAnswer":{"@type":"Answer","text":"不會。在繁體中文、簡體中文、韓語、日語、越南語與英語之間切換僅改變軟體介面文字，絕不改寫或轉換原文用字與標點。"}},{"@type":"Question","name":"本機資料夾中的 .docx 或 .pdf 檔案為何無法讀取？","acceptedAnswer":{"@type":"Answer","text":"本機資料庫僅掃描 UTF-8 純文字（.txt、.md）以及程式匯入產生的 .texts.jsonl 檔案。請先將 Word 或 PDF 文件另存為 UTF-8 純文字（.txt）。"}},{"@type":"Question","name":"能否匯出檢索結果與研讀記錄用於論文引用或分析？","acceptedAnswer":{"@type":"Answer","text":"可以。桌面端匯出功能（CSV/JSONL 及 .meta.json 來源中繼資料）、命令列（cpe match）及檢討筆記皆支援匯出目前結果與筆記。"}},{"@type":"Question","name":"如何檢索同一元素的多種寫法？","acceptedAnswer":{"@type":"Answer","text":"在本機句型 DSL 建構器中，同一元素的備選寫法以 | 分隔。依研究段落設定槽位長度和檢索範圍，再到原文確認實際比對到的寫法。"}},{"@type":"Question","name":"為什麼同一段文字會出現多個候選結果？","acceptedAnswer":{"@type":"Answer","text":"固定字可能形成多組位置組合。以上面的〈中庸〉例句為例，對照第一個「不」和後面幾個「不」，再根據上下文決定保留哪個候選。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
@@ -137,6 +137,17 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         </article>
       </div>
     </section>
+    <section aria-labelledby="attested-examples">
+      <h2 id="attested-examples">有出處的三個句型範例</h2>
+      <div class="prose-card">
+        <p>選一段例文存成 UTF-8 文字檔，再用上面對應的句型進行本機檢索。請將篇名和出處連結與摘錄一併保留。</p>
+        <ul>
+          <li><span class="pattern" lang="lzh">以…爲</span> <span lang="lzh">狂屈聞之，以黃帝爲知言。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> <span lang="lzh">其辭雖參差，而諔詭可觀。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> <span lang="lzh">非天子不議禮，不制度，不考文。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
+        </ul>
+      </div>
+    </section>
     <section id="faq">
       <h2>常見問題解答（FAQ）</h2>
       <div class="faq-list">
@@ -163,6 +174,10 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         <article class="faq-item">
           <h3>如何檢索同一元素的多種寫法？</h3>
           <p>在本機句型 DSL 建構器中，同一元素的備選寫法以 <code>|</code> 分隔。依研究段落設定槽位長度和檢索範圍，再到原文確認實際比對到的寫法。</p>
+        </article>
+        <article class="faq-item">
+          <h3>為什麼同一段文字會出現多個候選結果？</h3>
+          <p>固定字可能形成多組位置組合。以上面的〈中庸〉例句為例，對照第一個「<span lang="lzh">不</span>」和後面幾個「<span lang="lzh">不</span>」，再根據上下文決定保留哪個候選。</p>
         </article>
       </div>
     </section>

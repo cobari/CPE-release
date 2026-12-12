@@ -93,7 +93,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <h2 id="mcp-config">Client configuration template (references-only default)</h2>
       <div class="prose-card">
         <p>Paste the snippet below into a stdio MCP host configuration. Without <code>--allow-source-text</code>, searches return identifiers, titles, links, and metadata without source text or canonical records:</p>
-        <p>In <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>, <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a>, or <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a>, use a local command-based MCP configuration. Check your host’s settings before pasting the template below.</p>
+        <p>Open the local configuration in <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a> via <code>Developer → Edit Config</code>, in <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> via <code>mcp.json</code>, or in <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a> via the Cascade MCP settings. If <code>mcpServers</code> already exists, add <code>cpe</code> inside it. For a new configuration, use the full example below.</p>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
@@ -124,6 +124,19 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     }
   }
 }</code></pre>
+      </div>
+    </section>
+    <section aria-labelledby="mcp-source-faq">
+      <h2 id="mcp-source-faq">Questions about MCP search results</h2>
+      <div class="faq-list">
+        <article class="faq-item">
+          <h3>Why does my host show a reference without an excerpt?</h3>
+          <p>CPE returns references and metadata by default. Use <code>list_sources</code> to see which sources are enabled and <code>get_source_details</code> to check their search modes. For CBETA excerpts, <code>--enable-online cbeta</code> allows requests and <code>--allow-source-text cbeta</code> allows the host to receive text.</p>
+        </article>
+        <article class="faq-item">
+          <h3>How do I verify a result from CBETA or NDL?</h3>
+          <p>For <a href="../databases/#db-cbeta">CBETA</a>, open the linked juan to read the context around the hit. For <a href="../databases/#db-ndl">NDL</a>, enter at least two consecutive characters and compare any OCR excerpt with the scanned page.</p>
+        </article>
       </div>
     </section>
     <section>
