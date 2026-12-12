@@ -36,11 +36,12 @@
   <meta name="twitter:description" content="Free pattern search for Literary Sinitic (Classical Chinese), including Kanbun and Hanmun texts. Search local files and 19 online sources.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-en.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer search screen in English.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Classic Pattern Explorer","description":"Free pattern search for Literary Sinitic (Classical Chinese), including Kanbun and Hanmun texts. Search local files and 19 online sources.","url":"https://cobari.github.io/CPE-release/","softwareVersion":"3.3","applicationCategory":"EducationalApplication","operatingSystem":"Windows, macOS, Linux","isAccessibleForFree":true,"license":"https://github.com/cobari/CPE-release/blob/main/LICENSE","inLanguage":"en","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-gui.exe","releaseNotes":"https://github.com/cobari/CPE-release/releases/tag/v3.3","codeRepository":"https://github.com/cobari/CPE","sameAs":["https://github.com/cobari/CPE","https://github.com/cobari/CPE-release"],"screenshot":"https://cobari.github.io/CPE-release/assets/interface-preview-en.png","image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-12","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Classic Pattern Explorer","description":"Free pattern search for Literary Sinitic (Classical Chinese), including Kanbun and Hanmun texts. Search local files and 19 online sources.","url":"https://cobari.github.io/CPE-release/","softwareVersion":"3.3","applicationCategory":"EducationalApplication","operatingSystem":"Windows, macOS, Linux","isAccessibleForFree":true,"license":"https://github.com/cobari/CPE-release/blob/main/LICENSE","inLanguage":"en","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-gui.exe","releaseNotes":"https://github.com/cobari/CPE-release/releases/tag/v3.3","codeRepository":"https://github.com/cobari/CPE","sameAs":["https://github.com/cobari/CPE","https://github.com/cobari/CPE-release"],"screenshot":"https://cobari.github.io/CPE-release/assets/interface-preview-en.png","image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-13","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"}}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
   <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -70,8 +71,19 @@
       <div class="hero-copy">
         <h1>Find sentence-pattern candidates in Classical Chinese</h1>
         <p class="lead">Search Literary Sinitic sources, including texts studied as Kanbun in Japan and Hanmun in Korea. CPE finds candidates for patterns such as <span class="pattern" lang="lzh">以…爲</span>. Check each candidate against the source text and its context.</p>
+        <a class="download-jump" href="#downloads">Downloads ↓</a>
+        <div class="samples">
+          <strong>First candidate in each excerpt</strong>
+          <div class="sample-controls" hidden><button type="button" lang="lzh" aria-controls="sample-0">以…爲</button><button type="button" lang="lzh" aria-controls="sample-1">雖…而</button><button type="button" lang="lzh" aria-controls="sample-2">非…不</button></div>
+          <div aria-live="polite" aria-atomic="true">
+            <div id="sample-0"><p lang="lzh">狂屈聞之，<mark>以</mark>黃帝<mark>爲</mark>知言。</p><a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></div>
+            <div id="sample-1"><p lang="lzh">其辭<mark>雖</mark>參差，<mark>而</mark>諔詭可觀。</p><a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></div>
+            <div id="sample-2"><p lang="lzh"><mark>非</mark>天子<mark>不</mark>議禮，不制度，不考文。</p><a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></div>
+          </div>
+        </div>
+        <div class="quick-links"><a class="card-link" href="databases/">Read database guide</a><a class="card-link" href="patterns/">Read pattern guide</a><a class="card-link" href="mcp/">Read MCP guide</a></div>
       </div>
-      <div class="actions">
+      <div class="actions" id="downloads">
         <div class="action-primary">
           <a class="button primary" href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-gui.exe">Download for Windows<small>cpe-gui.exe, 64-bit</small></a>
         </div>

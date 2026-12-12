@@ -36,11 +36,12 @@
   <meta name="twitter:description" content="支援本機資料夾與CBETA、DocuSky、NDL OCR、ITKC、CSID等19個線上漢文資料庫的免費句式檢索工具，提供節錄、來源連結及CLI與MCP。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Classic Pattern Explorer","description":"支援本機資料夾與CBETA、DocuSky、NDL OCR、ITKC、CSID等19個線上漢文資料庫的免費句式檢索工具，提供節錄、來源連結及CLI與MCP。","url":"https://cobari.github.io/CPE-release/zh-hant/","softwareVersion":"3.3","applicationCategory":"EducationalApplication","operatingSystem":"Windows, macOS, Linux","isAccessibleForFree":true,"license":"https://github.com/cobari/CPE-release/blob/main/LICENSE","inLanguage":"zh-Hant","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-gui.exe","releaseNotes":"https://github.com/cobari/CPE-release/releases/tag/v3.3","codeRepository":"https://github.com/cobari/CPE","sameAs":["https://github.com/cobari/CPE","https://github.com/cobari/CPE-release"],"screenshot":"https://cobari.github.io/CPE-release/assets/interface-preview-zh-hant.png","image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-12","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Classic Pattern Explorer","description":"支援本機資料夾與CBETA、DocuSky、NDL OCR、ITKC、CSID等19個線上漢文資料庫的免費句式檢索工具，提供節錄、來源連結及CLI與MCP。","url":"https://cobari.github.io/CPE-release/zh-hant/","softwareVersion":"3.3","applicationCategory":"EducationalApplication","operatingSystem":"Windows, macOS, Linux","isAccessibleForFree":true,"license":"https://github.com/cobari/CPE-release/blob/main/LICENSE","inLanguage":"zh-Hant","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-gui.exe","releaseNotes":"https://github.com/cobari/CPE-release/releases/tag/v3.3","codeRepository":"https://github.com/cobari/CPE","sameAs":["https://github.com/cobari/CPE","https://github.com/cobari/CPE-release"],"screenshot":"https://cobari.github.io/CPE-release/assets/interface-preview-zh-hant.png","image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-13","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"}}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../assets/apple-touch-icon.png">
   <link rel="stylesheet" href="../assets/style.css">
+  <script defer src="../assets/guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳至主要內容</a>
@@ -70,8 +71,19 @@
       <div class="hero-copy">
         <h1>從漢文原文中尋找句式候選用例</h1>
         <p class="lead">Classic Pattern Explorer 是為數位人文研究設計的輔助工具，可從漢文（Literary Sinitic）原文中尋找 <span class="pattern" lang="lzh">以…爲</span>、<span class="pattern" lang="lzh">雖…而</span> 等句式候選用例。研究者可在提供的原文或摘錄中檢視候選用例的前後文，並透過出處連結進一步對照原始資料，自行判斷句式是否成立。</p>
+        <a class="download-jump" href="#downloads">下載 ↓</a>
+        <div class="samples">
+          <strong>每段摘錄的第一個候選項</strong>
+          <div class="sample-controls" hidden><button type="button" lang="lzh" aria-controls="sample-0">以…爲</button><button type="button" lang="lzh" aria-controls="sample-1">雖…而</button><button type="button" lang="lzh" aria-controls="sample-2">非…不</button></div>
+          <div aria-live="polite" aria-atomic="true">
+            <div id="sample-0"><p lang="lzh">狂屈聞之，<mark>以</mark>黃帝<mark>爲</mark>知言。</p><a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></div>
+            <div id="sample-1"><p lang="lzh">其辭<mark>雖</mark>參差，<mark>而</mark>諔詭可觀。</p><a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></div>
+            <div id="sample-2"><p lang="lzh"><mark>非</mark>天子<mark>不</mark>議禮，不制度，不考文。</p><a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></div>
+          </div>
+        </div>
+        <div class="quick-links"><a class="card-link" href="databases/">查看資料庫指南</a><a class="card-link" href="patterns/">查看句式檢索指南</a><a class="card-link" href="mcp/">查看 MCP 指南</a></div>
       </div>
-      <div class="actions">
+      <div class="actions" id="downloads">
         <div class="action-primary">
           <a class="button primary" href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-gui.exe">下載 Windows 版<small>cpe-gui.exe，64 位元</small></a>
         </div>

@@ -41,6 +41,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
   <link rel="stylesheet" href="../../assets/style.css">
+  <script defer src="../../assets/guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">本文へスキップ</a>
@@ -86,11 +87,18 @@
         <a href="#local-folders">手元のテキスト</a>
       </nav>
     </section>
+    <form class="source-filter" hidden>
+      <input type="search" aria-label="オンライン資料を検索" placeholder="オンライン資料を検索">
+      <select name="region" aria-label="すべての地域"><option value="">すべての地域</option><option value="region-japan">日本 (5)</option><option value="region-korea">韓国 (8)</option><option value="region-taiwan">台湾 (4)</option><option value="region-china">中国 (1)</option><option value="region-vietnam">ベトナム (1)</option></select>
+      <select name="feature" aria-label="すべての機能"><option value="">すべての機能</option><option value="ocr">OCR</option><option value="link">ブラウザーへのリンクのみ</option></select>
+      <button type="reset">リセット</button>
+      <output aria-live="polite"></output>
+    </form>
     <section class="source-group" id="region-japan">
       <h2>日本（5つのオンライン資料源）</h2>
       <p>NDL Lab のOCRテキスト、大蔵経行番号検索、史料編纂所古記録・文書DB、デジタル延喜式、漢詩書誌に対応します。</p>
       <div class="source-cards">
-        <article class="source-card" id="db-ndl">
+        <article class="source-card" id="db-ndl" data-feature="ocr">
           <header>
             <h3>国立国会図書館 (NDL)</h3>
             <a class="source-anchor" href="#db-ndl" aria-label="国立国会図書館 (NDL)への固定リンク">#</a>
@@ -106,7 +114,7 @@
           <div class="source-meta">先頭30件（行単位）・単一語句</div>
           <p>大正新脩大蔵経の巻・頁・行範囲とKWIC抜粋を取得します。画像文字は □ で表示されます。CBETA と本文が重なりますが、行参照の確認に適しています。</p>
         </article>
-        <article class="source-card" id="db-ships">
+        <article class="source-card" id="db-ships" data-feature="link">
           <header>
             <h3>東京大学史料編纂所 SHIPS・公式検索</h3>
             <a class="source-anchor" href="#db-ships" aria-label="東京大学史料編纂所 SHIPS・公式検索への固定リンク">#</a>
@@ -114,7 +122,7 @@
           <div class="source-meta">7データベース選択・公式検索リンク</div>
           <p>古記録（w16）・大日本史料（w61）・古文書（w10）・奈良（w08）・平安（w09）・鎌倉（w11）・南北朝（w29）から選び、空白なしの語句で公式検索画面を開きます（CPE内での結果取得は行いません）。</p>
         </article>
-        <article class="source-card" id="db-engishiki">
+        <article class="source-card" id="db-engishiki" data-feature="link">
           <header>
             <h3>デジタル延喜式（国立歴史民俗博物館）・公式検索</h3>
             <a class="source-anchor" href="#db-engishiki" aria-label="デジタル延喜式（国立歴史民俗博物館）・公式検索への固定リンク">#</a>
@@ -258,7 +266,7 @@
       <h2>ベトナム（1つのオンライン資料源）</h2>
       <p>漢喃文書のOCRコーパスを検索します。</p>
       <div class="source-cards">
-        <article class="source-card" id="db-vietdien">
+        <article class="source-card" id="db-vietdien" data-feature="ocr">
           <header>
             <h3>Việt Điện 漢喃OCRコーパス</h3>
             <a class="source-anchor" href="#db-vietdien" aria-label="Việt Điện 漢喃OCRコーパスへの固定リンク">#</a>

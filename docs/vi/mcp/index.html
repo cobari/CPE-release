@@ -35,12 +35,13 @@
   <meta name="twitter:description" content="Chạy máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu Hán văn. Mặc định chỉ trả tham chiếu. Dùng --allow-source-text để cấp quyền trả về văn bản.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-vi.png">
   <meta name="twitter:image:alt" content="Màn hình tìm kiếm Classic Pattern Explorer bằng tiếng Việt.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn","description":"Chạy máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu Hán văn. Mặc định chỉ trả tham chiếu. Dùng --allow-source-text để cấp quyền trả về văn bản.","url":"https://cobari.github.io/CPE-release/vi/mcp/","inLanguage":"vi","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-vi.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/vi/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn","description":"Chạy máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu Hán văn. Mặc định chỉ trả tham chiếu. Dùng --allow-source-text để cấp quyền trả về văn bản.","url":"https://cobari.github.io/CPE-release/vi/mcp/","inLanguage":"vi","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-vi.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/vi/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Tổng quan","item":"https://cobari.github.io/CPE-release/vi/"},{"@type":"ListItem","position":2,"name":"Máy chủ MCP","item":"https://cobari.github.io/CPE-release/vi/mcp/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
   <link rel="stylesheet" href="../../assets/style.css">
+  <script defer src="../../assets/guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Chuyển đến nội dung chính</a>
@@ -77,11 +78,13 @@
       <p class="lead">Sử dụng Python MCP SDK v2 chính thức để cung cấp 20 công cụ nghiên cứu qua <code>stdin</code>/<code>stdout</code> cục bộ, khóa mặc định việc trả về văn bản gốc cho tới khi máy chủ nhận quyền khởi động tường minh.</p>
       <p class="meta-note">Mặc định chỉ trả về tham chiếu và siêu dữ liệu (text_withheld: true). Muốn trả về văn bản cục bộ hoặc đoạn trích trực tuyến, phải chỉ định --allow-source-text khớp với từng nguồn.</p>
       <p class="meta-note">Trước hết, dùng <code>list_sources</code> và <code>get_source_details</code> để xem phạm vi tìm kiếm. CBETA có thể trả đoạn trích quanh chỗ khớp, còn NDL trả đoạn trích OCR. Cả hai đều cần được bật kết nối trực tuyến. Mở liên kết nguồn để kiểm tra ngữ cảnh.</p>
+      <nav class="jump-nav" aria-label="Mục lục trang"><a href="#mcp-preflight">Cài đặt và kiểm tra trước khi chạy</a><a href="#mcp-config">Mẫu cấu hình máy khách (mặc định chỉ trả tham chiếu)</a><a href="#mcp-source-faq">Câu hỏi về kết quả tìm kiếm qua MCP</a><a href="#mcp-startup-flags">Tham số khởi động và ranh giới quyền</a><a href="#tools">20 công cụ có cấu trúc thuộc 5 nhóm</a><a href="#publication">Phạm vi phát hành và giới hạn hệ sinh thái</a></nav>
     </section>
     <section>
       <h2 id="mcp-preflight">Cài đặt và kiểm tra trước khi chạy</h2>
       <div class="prose-card">
         <p>Cài Python 3.11+ và <code>uv</code>, đồng bộ gói tùy chọn <code>mcp</code> và kiểm tra tham số cục bộ trước khi kết nối ứng dụng AI (tệp <code>cpe-mcp.exe</code> trên Windows dùng cùng các cờ):</p>
+        <button type="button" class="copy-code" hidden data-success="Đã sao chép" data-fallback="Hãy chọn và sao chép thủ công">Sao chép mã</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-preflight"><code>uv sync --extra mcp
 uv run --extra mcp cpe mcp --version
 uv run --extra mcp cpe mcp path/to/texts --doctor --json
@@ -94,6 +97,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <div class="prose-card">
         <p>Dán đoạn JSON dưới đây vào cấu hình máy chủ stdio MCP. Khi thiếu <code>--allow-source-text</code>, các công cụ chỉ trả về mã định danh, tiêu đề, liên kết và siêu dữ liệu:</p>
         <p>Mở cấu hình cục bộ từ <code>Developer → Edit Config</code> trong <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>, từ tệp <code>mcp.json</code> trong <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> hoặc từ phần cài đặt Cascade MCP trong <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a>. Nếu đã có <code>mcpServers</code>, hãy thêm mục <code>cpe</code> vào đó. Nếu tạo cấu hình mới, hãy dùng toàn bộ ví dụ bên dưới.</p>
+        <button type="button" class="copy-code" hidden data-success="Đã sao chép" data-fallback="Hãy chọn và sao chép thủ công">Sao chép mã</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
@@ -112,6 +116,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
 }</code></pre>
         <h3 id="mcp-windows-config">Mẫu cấu hình tệp thực thi Windows</h3>
         <p>Trên Windows không cần cài Python, bạn có thể tải tệp thực thi độc lập <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> và cấu hình trực tiếp trong máy khách stdio MCP:</p>
+        <button type="button" class="copy-code" hidden data-success="Đã sao chép" data-fallback="Hãy chọn và sao chép thủ công">Sao chép mã</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
@@ -154,7 +159,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       </div>
     </section>
     <section>
-      <h2>20 công cụ có cấu trúc thuộc 5 nhóm</h2>
+      <h2 id="tools">20 công cụ có cấu trúc thuộc 5 nhóm</h2>
       <p class="meta-note">Mọi công cụ đều giữ nguyên nhãn phạm vi bằng chứng, giới hạn tần suất truy vấn và ngân sách phiên của CPE (giới hạn trang 256 KiB, lưu tối đa 8 snapshot / 64 MiB).</p>
       <div class="steps-grid">
         <article class="step-item">
@@ -180,7 +185,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       </div>
     </section>
     <section class="guidance-section">
-      <h2>Phạm vi phát hành và giới hạn hệ sinh thái</h2>
+      <h2 id="publication">Phạm vi phát hành và giới hạn hệ sinh thái</h2>
       <div class="guidance-copy">
         <p>Máy chủ MCP là chương trình dòng lệnh stdio cục bộ và mô-đun Python—không phải gói PyPI, gói MCPB hay mục đăng ký trong Model Context Protocol Registry chính thức. Kiểm thử tự động dùng dữ liệu giả lập để xác minh giao thức và không cam kết chứng nhận trên mọi ứng dụng AI thương mại, macOS hoặc Linux.</p>
         <p>Việc cấp quyền hiển thị văn bản gốc thuộc trách nhiệm người vận hành sau khi xem xét tác phẩm, ấn bản và điều khoản nguồn. Luôn coi văn bản Hán văn trả về là dữ liệu nghiên cứu, không phải chỉ thị thực thi cho mô hình.</p>

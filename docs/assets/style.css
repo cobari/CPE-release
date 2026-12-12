@@ -1248,3 +1248,51 @@ main > section {
     width: calc(100% - 32px);
   }
 }
+
+/* The excerpt, citations and full source list also work without scripts. */
+.samples, .source-filter {
+  margin-top: 20px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.sample-controls, .quick-links, .source-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+.sample-controls, .quick-links { margin-top: 12px; }
+.samples p { font-size: clamp(1.35rem, 2vw, 1.75rem); margin: 12px 0 4px; line-height: 1.7; }
+.samples mark { background: var(--pattern-bg); color: var(--pattern-text); }
+.samples button, .source-filter :is(input, select, button), .copy-code {
+  padding: 8px 14px;
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--border-radius-sm);
+}
+.samples button { font-family: ui-serif, serif; font-size: 1.15rem; }
+.samples button, .source-filter button, .copy-code { cursor: pointer; }
+.samples button[aria-pressed="true"] {
+  background: var(--primary-action-bg);
+  color: var(--primary-action-text);
+  border-color: var(--primary-action-bg);
+}
+.quick-links .card-link { margin: 0; display: inline-flex; align-items: center; min-height: 44px; }
+.source-filter input { flex: 1 1 15rem; }
+.source-filter select { flex: 1 1 10rem; }
+.source-filter output { font-variant-numeric: tabular-nums; }
+.copy-code { margin-top: 8px; }
+:is(.source-filter, .sample-controls, .source-group, .source-card, .copy-code)[hidden] { display: none; }
+.download-jump { display: none; }
+@media (max-width: 899px) {
+  .hero .lead { margin-bottom: 4px; }
+  .download-jump { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+  .samples { margin-top: 8px; }
+}

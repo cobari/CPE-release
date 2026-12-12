@@ -35,13 +35,14 @@
   <meta name="twitter:description" content="以…爲・雖…而・非…不などの文型を単一検索・複合検索・パターンDSLで探し、原文を改変せず異体字照合や検討ノートで確認する手順とFAQ。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ja.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文の文型検索手順とよくある質問","description":"以…爲・雖…而・非…不などの文型を単一検索・複合検索・パターンDSLで探し、原文を改変せず異体字照合や検討ノートで確認する手順とFAQ。","url":"https://cobari.github.io/CPE-release/ja/patterns/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/patterns/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文の文型検索手順とよくある質問","description":"以…爲・雖…而・非…不などの文型を単一検索・複合検索・パターンDSLで探し、原文を改変せず異体字照合や検討ノートで確認する手順とFAQ。","url":"https://cobari.github.io/CPE-release/ja/patterns/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概要","item":"https://cobari.github.io/CPE-release/ja/"},{"@type":"ListItem","position":2,"name":"文型検索・FAQ","item":"https://cobari.github.io/CPE-release/ja/patterns/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"オンライン資料源で結果が0件になる、または空白を入力できないのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"実録・韓国史DB・NAHF・NRICH・ITH・SAT・AKS・THDL・CSID・CanD・奎章閣・SHIPS・デジタル延喜式など多くの公開検索画面は、空白・引用符・演算子を含まない連続した1語句のみを受け付けます。また NDL は2文字以上が必要です。0件であってもコーパス全体に存在しないことを意味しません。"}},{"@type":"Question","name":"「可能性が高い／低い」という分類は文法的な正解を意味しますか？","acceptedAnswer":{"@type":"Answer","text":"いいえ。複合検索の分類（パターンDSLの「一致」／「要確認」）は、より近い第2要素を飛び越えているか、句読点をまたいでいるかなどの構造的な手がかりを示すだけで、文法判断を確定しません。必ず出典リンクから原文全体を確認してください。"}},{"@type":"Question","name":"表示言語を切り替えると漢文原文の文字（旧字体・簡体字など）は変換されますか？","acceptedAnswer":{"@type":"Answer","text":"変換されません。日本語・韓国語・簡体字中国語・繁体字中国語・ベトナム語・英語の切り替えはUI表示のみを対象とし、原文の文字や句読点を変更しません。"}},{"@type":"Question","name":"フォルダーに入れた .docx や .pdf ファイルが読み込まれません。","acceptedAnswer":{"@type":"Answer","text":"ローカル検索が対象とするのは UTF-8 プレーンテキスト（.txt, .md）と変換済み .texts.jsonl のみです。Word や PDF は UTF-8 の .txt 形式で保存してから追加してください。"}},{"@type":"Question","name":"検索結果やメモを引用・分析用に書き出せますか？","acceptedAnswer":{"@type":"Answer","text":"はい。GUI のエクスポート（CSV/JSONL と .meta.json 来歴ファイル）、CLI（cpe match）、検討ノートの JSONL エクスポートが利用できます。"}},{"@type":"Question","name":"一つの要素で複数の形を検索するには？","acceptedAnswer":{"@type":"Answer","text":"ローカルのパターン DSL ビルダーでは、一つの要素に指定する候補を | で区切ります。調べたい箇所に合わせてスロットの文字数と検索範囲を設定し、原文で実際に一致した形を確認してください。"}},{"@type":"Question","name":"一つの抜粋から候補が複数見つかるのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"固定文字の位置の組み合わせが複数見つかる場合があります。上の〈中庸〉の例では、最初の不と後に続く不を比べてください。前後の文脈を読み、残す候補を判断してください。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
   <link rel="stylesheet" href="../../assets/style.css">
+  <script defer src="../../assets/guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">本文へスキップ</a>
@@ -77,9 +78,10 @@
       <h1>漢文の文型検索手順（<span class="pattern" lang="lzh">以…爲</span>・<span class="pattern" lang="lzh">雖…而</span>）と FAQ</h1>
       <p class="lead">ローカル全文検索とオンライン抜粋検索を組み合わせて文型の候補を収集し、A・B の文脈と構造的な手がかりを確認しながら原文の字体を変えずに検討できます。</p>
       <p class="meta-note">パターンDSLの視覚ビルダー、検討ノート、候補比較機能は、単一検索・複合検索とともに v3.3 に含まれています。</p>
+      <nav class="jump-nav" aria-label="このページの目次"><a href="#search-modes">3つの検索モード</a><a href="#dsl-example">パターンDSL の記述例（.toml・ビルダー）</a><a href="#evidence">証拠の検討と原文保持の原則</a><a href="#attested-examples">出典を確認できる三つの文型例</a><a href="#questions">よくある質問（FAQ）</a></nav>
     </section>
     <section>
-      <h2>3つの検索モード</h2>
+      <h2 id="search-modes">3つの検索モード</h2>
       <div class="steps-grid">
         <article class="step-item">
           <h3>1. 単一検索</h3>
@@ -99,6 +101,7 @@
       <h2 id="dsl-example">パターンDSL の記述例（.toml・ビルダー）</h2>
       <div class="prose-card">
         <p><span class="pattern" lang="lzh">以…爲</span>・<span class="pattern" lang="lzh">雖…而</span>・<span class="pattern" lang="lzh">非…不</span> のような文型を、文字数範囲と境界指定付きで定義できます。</p>
+        <button type="button" class="copy-code" hidden data-success="コピーしました" data-fallback="選択してコピーしてください">コードをコピー</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="dsl-example"><code>schema = 1
 
 [[pattern]]
@@ -121,7 +124,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
       </div>
     </section>
     <section>
-      <h2>証拠の検討と原文保持の原則</h2>
+      <h2 id="evidence">証拠の検討と原文保持の原則</h2>
       <div class="method-grid">
         <article class="method-item">
           <h3>原文文字の非変換</h3>
@@ -149,7 +152,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
       </div>
     </section>
     <section id="faq">
-      <h2>よくある質問（FAQ）</h2>
+      <h2 id="questions">よくある質問（FAQ）</h2>
       <div class="faq-list">
         <article class="faq-item">
           <h3>オンライン資料源で結果が0件になる、または空白を入力できないのはなぜですか？</h3>

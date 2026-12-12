@@ -41,6 +41,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
   <link rel="stylesheet" href="../../assets/style.css">
+  <script defer src="../../assets/guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Chuyển đến nội dung chính</a>
@@ -87,11 +88,18 @@
       </nav>
       <p class="meta-note">Hán văn là văn ngôn viết bằng chữ Hán. Chữ Nôm dùng để ghi tiếng Việt. CPE giữ nguyên các ký tự chữ Nôm có trong dữ liệu nguồn.</p>
     </section>
+    <form class="source-filter" hidden>
+      <input type="search" aria-label="Tìm nguồn trực tuyến" placeholder="Tìm nguồn trực tuyến">
+      <select name="region" aria-label="Mọi khu vực"><option value="">Mọi khu vực</option><option value="region-vietnam">Việt Nam (1)</option><option value="region-korea">Hàn Quốc (8)</option><option value="region-japan">Nhật Bản (5)</option><option value="region-taiwan">Đài Loan (4)</option><option value="region-china">Trung Quốc (1)</option></select>
+      <select name="feature" aria-label="Mọi tính năng"><option value="">Mọi tính năng</option><option value="ocr">OCR</option><option value="link">Chỉ có liên kết mở trong trình duyệt</option></select>
+      <button type="reset">Đặt lại</button>
+      <output aria-live="polite"></output>
+    </form>
     <section class="source-group" id="region-vietnam">
       <h2>Việt Nam (1 nguồn trực tuyến)</h2>
       <p>Kho OCR Hán-Nôm số hóa từ Digitizing Vietnam.</p>
       <div class="source-cards">
-        <article class="source-card" id="db-vietdien">
+        <article class="source-card" id="db-vietdien" data-feature="ocr">
           <header>
             <h3>Kho OCR Hán-Nôm Việt Điển</h3>
             <a class="source-anchor" href="#db-vietdien" aria-label="Liên kết đến mục Kho OCR Hán-Nôm Việt Điển">#</a>
@@ -175,7 +183,7 @@
       <h2>Nhật Bản (5 nguồn trực tuyến)</h2>
       <p>NDL Lab OCR, Đại tạng kinh SAT, nhật ký cổ SHIPS, Digital Engishiki và thơ Hán CanD.</p>
       <div class="source-cards">
-        <article class="source-card" id="db-ndl">
+        <article class="source-card" id="db-ndl" data-feature="ocr">
           <header>
             <h3>Thư viện Quốc hội Nhật Bản (NDL)</h3>
             <a class="source-anchor" href="#db-ndl" aria-label="Liên kết đến mục Thư viện Quốc hội Nhật Bản (NDL)">#</a>
@@ -191,7 +199,7 @@
           <div class="source-meta">30 kết quả dòng đầu · từ khóa liên tục</div>
           <p>Đọc nhóm 30 dòng Đại Chính Tân Tu Đại Tạng Kinh đầu tiên kèm ngữ cảnh KWIC; ký tự chỉ có ảnh hiển thị thành □. Trùng văn bản Đại Chính của CBETA nhưng bổ sung tham chiếu dòng.</p>
         </article>
-        <article class="source-card" id="db-ships">
+        <article class="source-card" id="db-ships" data-feature="link">
           <header>
             <h3>SHIPS, Đại học Tokyo · tìm kiếm chính thức</h3>
             <a class="source-anchor" href="#db-ships" aria-label="Liên kết đến mục SHIPS, Đại học Tokyo · tìm kiếm chính thức">#</a>
@@ -199,7 +207,7 @@
           <div class="source-meta">7 CSDL · chỉ mở liên kết trình duyệt</div>
           <p>Chuẩn bị liên kết tìm kiếm chính thức cho một từ khóa không khoảng trắng trên 7 cơ sở dữ liệu (nhật ký cổ w16, Đại Nhật Bản Sử Liệu w61, cổ văn thư w10, Nara w08, Heian w09, Kamakura w11, Nam Bắc Triều w29); không thu thập dòng dữ liệu.</p>
         </article>
-        <article class="source-card" id="db-engishiki">
+        <article class="source-card" id="db-engishiki" data-feature="link">
           <header>
             <h3>Digital Engishiki (Bảo tàng Lịch sử Dân tộc Nhật Bản) · tìm kiếm chính thức</h3>
             <a class="source-anchor" href="#db-engishiki" aria-label="Liên kết đến mục Digital Engishiki (Bảo tàng Lịch sử Dân tộc Nhật Bản) · tìm kiếm chính thức">#</a>

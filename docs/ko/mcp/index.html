@@ -35,12 +35,13 @@
   <meta name="twitter:description" content="로컬 stdio MCP 서버(20개 연구 도구, 기본 참조 전용 출력, --allow-source-text 호스트 승인)와 Windows cpe-mcp.exe 설정 안내.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ko.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 검색 화면(한국어 인터페이스).">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"AI 연구 워크플로우를 위한 로컬 stdio MCP 서버","description":"로컬 stdio MCP 서버(20개 연구 도구, 기본 참조 전용 출력, --allow-source-text 호스트 승인)와 Windows cpe-mcp.exe 설정 안내.","url":"https://cobari.github.io/CPE-release/ko/mcp/","inLanguage":"ko","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ko.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ko/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"AI 연구 워크플로우를 위한 로컬 stdio MCP 서버","description":"로컬 stdio MCP 서버(20개 연구 도구, 기본 참조 전용 출력, --allow-source-text 호스트 승인)와 Windows cpe-mcp.exe 설정 안내.","url":"https://cobari.github.io/CPE-release/ko/mcp/","inLanguage":"ko","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ko.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ko/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"개요","item":"https://cobari.github.io/CPE-release/ko/"},{"@type":"ListItem","position":2,"name":"로컬 MCP 서버","item":"https://cobari.github.io/CPE-release/ko/mcp/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
   <link rel="stylesheet" href="../../assets/style.css">
+  <script defer src="../../assets/guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">본문으로 건너뛰기</a>
@@ -77,11 +78,13 @@
       <p class="lead">공식 Python MCP SDK v2 기반으로 로컬 <code>stdin</code>/<code>stdout</code>에서 동작하는 20개 연구 도구를 제공하며, 원문 본문 노출은 호스트의 명시적 실행 인자로 엄격히 통제합니다.</p>
       <p class="meta-note">기본 동작은 ‘참조 및 메타데이터 전용(text_withheld: true)’입니다. 로컬 파일이나 온라인 발췌 본문을 반환하려면 해당 자료원에 맞는 --allow-source-text 인자를 직접 지정해야 합니다.</p>
       <p class="meta-note"><code>list_sources</code>와 <code>get_source_details</code>로 검색 범위를 먼저 확인하세요. CBETA는 검색어 주변 발췌를, NDL은 OCR 발췌를 반환할 수 있습니다. 두 자료원 모두 온라인 연결을 명시적으로 허용해야 합니다. 출처 링크를 열어 후보의 문맥을 확인하세요.</p>
+      <nav class="jump-nav" aria-label="이 페이지의 목차"><a href="#mcp-preflight">설치 및 사전 점검 명령</a><a href="#mcp-config">클라이언트 설정 예시 (기본 참조 전용)</a><a href="#mcp-source-faq">MCP 검색 결과에 관한 질문</a><a href="#mcp-startup-flags">실행 플래그와 권한 경계</a><a href="#tools">5개 범주 · 20개 구조화 도구</a><a href="#publication">배포 및 생태계 한계</a></nav>
     </section>
     <section>
       <h2 id="mcp-preflight">설치 및 사전 점검 명령</h2>
       <div class="prose-card">
         <p>Python 3.11 이상과 <code>uv</code>를 준비한 뒤 <code>mcp</code> 선택 의존성을 설치하고, 호스트 연결 전 로컬 점검 플래그로 설정을 확인하세요(Windows 독립 실행 파일 <code>cpe-mcp.exe</code>도 동일 인자 지원):</p>
+        <button type="button" class="copy-code" hidden data-success="복사됨" data-fallback="직접 선택해 복사하세요">코드 복사</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-preflight"><code>uv sync --extra mcp
 uv run --extra mcp cpe mcp --version
 uv run --extra mcp cpe mcp path/to/texts --doctor --json
@@ -94,6 +97,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <div class="prose-card">
         <p>아래 JSON을 stdio MCP 호스트 설정에 붙여 넣으세요. <code>--allow-source-text</code>가 없으면 식별자·제목·링크·메타데이터만 반환하며 원문 발췌문과 정규 레코드는 숨깁니다:</p>
         <p><a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>에서는 <code>Developer → Edit Config</code>에서, <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a>에서는 <code>mcp.json</code>에서, <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a>에서는 Cascade MCP 설정에서 로컬 설정 파일을 여세요. <code>mcpServers</code>가 이미 있으면 그 안에 <code>cpe</code> 항목을 추가하세요. 새 파일에는 아래 예시 전체를 사용하세요.</p>
+        <button type="button" class="copy-code" hidden data-success="복사됨" data-fallback="직접 선택해 복사하세요">코드 복사</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
@@ -112,6 +116,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
 }</code></pre>
         <h3 id="mcp-windows-config">Windows 독립 실행 파일 설정 예시</h3>
         <p>Python 없이 실행하려면 Windows용 독립 파일 <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a>를 받아 stdio MCP 호스트에 바로 등록할 수 있습니다:</p>
+        <button type="button" class="copy-code" hidden data-success="복사됨" data-fallback="직접 선택해 복사하세요">코드 복사</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
@@ -154,7 +159,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       </div>
     </section>
     <section>
-      <h2>5개 범주 · 20개 구조화 도구</h2>
+      <h2 id="tools">5개 범주 · 20개 구조화 도구</h2>
       <p class="meta-note">모든 도구는 CPE의 증거 범위 표기, 요청 간격 보호, 세션 예산(응답 256 KiB 상한, 스냅샷 8개·64 MiB 유지)을 그대로 따릅니다.</p>
       <div class="steps-grid">
         <article class="step-item">
@@ -180,7 +185,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       </div>
     </section>
     <section class="guidance-section">
-      <h2>배포 및 생태계 한계</h2>
+      <h2 id="publication">배포 및 생태계 한계</h2>
       <div class="guidance-copy">
         <p>로컬 MCP 서버는 로컬 stdio 콘솔 바이너리 및 Python 모듈이며 PyPI 패키지, MCPB 번들, 공식 MCP Registry 등록 항목이 아닙니다. 자동화 테스트는 모의 픽스처로 프로토콜 계약을 검증하며 모든 상용 AI 데스크톱 앱이나 macOS·Linux 환경에서의 공식 인증을 주장하지 않습니다.</p>
         <p>원문 공개 인자 지정은 실제 저작물·판본·제공처 이용약관을 검토한 호스트 운영자의 결정입니다. 반환된 한문 원문은 언제나 연구 데이터로 취급해야 하며 모델에 대한 지시사항으로 해석해서는 안 됩니다.</p>

@@ -41,6 +41,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
   <link rel="stylesheet" href="../../assets/style.css">
+  <script defer src="../../assets/guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">본문으로 건너뛰기</a>
@@ -86,6 +87,13 @@
         <a href="#local-folders">로컬 폴더</a>
       </nav>
     </section>
+    <form class="source-filter" hidden>
+      <input type="search" aria-label="온라인 자료원 검색" placeholder="온라인 자료원 검색">
+      <select name="region" aria-label="모든 지역"><option value="">모든 지역</option><option value="region-korea">한국 (8)</option><option value="region-japan">일본 (5)</option><option value="region-china">중국 (1)</option><option value="region-taiwan">대만 (4)</option><option value="region-vietnam">베트남 (1)</option></select>
+      <select name="feature" aria-label="모든 기능"><option value="">모든 기능</option><option value="ocr">OCR</option><option value="link">브라우저 링크만 제공</option></select>
+      <button type="reset">초기화</button>
+      <output aria-live="polite"></output>
+    </form>
     <section class="source-group" id="region-korea">
       <h2>한국 (8개 온라인 자료원)</h2>
       <p>고전 원문·문집·사료·고문서·목간 판독문 검색을 지원합니다.</p>
@@ -160,7 +168,7 @@
       <h2>일본 (5개 온라인 자료원)</h2>
       <p>근현대·고전 OCR, 대장경 행 단위 검색, 고기록, 연희식, 한시 서지 목록을 지원합니다.</p>
       <div class="source-cards">
-        <article class="source-card" id="db-ndl">
+        <article class="source-card" id="db-ndl" data-feature="ocr">
           <header>
             <h3>일본 국립국회도서관 (NDL)</h3>
             <a class="source-anchor" href="#db-ndl" aria-label="일본 국립국회도서관 (NDL) 항목 링크">#</a>
@@ -176,7 +184,7 @@
           <div class="source-meta">첫 30건 행 단위 · 단일 어구</div>
           <p>도쿄대 SAT DB에서 첫 30건의 대정신수대장경 쪽·행 범위와 KWIC 발췌문을 불러옵니다. 이미지 전용 한자는 □로 표시하며, CBETA 대정장 본문과 겹치되 행 번호를 제공합니다.</p>
         </article>
-        <article class="source-card" id="db-ships">
+        <article class="source-card" id="db-ships" data-feature="link">
           <header>
             <h3>도쿄대 SHIPS · 공식 검색</h3>
             <a class="source-anchor" href="#db-ships" aria-label="도쿄대 SHIPS · 공식 검색 항목 링크">#</a>
@@ -184,7 +192,7 @@
           <div class="source-meta">7개 DB 선택 · 공식 검색 링크 열기</div>
           <p>고기록(w16), 대일본사료(w61), 고문서(w10), 나라유문(w08), 헤이안유문(w09), 가마쿠라유문(w11), 남북조유문(w29) 중 하나를 골라 공백 없는 검색어로 공식 검색 페이지를 엽니다. 앱이 결과를 수집하지는 않습니다.</p>
         </article>
-        <article class="source-card" id="db-engishiki">
+        <article class="source-card" id="db-engishiki" data-feature="link">
           <header>
             <h3>디지털 연희식(국립역사민속박물관) · 공식 검색</h3>
             <a class="source-anchor" href="#db-engishiki" aria-label="디지털 연희식(국립역사민속박물관) · 공식 검색 항목 링크">#</a>
@@ -258,7 +266,7 @@
       <h2>베트남 (1개 온라인 자료원)</h2>
       <p>베트남 한놈(漢喃) 고전 OCR 말뭉치를 검색합니다.</p>
       <div class="source-cards">
-        <article class="source-card" id="db-vietdien">
+        <article class="source-card" id="db-vietdien" data-feature="ocr">
           <header>
             <h3>Việt Điện 한놈 OCR 말뭉치</h3>
             <a class="source-anchor" href="#db-vietdien" aria-label="Việt Điện 한놈 OCR 말뭉치 항목 링크">#</a>

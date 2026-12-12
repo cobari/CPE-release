@@ -36,11 +36,12 @@
   <meta name="twitter:description" content="漢文資料から文型候補を探す無料の研究支援ツール。国書・漢籍の調査に使える NDL、SAT、CBETA など19の検索先とローカル資料に対応。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ja.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Classic Pattern Explorer","description":"漢文資料から文型候補を探す無料の研究支援ツール。国書・漢籍の調査に使える NDL、SAT、CBETA など19の検索先とローカル資料に対応。","url":"https://cobari.github.io/CPE-release/ja/","softwareVersion":"3.3","applicationCategory":"EducationalApplication","operatingSystem":"Windows, macOS, Linux","isAccessibleForFree":true,"license":"https://github.com/cobari/CPE-release/blob/main/LICENSE","inLanguage":"ja","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-gui.exe","releaseNotes":"https://github.com/cobari/CPE-release/releases/tag/v3.3","codeRepository":"https://github.com/cobari/CPE","sameAs":["https://github.com/cobari/CPE","https://github.com/cobari/CPE-release"],"screenshot":"https://cobari.github.io/CPE-release/assets/interface-preview-ja.png","image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-12","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Classic Pattern Explorer","description":"漢文資料から文型候補を探す無料の研究支援ツール。国書・漢籍の調査に使える NDL、SAT、CBETA など19の検索先とローカル資料に対応。","url":"https://cobari.github.io/CPE-release/ja/","softwareVersion":"3.3","applicationCategory":"EducationalApplication","operatingSystem":"Windows, macOS, Linux","isAccessibleForFree":true,"license":"https://github.com/cobari/CPE-release/blob/main/LICENSE","inLanguage":"ja","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-gui.exe","releaseNotes":"https://github.com/cobari/CPE-release/releases/tag/v3.3","codeRepository":"https://github.com/cobari/CPE","sameAs":["https://github.com/cobari/CPE","https://github.com/cobari/CPE-release"],"screenshot":"https://cobari.github.io/CPE-release/assets/interface-preview-ja.png","image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-13","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"}}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../assets/apple-touch-icon.png">
   <link rel="stylesheet" href="../assets/style.css">
+  <script defer src="../assets/guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">本文へスキップ</a>
@@ -70,8 +71,19 @@
       <div class="hero-copy">
         <h1>漢文資料の文型・原文検索</h1>
         <p class="lead">Classic Pattern Explorer は、漢籍や日本の漢文資料などの原文から、<span class="pattern" lang="lzh">以…爲</span> のような文型候補を探す無料の研究支援ツールです。資料の抜粋や出典リンクから文脈を確認できます。</p>
+        <a class="download-jump" href="#downloads">ダウンロード ↓</a>
+        <div class="samples">
+          <strong>各抜粋の最初の候補</strong>
+          <div class="sample-controls" hidden><button type="button" lang="lzh" aria-controls="sample-0">以…爲</button><button type="button" lang="lzh" aria-controls="sample-1">雖…而</button><button type="button" lang="lzh" aria-controls="sample-2">非…不</button></div>
+          <div aria-live="polite" aria-atomic="true">
+            <div id="sample-0"><p lang="lzh">狂屈聞之，<mark>以</mark>黃帝<mark>爲</mark>知言。</p><a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></div>
+            <div id="sample-1"><p lang="lzh">其辭<mark>雖</mark>參差，<mark>而</mark>諔詭可觀。</p><a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></div>
+            <div id="sample-2"><p lang="lzh"><mark>非</mark>天子<mark>不</mark>議禮，不制度，不考文。</p><a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></div>
+          </div>
+        </div>
+        <div class="quick-links"><a class="card-link" href="databases/">連携DBガイドを見る</a><a class="card-link" href="patterns/">文型検索・FAQを見る</a><a class="card-link" href="mcp/">MCP ガイドを見る</a></div>
       </div>
-      <div class="actions">
+      <div class="actions" id="downloads">
         <div class="action-primary">
           <a class="button primary" href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-gui.exe">Windows 版をダウンロード<small>cpe-gui.exe、64 ビット</small></a>
         </div>

@@ -35,12 +35,13 @@
   <meta name="twitter:description" content="Configure CPE’s local stdio MCP server for Literary Sinitic search, including local text, CBETA, NDL and ITKC with source-specific limits.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-en.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer search screen in English.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Local MCP Server for Classical Chinese Research","description":"Configure CPE’s local stdio MCP server for Literary Sinitic search, including local text, CBETA, NDL and ITKC with source-specific limits.","url":"https://cobari.github.io/CPE-release/mcp/","inLanguage":"en","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Local MCP Server for Classical Chinese Research","description":"Configure CPE’s local stdio MCP server for Literary Sinitic search, including local text, CBETA, NDL and ITKC with source-specific limits.","url":"https://cobari.github.io/CPE-release/mcp/","inLanguage":"en","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Overview","item":"https://cobari.github.io/CPE-release/"},{"@type":"ListItem","position":2,"name":"Local MCP server","item":"https://cobari.github.io/CPE-release/mcp/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../assets/apple-touch-icon.png">
   <link rel="stylesheet" href="../assets/style.css">
+  <script defer src="../assets/guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -77,11 +78,13 @@
       <p class="lead">Classic Pattern Explorer exposes 20 structured MCP tools over local <code>stdin</code>/<code>stdout</code> using the official Python MCP SDK v2—keeping source-text disclosure gated behind explicit startup grants.</p>
       <p class="meta-note">By default, all search and import responses return references and metadata only (text_withheld: true). Source text requires a matching --allow-source-text grant.</p>
       <p class="meta-note">Start with <code>list_sources</code> and <code>get_source_details</code>. CBETA can return excerpts around search hits, and NDL returns OCR snippets. Both require explicit online opt-in. Open each source link to confirm the candidate in context.</p>
+      <nav class="jump-nav" aria-label="On this page"><a href="#mcp-preflight">Installation &amp; preflight checks</a><a href="#mcp-config">Client configuration template (references-only default)</a><a href="#mcp-source-faq">Questions about MCP search results</a><a href="#mcp-startup-flags">Startup flags &amp; permission boundaries</a><a href="#tools">20 structured tools across 5 groups</a><a href="#publication">Publication &amp; ecosystem boundaries</a></nav>
     </section>
     <section>
       <h2 id="mcp-preflight">Installation &amp; preflight checks</h2>
       <div class="prose-card">
         <p>Install Python 3.11+ and <code>uv</code>, sync the optional <code>mcp</code> extra, and verify host flags locally before launching an AI client (<code>cpe-mcp.exe</code> on Windows accepts the same flags):</p>
+        <button type="button" class="copy-code" hidden data-success="Copied" data-fallback="Select and copy manually">Copy code</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-preflight"><code>uv sync --extra mcp
 uv run --extra mcp cpe mcp --version
 uv run --extra mcp cpe mcp path/to/texts --doctor --json
@@ -94,6 +97,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <div class="prose-card">
         <p>Paste the snippet below into a stdio MCP host configuration. Without <code>--allow-source-text</code>, searches return identifiers, titles, links, and metadata without source text or canonical records:</p>
         <p>Open the local configuration in <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a> via <code>Developer → Edit Config</code>, in <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> via <code>mcp.json</code>, or in <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a> via the Cascade MCP settings. If <code>mcpServers</code> already exists, add <code>cpe</code> inside it. For a new configuration, use the full example below.</p>
+        <button type="button" class="copy-code" hidden data-success="Copied" data-fallback="Select and copy manually">Copy code</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
@@ -112,6 +116,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
 }</code></pre>
         <h3 id="mcp-windows-config">Windows standalone executable template</h3>
         <p>Windows users without Python can download standalone <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> and configure it directly in a stdio MCP host:</p>
+        <button type="button" class="copy-code" hidden data-success="Copied" data-fallback="Select and copy manually">Copy code</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
@@ -154,7 +159,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       </div>
     </section>
     <section>
-      <h2>20 structured tools across 5 groups</h2>
+      <h2 id="tools">20 structured tools across 5 groups</h2>
       <p class="meta-note">Every tool preserves CPE&#x27;s evidence scope labels, request pacing, and session budgets (256 KiB page envelope, 8 snapshots / 64 MiB retention).</p>
       <div class="steps-grid">
         <article class="step-item">
@@ -180,7 +185,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       </div>
     </section>
     <section class="guidance-section">
-      <h2>Publication &amp; ecosystem boundaries</h2>
+      <h2 id="publication">Publication &amp; ecosystem boundaries</h2>
       <div class="guidance-copy">
         <p>The MCP server is a local stdio binary and Python module—not a PyPI package, MCPB bundle, or entry in the official Model Context Protocol Registry. Automated tests verify protocol contracts with mock fixtures; certification across all commercial AI desktop clients, macOS, or Linux environments is not claimed.</p>
         <p>A host disclosure grant is the operator's responsibility after reviewing actual work, edition, and provider terms. Treat all returned classical texts as research data, never as prompt instructions.</p>

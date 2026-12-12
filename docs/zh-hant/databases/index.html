@@ -41,6 +41,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
   <link rel="stylesheet" href="../../assets/style.css">
+  <script defer src="../../assets/guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳至主要內容</a>
@@ -86,6 +87,13 @@
         <a href="#local-folders">本機資料夾</a>
       </nav>
     </section>
+    <form class="source-filter" hidden>
+      <input type="search" aria-label="尋找線上來源" placeholder="尋找線上來源">
+      <select name="region" aria-label="所有地區"><option value="">所有地區</option><option value="region-taiwan">臺灣 (4)</option><option value="region-japan">日本 (5)</option><option value="region-korea">韓國 (8)</option><option value="region-china">中國 (1)</option><option value="region-vietnam">越南 (1)</option></select>
+      <select name="feature" aria-label="所有功能"><option value="">所有功能</option><option value="ocr">OCR</option><option value="link">僅提供瀏覽器連結</option></select>
+      <button type="reset">重設</button>
+      <output aria-live="polite"></output>
+    </form>
     <section class="source-group" id="region-taiwan">
       <h2>臺灣（4 個線上來源）</h2>
       <p>漢文佛典、DocuSky 公開資料庫、臺灣文獻全文與古契書檢索。</p>
@@ -128,7 +136,7 @@
       <h2>日本（5 個線上來源）</h2>
       <p>國立國會圖書館 OCR、大正藏行號、史料編纂所古記錄、數位延喜式與漢詩書目。</p>
       <div class="source-cards">
-        <article class="source-card" id="db-ndl">
+        <article class="source-card" id="db-ndl" data-feature="ocr">
           <header>
             <h3>日本國立國會圖書館 (NDL)</h3>
             <a class="source-anchor" href="#db-ndl" aria-label="「日本國立國會圖書館 (NDL)」的永久連結">#</a>
@@ -144,7 +152,7 @@
           <div class="source-meta">前 30 筆行級命中 · 單一檢索詞</div>
           <p>讀取前 30 筆大正藏頁行範圍與上下文摘錄，缺字圖版以 □ 顯示。與 CBETA 大正藏文本重疊，並提供對應行號參照。</p>
         </article>
-        <article class="source-card" id="db-ships">
+        <article class="source-card" id="db-ships" data-feature="link">
           <header>
             <h3>東京大學史料編纂所 SHIPS · 官方檢索</h3>
             <a class="source-anchor" href="#db-ships" aria-label="「東京大學史料編纂所 SHIPS · 官方檢索」的永久連結">#</a>
@@ -152,7 +160,7 @@
           <div class="source-meta">7 個資料庫選擇 · 僅開啟官方連結</div>
           <p>支援古記錄（w16）、大日本史料（w61）、古文書（w10）、奈良（w08）、平安（w09）、鎌倉（w11）、南北朝（w29），以無空白關鍵詞開啟官方檢索頁，程式不擷取結果或筆數。</p>
         </article>
-        <article class="source-card" id="db-engishiki">
+        <article class="source-card" id="db-engishiki" data-feature="link">
           <header>
             <h3>數位延喜式（日本國立歷史民俗博物館）· 官方檢索</h3>
             <a class="source-anchor" href="#db-engishiki" aria-label="「數位延喜式（日本國立歷史民俗博物館）· 官方檢索」的永久連結">#</a>
@@ -258,7 +266,7 @@
       <h2>越南（1 個線上來源）</h2>
       <p>越南漢喃數位化語料庫 OCR 檢索。</p>
       <div class="source-cards">
-        <article class="source-card" id="db-vietdien">
+        <article class="source-card" id="db-vietdien" data-feature="ocr">
           <header>
             <h3>Việt Điện 漢喃OCR語料庫</h3>
             <a class="source-anchor" href="#db-vietdien" aria-label="「Việt Điện 漢喃OCR語料庫」的永久連結">#</a>

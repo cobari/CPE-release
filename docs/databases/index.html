@@ -41,6 +41,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../assets/apple-touch-icon.png">
   <link rel="stylesheet" href="../assets/style.css">
+  <script defer src="../assets/guide.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -87,6 +88,13 @@
       </nav>
       <p class="meta-note">Browse sources for Literary Sinitic, including Korean Hanmun (한문) and Japanese Kanbun (漢文) collections. Availability varies by provider.</p>
     </section>
+    <form class="source-filter" hidden>
+      <input type="search" aria-label="Search online sources" placeholder="Search online sources">
+      <select name="region" aria-label="All regions"><option value="">All regions</option><option value="region-korea">Korea (8)</option><option value="region-japan">Japan (5)</option><option value="region-china">China (1)</option><option value="region-taiwan">Taiwan (4)</option><option value="region-vietnam">Vietnam (1)</option></select>
+      <select name="feature" aria-label="All features"><option value="">All features</option><option value="ocr">OCR</option><option value="link">Browser links only</option></select>
+      <button type="reset">Reset</button>
+      <output aria-live="polite"></output>
+    </form>
     <section class="source-group" id="region-korea">
       <h2>Korea (8 online sources)</h2>
       <p>Classical collections, chronicles, archival manuscripts, and wooden-tablet transcriptions.</p>
@@ -161,7 +169,7 @@
       <h2>Japan (5 online sources)</h2>
       <p>Digitized-book OCR, Buddhist canon line hits, historical diaries, Engishiki, and poetry headings.</p>
       <div class="source-cards">
-        <article class="source-card" id="db-ndl">
+        <article class="source-card" id="db-ndl" data-feature="ocr">
           <header>
             <h3>National Diet Library, Japan (NDL)</h3>
             <a class="source-anchor" href="#db-ndl" aria-label="Permalink to National Diet Library, Japan (NDL)">#</a>
@@ -177,7 +185,7 @@
           <div class="source-meta">First 30 line hits · literal term</div>
           <p>Reads the first group of up to 30 Taishō page/line hits with keyword-in-context excerpts. Image-only glyphs appear as □. Overlaps CBETA Taishō text while adding line references.</p>
         </article>
-        <article class="source-card" id="db-ships">
+        <article class="source-card" id="db-ships" data-feature="link">
           <header>
             <h3>University of Tokyo SHIPS · official search</h3>
             <a class="source-anchor" href="#db-ships" aria-label="Permalink to University of Tokyo SHIPS · official search">#</a>
@@ -185,7 +193,7 @@
           <div class="source-meta">7 databases · browser link only</div>
           <p>Prepares an official browser-search link for one keyword without spaces across 7 databases (Old Japanese diaries w16, Dai Nihon Shiryō w61, premodern w10, Nara w08, Heian w09, Kamakura w11, Nanbokuchō w29). Fetches no rows or counts.</p>
         </article>
-        <article class="source-card" id="db-engishiki">
+        <article class="source-card" id="db-engishiki" data-feature="link">
           <header>
             <h3>Digital Engishiki (National Museum of Japanese History) · official search</h3>
             <a class="source-anchor" href="#db-engishiki" aria-label="Permalink to Digital Engishiki (National Museum of Japanese History) · official search">#</a>
@@ -259,7 +267,7 @@
       <h2>Vietnam (1 online source)</h2>
       <p>Search the Việt Điển OCR index. Results can include Literary Sinitic in Chinese characters and Vietnamese written in chữ Nôm.</p>
       <div class="source-cards">
-        <article class="source-card" id="db-vietdien">
+        <article class="source-card" id="db-vietdien" data-feature="ocr">
           <header>
             <h3>Việt Điển Hán-Nôm OCR corpus</h3>
             <a class="source-anchor" href="#db-vietdien" aria-label="Permalink to Việt Điển Hán-Nôm OCR corpus">#</a>
