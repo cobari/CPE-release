@@ -6,7 +6,7 @@
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
   <title>Hướng dẫn máy chủ MCP cục bộ (20 công cụ) | CPE</title>
-  <meta name="description" content="Chạy CPE như máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu, mặc định chỉ trả tham chiếu và cấp quyền --allow-source-text rõ ràng.">
+  <meta name="description" content="Chạy máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu Hán văn. Mặc định chỉ trả tham chiếu. Dùng --allow-source-text để cấp quyền trả về văn bản.">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/vi/mcp/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/">
@@ -18,7 +18,7 @@
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
   <meta property="og:title" content="Hướng dẫn máy chủ MCP cục bộ (20 công cụ) | CPE">
-  <meta property="og:description" content="Chạy CPE như máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu, mặc định chỉ trả tham chiếu và cấp quyền --allow-source-text rõ ràng.">
+  <meta property="og:description" content="Chạy máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu Hán văn. Mặc định chỉ trả tham chiếu. Dùng --allow-source-text để cấp quyền trả về văn bản.">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/vi/mcp/">
   <meta property="og:locale" content="vi_VN">
   <meta property="og:locale:alternate" content="en_US">
@@ -32,10 +32,10 @@
   <meta property="og:image:alt" content="Màn hình tìm kiếm Classic Pattern Explorer bằng tiếng Việt.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Hướng dẫn máy chủ MCP cục bộ (20 công cụ) | CPE">
-  <meta name="twitter:description" content="Chạy CPE như máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu, mặc định chỉ trả tham chiếu và cấp quyền --allow-source-text rõ ràng.">
+  <meta name="twitter:description" content="Chạy máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu Hán văn. Mặc định chỉ trả tham chiếu. Dùng --allow-source-text để cấp quyền trả về văn bản.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-vi.png">
   <meta name="twitter:image:alt" content="Màn hình tìm kiếm Classic Pattern Explorer bằng tiếng Việt.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Máy chủ stdio MCP cục bộ cho quy trình nghiên cứu AI","description":"Chạy CPE như máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu, mặc định chỉ trả tham chiếu và cấp quyền --allow-source-text rõ ràng.","url":"https://cobari.github.io/CPE-release/vi/mcp/","inLanguage":"vi","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-vi.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/vi/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn","description":"Chạy máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu Hán văn. Mặc định chỉ trả tham chiếu. Dùng --allow-source-text để cấp quyền trả về văn bản.","url":"https://cobari.github.io/CPE-release/vi/mcp/","inLanguage":"vi","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-vi.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/vi/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Tổng quan","item":"https://cobari.github.io/CPE-release/vi/"},{"@type":"ListItem","position":2,"name":"Máy chủ MCP","item":"https://cobari.github.io/CPE-release/vi/mcp/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
@@ -73,7 +73,7 @@
       </ol>
     </nav>
     <section class="sub-hero">
-      <h1>Máy chủ stdio MCP cục bộ cho quy trình nghiên cứu AI</h1>
+      <h1>Máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn</h1>
       <p class="lead">Sử dụng Python MCP SDK v2 chính thức để cung cấp 20 công cụ nghiên cứu qua <code>stdin</code>/<code>stdout</code> cục bộ, khóa mặc định việc trả về văn bản gốc cho tới khi máy chủ nhận quyền khởi động tường minh.</p>
       <p class="meta-note">Mặc định chỉ trả về tham chiếu và siêu dữ liệu (text_withheld: true). Muốn trả về văn bản cục bộ hoặc đoạn trích trực tuyến, phải chỉ định --allow-source-text khớp với từng nguồn.</p>
       <p class="meta-note">Trước hết, dùng <code>list_sources</code> và <code>get_source_details</code> để xem phạm vi tìm kiếm. CBETA có thể trả đoạn trích quanh chỗ khớp, còn NDL trả đoạn trích OCR. Cả hai đều cần được bật kết nối trực tuyến. Mở liên kết nguồn để kiểm tra ngữ cảnh.</p>

@@ -36,7 +36,7 @@ The public repository lists these settings for v3.3.
   sitemap must be changed together, or search engines are pointed at missing pages.
 - **What the pages say**:
   - The 24 static pages, `SoftwareApplication` JSON-LD, and `CITATION.cff` describe `v3.3` (six interface languages, 19 online sources including Digital Engishiki, SHIPS 7-database selector, Pattern DSL visual builder, and Review Notebook). [The published GitHub Release](https://github.com/cobari/CPE-release/releases/tag/v3.3) is recorded in [`release.json`](release.json) with the release date, source snapshot, and binary SHA-256 hashes.
-  - The landing-page titles, meta descriptions, and topic guides highlight flagship database coverage (ITKC, Sillok, Kyujanggak, NDL OCR, SAT, CBETA, DocuSky, Việt Điện) and `v3.3` capabilities (Digital Engishiki as the 19th online source, SHIPS 7-database selector, Pattern DSL builder, and Review Notebook) while preserving provider limits and non-affiliation notices.
+  - The landing-page titles, meta descriptions, and topic guides highlight flagship database coverage (ITKC, Sillok, Kyujanggak, NDL OCR, SAT, CBETA, DocuSky, Việt Điển) and `v3.3` capabilities (Digital Engishiki as the 19th online source, SHIPS 7-database selector, Pattern DSL builder, and Review Notebook) while preserving provider limits and non-affiliation notices.
   - Local full texts, provider-returned excerpts and source-linked references remain distinct; a source connection is not complete corpus coverage. Indexing of a page is requested only after that page answers 200.
 - **Page assets** use system fonts and local styles and images.
   Links point to downloads, documentation, host setup guides, and source providers.
@@ -108,14 +108,17 @@ Use this checklist when preparing a subsequent release.
   content for future title and description work. Search volume was not checked for
   any of them, and none implies a ranking claim.
   - English: "Classical Chinese sentence-pattern search" and "Literary Sinitic".
-    Kanbun and Hanmun describe the traditions in which many users study these texts.
+    The landing page and database guide name the Japanese Kanbun and Korean
+    Hanmun traditions. See [Literary Sinitic and East Asia](https://brill.com/downloadpdf/display/book/9789004437302/front-4.pdf#page=11).
   - Korean: "한문 문형 검색".
   - Japanese: "漢文 文型 検索", "漢文 原文 検索" and "無料".
   - Simplified Chinese: "汉文 句型 检索".
   - Traditional Chinese: "漢文 句型 檢索".
-  - Vietnamese: "tìm mẫu câu Hán văn" and "tra cứu chữ Hán" (Hán văn or văn ngôn
-    for Literary Sinitic in this context; chữ Nôm refers to writing Vietnamese
-    and is retained wherever it occurs in source data). Term usage:
+  - Vietnamese: "tìm mẫu câu Hán văn" and "tra cứu chữ Hán". The landing and
+    database pages distinguish Literary Sinitic (Hán văn or văn ngôn), Chinese
+    characters (chữ Hán), and chữ Nôm for writing Vietnamese. In the database
+    guide, Hán-Nôm describes mixed holdings and a shared OCR index, and Việt Điển
+    uses the [provider's spelling](https://www.viet-dien.com/data). Term usage:
     "mẫu câu" is the standard Vietnamese word for a sentence pattern in grammar
     instruction; "Hán văn" is the Vietnamese scholarly term for Literary Sinitic
     writing; "tìm" matches software UI usage such as Microsoft vi-vn Support.
