@@ -964,11 +964,18 @@ main > section {
 }
 
 /* Regional source cards (databases guide) */
+.source-group[id], .source-card[id] {
+  scroll-margin-block-start: 12px;
+}
 .source-group {
   padding: 28px 0;
 }
 .source-group h2 {
   margin: 0 0 8px;
+}
+.source-group:target > h2 {
+  border-inline-start: 3px solid var(--selection-indicator);
+  padding-inline-start: 10px;
 }
 .source-group > p {
   max-width: var(--measure);
@@ -991,10 +998,31 @@ main > section {
   border-radius: var(--radius-card);
   padding: 20px 22px;
 }
+.source-card:target {
+  outline: 2px solid var(--selection-indicator);
+  outline-offset: 2px;
+}
+.source-card > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
 .source-card h3 {
   margin: 0;
   font-size: 17.5px;
   line-height: 1.4;
+}
+.source-anchor {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 28px;
+  block-size: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--border-radius-sm);
+  background: var(--surface-subtle);
+  text-decoration: none;
 }
 .source-meta {
   font-size: 13.5px;

@@ -133,6 +133,12 @@ for terminology, attestation, and source-disclosure scope. Host instructions
 were checked against the published configuration guides, and the CBETA flags
 were checked with the local v3.3 preflight.
 
+The overview cards link to the MCP guide in the same locale. Each database
+guide exposes a permalink for every source card and keeps its existing
+source and section IDs. The browser marks the target card or section heading
+when opened from a direct link. An independent model reviewed the permalink
+labels in all six locales against the visible source names.
+
 ## Official references
 
 - Title links: <https://developers.google.com/search/docs/appearance/title-link>

@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="ITKC·조선왕조실록·규장각·NDL OCR·SAT·SHIPS·CBETA 등 19개 온라인 DB 중 최대 4곳과 로컬 UTF-8/XML 폴더를 함께 검색하고 발췌를 대조하세요.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ko.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 검색 화면(한국어 인터페이스).">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"연동 한문 원문 데이터베이스 및 로컬 자료 가져오기","description":"ITKC·조선왕조실록·규장각·NDL OCR·SAT·SHIPS·CBETA 등 19개 온라인 DB 중 최대 4곳과 로컬 UTF-8/XML 폴더를 함께 검색하고 발췌를 대조하세요.","url":"https://cobari.github.io/CPE-release/ko/databases/","inLanguage":"ko","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ko.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ko/databases/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"연동 한문 원문 데이터베이스 및 로컬 자료 가져오기","description":"ITKC·조선왕조실록·규장각·NDL OCR·SAT·SHIPS·CBETA 등 19개 온라인 DB 중 최대 4곳과 로컬 UTF-8/XML 폴더를 함께 검색하고 발췌를 대조하세요.","url":"https://cobari.github.io/CPE-release/ko/databases/","inLanguage":"ko","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ko.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ko/databases/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"개요","item":"https://cobari.github.io/CPE-release/ko/"},{"@type":"ListItem","position":2,"name":"연동 DB 안내","item":"https://cobari.github.io/CPE-release/ko/databases/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
@@ -91,42 +91,66 @@
       <p>고전 원문·문집·사료·고문서·목간 판독문 검색을 지원합니다.</p>
       <div class="source-cards">
         <article class="source-card" id="db-itkc">
-          <h3>한국고전종합DB (ITKC)</h3>
+          <header>
+            <h3>한국고전종합DB (ITKC)</h3>
+            <a class="source-anchor" href="#db-itkc" aria-label="한국고전종합DB (ITKC) 항목 링크">#</a>
+          </header>
           <div class="source-meta">고전원문(GO_AA) · 한국문집총간(MO_AA) · 한국고전총간(KP_AA)</div>
           <p>각 서지 집합에서 최대 100건까지 검색하며 일치 어구 앞뒤 약 150자 발췌문과 출처 링크를 보여 줍니다. 번역문 집합(IT_AA)은 API 검색 대상에서 제외되며 자동 저장하지 않습니다.</p>
         </article>
         <article class="source-card" id="db-cyberseodang">
-          <h3>동양고전종합DB (사이버서당)</h3>
+          <header>
+            <h3>동양고전종합DB (사이버서당)</h3>
+            <a class="source-anchor" href="#db-cyberseodang" aria-label="동양고전종합DB (사이버서당) 항목 링크">#</a>
+          </header>
           <div class="source-meta">최대 50건 · Open API</div>
           <p>전통문화연구회 Open API로 제목, 설명, 원문 링크를 조회합니다. 전체 본문이나 원문·번역문 층위가 항상 구분·보장되지는 않으므로 후보 참고 자료로 확인하세요.</p>
         </article>
         <article class="source-card" id="db-historydb">
-          <h3>한국사데이터베이스 통합검색</h3>
+          <header>
+            <h3>한국사데이터베이스 통합검색</h3>
+            <a class="source-anchor" href="#db-historydb" aria-label="한국사데이터베이스 통합검색 항목 링크">#</a>
+          </header>
           <div class="source-meta">첫 페이지 최대 20건 · 단일 어구</div>
           <p>국사편찬위원회 통합검색에서 시대와 DB 항목을 선택해 공백·따옴표 없는 단일 검색어로 원문 탭 첫 페이지(최대 20건 발췌문과 /id/ 링크)를 조회합니다.</p>
         </article>
         <article class="source-card" id="db-sillok">
-          <h3>조선왕조실록 · 국사편찬위원회 검색</h3>
+          <header>
+            <h3>조선왕조실록 · 국사편찬위원회 검색</h3>
+            <a class="source-anchor" href="#db-sillok" aria-label="조선왕조실록 · 국사편찬위원회 검색 항목 링크">#</a>
+          </header>
           <div class="source-meta">첫 페이지 최대 50건 · 단일 어구</div>
           <p>실록 원문 탭 공개 검색창에 공백 없는 단일 검색어를 보내 첫 페이지 최대 50건의 발췌문과 기사 링크를 불러옵니다. 페이지 넘김이나 전체 크롤링은 하지 않습니다.</p>
         </article>
         <article class="source-card" id="db-nahf">
-          <h3>동북아역사넷 검색</h3>
+          <header>
+            <h3>동북아역사넷 검색</h3>
+            <a class="source-anchor" href="#db-nahf" aria-label="동북아역사넷 검색 항목 링크">#</a>
+          </header>
           <div class="source-meta">21개 사료집 선택 · 첫 페이지 최대 20건</div>
           <p>동북아역사재단 사료라이브러리에서 사료집 하나를 고른 뒤 단일 검색어로 원문 첫 페이지 최대 20건의 제목·발췌문·링크를 조회합니다.</p>
         </article>
         <article class="source-card" id="db-nrich">
-          <h3>국립문화유산연구원(NRICH) · 목간 판독문</h3>
+          <header>
+            <h3>국립문화유산연구원(NRICH) · 목간 판독문</h3>
+            <a class="source-anchor" href="#db-nrich" aria-label="국립문화유산연구원(NRICH) · 목간 판독문 항목 링크">#</a>
+          </header>
           <div class="source-meta">세션당 최대 600건 · 단일 어구</div>
           <p>공개 목간 판독문(한자·이두 및 판독 불확실 기호 유지)을 최대 600건까지 불러와 공백 없는 연속 문자열로 후보를 대조합니다.</p>
         </article>
         <article class="source-card" id="db-aksarchive">
-          <h3>한국학중앙연구원 고문서자료관</h3>
+          <header>
+            <h3>한국학중앙연구원 고문서자료관</h3>
+            <a class="source-anchor" href="#db-aksarchive" aria-label="한국학중앙연구원 고문서자료관 항목 링크">#</a>
+          </header>
           <div class="source-meta">첫 페이지 최대 20건 · CC BY-NC-ND 2.0 KR</div>
           <p>원문(anciTXT) 그룹 첫 페이지에서 최대 20건의 고문서 제목, 판독 발췌문, 날짜, UCI 링크를 조회합니다. 개인 비영리 연구용이며 재배포를 금합니다.</p>
         </article>
         <article class="source-card" id="db-kyudb">
-          <h3>규장각 고문서 · 원문 검색</h3>
+          <header>
+            <h3>규장각 고문서 · 원문 검색</h3>
+            <a class="source-anchor" href="#db-kyudb" aria-label="규장각 고문서 · 원문 검색 항목 링크">#</a>
+          </header>
           <div class="source-meta">첫 20건 서지 · 인라인 발췌 최대 600자</div>
           <p>서울대 규장각 GMS 고문서군에서 공백 없는 80자 이내 검색어로 첫 20건의 문서 번호, 당사자, 날짜, 원문 발췌와 공식 뷰어 링크를 확인합니다.</p>
         </article>
@@ -137,27 +161,42 @@
       <p>근현대·고전 OCR, 대장경 행 단위 검색, 고기록, 연희식, 한시 서지 목록을 지원합니다.</p>
       <div class="source-cards">
         <article class="source-card" id="db-ndl">
-          <h3>일본 국립국회도서관 (NDL)</h3>
+          <header>
+            <h3>일본 국립국회도서관 (NDL)</h3>
+            <a class="source-anchor" href="#db-ndl" aria-label="일본 국립국회도서관 (NDL) 항목 링크">#</a>
+          </header>
           <div class="source-meta">OCR 발췌문 · 2자 이상 · 첫 50책</div>
           <p>NDL Lab 고전적 OCR 본문을 검색합니다(최소 2자 이상 어구 필요). OCR 오인식이 있을 수 있고 구두점이 없으므로 인용 전 제목 링크로 원본 이미지를 확인하세요.</p>
         </article>
         <article class="source-card" id="db-sat">
-          <h3>SAT 대정신수대장경 텍스트 데이터베이스</h3>
+          <header>
+            <h3>SAT 대정신수대장경 텍스트 데이터베이스</h3>
+            <a class="source-anchor" href="#db-sat" aria-label="SAT 대정신수대장경 텍스트 데이터베이스 항목 링크">#</a>
+          </header>
           <div class="source-meta">첫 30건 행 단위 · 단일 어구</div>
           <p>도쿄대 SAT DB에서 첫 30건의 대정신수대장경 쪽·행 범위와 KWIC 발췌문을 불러옵니다. 이미지 전용 한자는 □로 표시하며, CBETA 대정장 본문과 겹치되 행 번호를 제공합니다.</p>
         </article>
         <article class="source-card" id="db-ships">
-          <h3>도쿄대 SHIPS · 공식 검색</h3>
+          <header>
+            <h3>도쿄대 SHIPS · 공식 검색</h3>
+            <a class="source-anchor" href="#db-ships" aria-label="도쿄대 SHIPS · 공식 검색 항목 링크">#</a>
+          </header>
           <div class="source-meta">7개 DB 선택 · 공식 검색 링크 열기</div>
           <p>고기록(w16), 대일본사료(w61), 고문서(w10), 나라유문(w08), 헤이안유문(w09), 가마쿠라유문(w11), 남북조유문(w29) 중 하나를 골라 공백 없는 검색어로 공식 검색 페이지를 엽니다. 앱이 결과를 수집하지는 않습니다.</p>
         </article>
         <article class="source-card" id="db-engishiki">
-          <h3>디지털 연희식(국립역사민속박물관) · 공식 검색</h3>
+          <header>
+            <h3>디지털 연희식(국립역사민속박물관) · 공식 검색</h3>
+            <a class="source-anchor" href="#db-engishiki" aria-label="디지털 연희식(국립역사민속박물관) · 공식 검색 항목 링크">#</a>
+          </header>
           <div class="source-meta">v3.3 추가 · 공식 검색 링크 열기 · CC BY 4.0</div>
           <p>공백 없는 검색어 하나로 제공처 공식 검색 페이지를 엽니다. 제공처 페이지가 브라우저에서 본문을 필터링하며 CPE가 행이나 건수를 수집하지는 않습니다.</p>
         </article>
         <article class="source-card" id="db-cand">
-          <h3>CanD 중국·일본 한시 · 서지 참고</h3>
+          <header>
+            <h3>CanD 중국·일본 한시 · 서지 참고</h3>
+            <a class="source-anchor" href="#db-cand" aria-label="CanD 중국·일본 한시 · 서지 참고 항목 링크">#</a>
+          </header>
           <div class="source-meta">첫 20건 서지 제목 · 최대 10자</div>
           <p>이체자 확장 OFF 상태로 10자 이내 검색어를 보내 첫 20건의 서지 제목·저자·판본 개요 링크만 표시합니다(시 본문·훈독은 폐기).</p>
         </article>
@@ -168,7 +207,10 @@
       <p>석각 묘지명 녹문 서지 색인 검색을 지원합니다.</p>
       <div class="source-cards">
         <article class="source-card" id="db-csid">
-          <h3>저장대 중국역대묘지DB · 녹문 검색</h3>
+          <header>
+            <h3>저장대 중국역대묘지DB · 녹문 검색</h3>
+            <a class="source-anchor" href="#db-csid" aria-label="저장대 중국역대묘지DB · 녹문 검색 항목 링크">#</a>
+          </header>
           <div class="source-meta">기본 7개 컬렉션 · 첫 15건 서지</div>
           <p>저장대 CSID 녹문 필드를 공백 없는 단일 검색어로 조회해 첫 15건의 제목, 시대, 유물 유형, 공식 기록 링크를 표시합니다. 원문 발췌문은 반환되지 않습니다.</p>
         </article>
@@ -179,22 +221,34 @@
       <p>전자불전, DocuSky 공공 DB, 대만사 문헌, 고계약문서를 지원합니다.</p>
       <div class="source-cards">
         <article class="source-card" id="db-cbeta">
-          <h3>CBETA 중화전자불전</h3>
+          <header>
+            <h3>CBETA 중화전자불전</h3>
+            <a class="source-anchor" href="#db-cbeta" aria-label="CBETA 중화전자불전 항목 링크">#</a>
+          </header>
           <div class="source-meta">좌우 각 약 40자 · 첫 50권 · CC BY-NC-SA 4.0</div>
           <p>CBData API로 검색어 앞뒤 약 40자 발췌문을 받아 나머지 조건을 대조합니다(협주 제외). CBETA Online 권별 원문으로 연결됩니다.</p>
         </article>
         <article class="source-card" id="db-docusky">
-          <h3>DocuSky · 佛寺志靈應故事 외 검토 프로필 29종</h3>
+          <header>
+            <h3>DocuSky · 佛寺志靈應故事 외 검토 프로필 29종</h3>
+            <a class="source-anchor" href="#db-docusky" aria-label="DocuSky · 佛寺志靈應故事 외 검토 프로필 29종 항목 링크">#</a>
+          </header>
           <div class="source-meta">페이지당 50건 · 수동 최대 5쪽</div>
           <p>공개 DB 중 한 번에 하나씩 검색합니다(佛寺志靈應故事·承政院日記·朝鮮王朝實錄·大明一統志 등 검토 완료 29종과 미검토 목록 구분 표시).</p>
         </article>
         <article class="source-card" id="db-ith">
-          <h3>중앙연구원 대만사연구소 대만문헌전문데이터베이스</h3>
+          <header>
+            <h3>중앙연구원 대만사연구소 대만문헌전문데이터베이스</h3>
+            <a class="source-anchor" href="#db-ith" aria-label="중앙연구원 대만사연구소 대만문헌전문데이터베이스 항목 링크">#</a>
+          </header>
           <div class="source-meta">첫 페이지 최대 20건 · 단일 어구</div>
           <p>대만문헌전문을 공백 없는 단일 검색어로 조회해 첫 페이지 최대 20건의 서지·발췌문·링크를 보여 줍니다.</p>
         </article>
         <article class="source-card" id="db-thdl">
-          <h3>대만역사디지털도서관 · 고계약문서</h3>
+          <header>
+            <h3>대만역사디지털도서관 · 고계약문서</h3>
+            <a class="source-anchor" href="#db-thdl" aria-label="대만역사디지털도서관 · 고계약문서 항목 링크">#</a>
+          </header>
           <div class="source-meta">첫 10건 · 최대 600자</div>
           <p>THDL 고계약문서(Old Deeds)에서 공백 없는 단일 검색어로 첫 10건의 발췌문과 공식 문서 링크를 확인합니다. 명·청 행정문서와 담신당안은 범위 밖입니다.</p>
         </article>
@@ -205,7 +259,10 @@
       <p>베트남 한놈(漢喃) 고전 OCR 말뭉치를 검색합니다.</p>
       <div class="source-cards">
         <article class="source-card" id="db-vietdien">
-          <h3>Việt Điện 한놈 OCR 말뭉치</h3>
+          <header>
+            <h3>Việt Điện 한놈 OCR 말뭉치</h3>
+            <a class="source-anchor" href="#db-vietdien" aria-label="Việt Điện 한놈 OCR 말뭉치 항목 링크">#</a>
+          </header>
           <div class="source-meta">첫 페이지 최대 20건 · 단일 어구</div>
           <p>Digitizing Vietnam의 Việt Điện 공개 OCR 검색에서 최대 20건의 쪽별 발췌문과 이미지 뷰어 링크를 불러옵니다. 기계 OCR 오차와 이체자 매칭이 있으므로 원판 이미지를 확인하세요.</p>
         </article>

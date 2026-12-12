@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="NDL OCR・SAT・SHIPS・デジタル延喜式・CBETA・ITKCなど19の漢文資料源から最大4件と手元フォルダを並列検索し、抜粋を比較できます。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ja.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"連携する漢文データベースとローカルテキスト取込","description":"NDL OCR・SAT・SHIPS・デジタル延喜式・CBETA・ITKCなど19の漢文資料源から最大4件と手元フォルダを並列検索し、抜粋を比較できます。","url":"https://cobari.github.io/CPE-release/ja/databases/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/databases/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"連携する漢文データベースとローカルテキスト取込","description":"NDL OCR・SAT・SHIPS・デジタル延喜式・CBETA・ITKCなど19の漢文資料源から最大4件と手元フォルダを並列検索し、抜粋を比較できます。","url":"https://cobari.github.io/CPE-release/ja/databases/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/databases/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概要","item":"https://cobari.github.io/CPE-release/ja/"},{"@type":"ListItem","position":2,"name":"連携DBガイド","item":"https://cobari.github.io/CPE-release/ja/databases/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
@@ -91,27 +91,42 @@
       <p>NDL Lab のOCRテキスト、大蔵経行番号検索、史料編纂所古記録・文書DB、デジタル延喜式、漢詩書誌に対応します。</p>
       <div class="source-cards">
         <article class="source-card" id="db-ndl">
-          <h3>国立国会図書館 (NDL)</h3>
+          <header>
+            <h3>国立国会図書館 (NDL)</h3>
+            <a class="source-anchor" href="#db-ndl" aria-label="国立国会図書館 (NDL)への固定リンク">#</a>
+          </header>
           <div class="source-meta">OCR抜粋・2文字以上・先頭50冊</div>
           <p>NDL Lab 古典籍OCR本文を検索します（2文字以上の語句が必要）。句読点やOCR誤認識を含む場合があるため、引用前にタイトルリンクから紙面画像を確認してください。</p>
         </article>
         <article class="source-card" id="db-sat">
-          <h3>SAT大正新脩大藏經テキストデータベース</h3>
+          <header>
+            <h3>SAT大正新脩大藏經テキストデータベース</h3>
+            <a class="source-anchor" href="#db-sat" aria-label="SAT大正新脩大藏經テキストデータベースへの固定リンク">#</a>
+          </header>
           <div class="source-meta">先頭30件（行単位）・単一語句</div>
           <p>大正新脩大蔵経の巻・頁・行範囲とKWIC抜粋を取得します。画像文字は □ で表示されます。CBETA と本文が重なりますが、行参照の確認に適しています。</p>
         </article>
         <article class="source-card" id="db-ships">
-          <h3>東京大学史料編纂所 SHIPS・公式検索</h3>
+          <header>
+            <h3>東京大学史料編纂所 SHIPS・公式検索</h3>
+            <a class="source-anchor" href="#db-ships" aria-label="東京大学史料編纂所 SHIPS・公式検索への固定リンク">#</a>
+          </header>
           <div class="source-meta">7データベース選択・公式検索リンク</div>
           <p>古記録（w16）・大日本史料（w61）・古文書（w10）・奈良（w08）・平安（w09）・鎌倉（w11）・南北朝（w29）から選び、空白なしの語句で公式検索画面を開きます（CPE内での結果取得は行いません）。</p>
         </article>
         <article class="source-card" id="db-engishiki">
-          <h3>デジタル延喜式（国立歴史民俗博物館）・公式検索</h3>
+          <header>
+            <h3>デジタル延喜式（国立歴史民俗博物館）・公式検索</h3>
+            <a class="source-anchor" href="#db-engishiki" aria-label="デジタル延喜式（国立歴史民俗博物館）・公式検索への固定リンク">#</a>
+          </header>
           <div class="source-meta">v3.3追加・公式検索リンク・CC BY 4.0</div>
           <p>空白なしの1キーワードで公式検索ページを開きます。提供元ページ側でブラウザ内フィルタリングが行われ、CPE は行や件数を取得しません。</p>
         </article>
         <article class="source-card" id="db-cand">
-          <h3>CanD 中国・日本漢詩 · 書誌参照</h3>
+          <header>
+            <h3>CanD 中国・日本漢詩 · 書誌参照</h3>
+            <a class="source-anchor" href="#db-cand" aria-label="CanD 中国・日本漢詩 · 書誌参照への固定リンク">#</a>
+          </header>
           <div class="source-meta">先頭20件の見出し・最大10文字</div>
           <p>異体字展開OFFで10文字以内の語句を送り、先頭20件の書誌見出し・著者・版面概要リンクのみを表示します（詩本文や訓読文は破棄）。</p>
         </article>
@@ -122,42 +137,66 @@
       <p>韓国古典総合DB、朝鮮王朝実録、奎章閣古文書、木簡判読文などの公開資料源です。</p>
       <div class="source-cards">
         <article class="source-card" id="db-itkc">
-          <h3>韓国古典総合DB (ITKC)</h3>
+          <header>
+            <h3>韓国古典総合DB (ITKC)</h3>
+            <a class="source-anchor" href="#db-itkc" aria-label="韓国古典総合DB (ITKC)への固定リンク">#</a>
+          </header>
           <div class="source-meta">古典原文 GO_AA・韓国文集総刊 MO_AA・韓国古典総刊 KP_AA</div>
           <p>各コレクション先頭100件までを確認し、ヒット前後約150文字の抜粋と記録リンクを表示します。現代語訳集合 IT_AA は検索対象外で、自動保存も行いません。</p>
         </article>
         <article class="source-card" id="db-cyberseodang">
-          <h3>東洋古典総合DB (サイバー書堂)</h3>
+          <header>
+            <h3>東洋古典総合DB (サイバー書堂)</h3>
+            <a class="source-anchor" href="#db-cyberseodang" aria-label="東洋古典総合DB (サイバー書堂)への固定リンク">#</a>
+          </header>
           <div class="source-meta">最大50件・Open API</div>
           <p>Open API によりタイトル・解説・リンクを取得します。本文全文や原文・訳文の層別が保証されない場合があるため、候補参照として確認してください。</p>
         </article>
         <article class="source-card" id="db-historydb">
-          <h3>韓国史データベース（国史編纂委員会）</h3>
+          <header>
+            <h3>韓国史データベース（国史編纂委員会）</h3>
+            <a class="source-anchor" href="#db-historydb" aria-label="韓国史データベース（国史編纂委員会）への固定リンク">#</a>
+          </header>
           <div class="source-meta">1ページ目最大20件・単一語句</div>
           <p>時代とDB項目を指定し、空白や引用符を含まない語句で原文タブの先頭20件（抜粋と /id/ リンク）を取得します。</p>
         </article>
         <article class="source-card" id="db-sillok">
-          <h3>朝鮮王朝実録、国史編纂委員会検索</h3>
+          <header>
+            <h3>朝鮮王朝実録、国史編纂委員会検索</h3>
+            <a class="source-anchor" href="#db-sillok" aria-label="朝鮮王朝実録、国史編纂委員会検索への固定リンク">#</a>
+          </header>
           <div class="source-meta">1ページ目最大50件・単一語句</div>
           <p>公開実録検索の原文タブに単一語句を送り、先頭50件の抜粋と記事リンクを表示します。ページ送りや全件取得は行いません。</p>
         </article>
         <article class="source-card" id="db-nahf">
-          <h3>東北アジア歴史財団 東北アジア歴史ネット検索</h3>
+          <header>
+            <h3>東北アジア歴史財団 東北アジア歴史ネット検索</h3>
+            <a class="source-anchor" href="#db-nahf" aria-label="東北アジア歴史財団 東北アジア歴史ネット検索への固定リンク">#</a>
+          </header>
           <div class="source-meta">21史料集から1件選択・先頭20件</div>
           <p>選択した史料集に対し、単一語句で原文1ページ目の最大20件を取得します。</p>
         </article>
         <article class="source-card" id="db-nrich">
-          <h3>NRICH 木簡（韓国）</h3>
+          <header>
+            <h3>NRICH 木簡（韓国）</h3>
+            <a class="source-anchor" href="#db-nrich" aria-label="NRICH 木簡（韓国）への固定リンク">#</a>
+          </header>
           <div class="source-meta">セッション内最大600件・単一語句</div>
           <p>公開木簡釈文（漢字・吏読・不確定記号を保持）を最大600件読み込み、連続文字列の完全一致候補を照合します。</p>
         </article>
         <article class="source-card" id="db-aksarchive">
-          <h3>韓国学中央研究院 古文書資料館</h3>
+          <header>
+            <h3>韓国学中央研究院 古文書資料館</h3>
+            <a class="source-anchor" href="#db-aksarchive" aria-label="韓国学中央研究院 古文書資料館への固定リンク">#</a>
+          </header>
           <div class="source-meta">1ページ目最大20件・CC BY-NC-ND 2.0 KR</div>
           <p>原文グループ（anciTXT）の先頭20件から題名・判読抜粋・日付・UCIリンクを取得します。個人・非営利の研究用途に限られます。</p>
         </article>
         <article class="source-card" id="db-kyudb">
-          <h3>奎章閣古文書 · 原文検索</h3>
+          <header>
+            <h3>奎章閣古文書 · 原文検索</h3>
+            <a class="source-anchor" href="#db-kyudb" aria-label="奎章閣古文書 · 原文検索への固定リンク">#</a>
+          </header>
           <div class="source-meta">先頭20件・抜粋最大600文字</div>
           <p>ソウル大学校奎章閣 GMS 文書群に対し空白なし80文字以内で検索し、書誌情報・インライン抜粋・公式ビューアーリンクを表示します。</p>
         </article>
@@ -168,22 +207,34 @@
       <p>漢文大蔵経、DocuSky 公開データベース、台湾史料全文、古契書を収録します。</p>
       <div class="source-cards">
         <article class="source-card" id="db-cbeta">
-          <h3>CBETA 漢文大蔵経</h3>
+          <header>
+            <h3>CBETA 漢文大蔵経</h3>
+            <a class="source-anchor" href="#db-cbeta" aria-label="CBETA 漢文大蔵経への固定リンク">#</a>
+          </header>
           <div class="source-meta">前後各約40文字・先頭50巻・CC BY-NC-SA 4.0</div>
           <p>CBData API からヒット前後約40文字（割注除く）を取得し、複合条件を照合して CBETA Online の該当巻へリンクします。</p>
         </article>
         <article class="source-card" id="db-docusky">
-          <h3>DocuSky · 佛寺志靈應故事ほか精査済み29プロファイル</h3>
+          <header>
+            <h3>DocuSky · 佛寺志靈應故事ほか精査済み29プロファイル</h3>
+            <a class="source-anchor" href="#db-docusky" aria-label="DocuSky · 佛寺志靈應故事ほか精査済み29プロファイルへの固定リンク">#</a>
+          </header>
           <div class="source-meta">1頁50件・手動最大5頁</div>
           <p>一度に1つの公開データベースを検索します（佛寺志靈應故事・承政院日記・朝鮮王朝實錄・大明一統志など精査済み29件と未精査DBを区別して表示）。</p>
         </article>
         <article class="source-card" id="db-ith">
-          <h3>中央研究院台湾史研究所 台湾文献全文データベース</h3>
+          <header>
+            <h3>中央研究院台湾史研究所 台湾文献全文データベース</h3>
+            <a class="source-anchor" href="#db-ith" aria-label="中央研究院台湾史研究所 台湾文献全文データベースへの固定リンク">#</a>
+          </header>
           <div class="source-meta">1ページ目最大20件・単一語句</div>
           <p>空白なしの単一語句で検索し、先頭20件の題名・抜粋・出典リンクを取得します。</p>
         </article>
         <article class="source-card" id="db-thdl">
-          <h3>台湾歴史デジタル図書館 · 古契書</h3>
+          <header>
+            <h3>台湾歴史デジタル図書館 · 古契書</h3>
+            <a class="source-anchor" href="#db-thdl" aria-label="台湾歴史デジタル図書館 · 古契書への固定リンク">#</a>
+          </header>
           <div class="source-meta">先頭10件・最大600文字</div>
           <p>THDL 古契書コレクションを空白なし1キーワードで検索し、先頭10件の抜粋と公式文書リンクを表示します。</p>
         </article>
@@ -194,7 +245,10 @@
       <p>歴代石刻墓誌の録文索引を検索します。</p>
       <div class="source-cards">
         <article class="source-card" id="db-csid">
-          <h3>浙江大学中国歴代墓誌DB · 録文検索</h3>
+          <header>
+            <h3>浙江大学中国歴代墓誌DB · 録文検索</h3>
+            <a class="source-anchor" href="#db-csid" aria-label="浙江大学中国歴代墓誌DB · 録文検索への固定リンク">#</a>
+          </header>
           <div class="source-meta">既定7コレクション・先頭15件</div>
           <p>空白なし1キーワードで録文フィールドを検索し、先頭15件の題名・時代・種別・記録リンクを表示します（本文抜粋は返されません）。</p>
         </article>
@@ -205,7 +259,10 @@
       <p>漢喃文書のOCRコーパスを検索します。</p>
       <div class="source-cards">
         <article class="source-card" id="db-vietdien">
-          <h3>Việt Điện 漢喃OCRコーパス</h3>
+          <header>
+            <h3>Việt Điện 漢喃OCRコーパス</h3>
+            <a class="source-anchor" href="#db-vietdien" aria-label="Việt Điện 漢喃OCRコーパスへの固定リンク">#</a>
+          </header>
           <div class="source-meta">1ページ目最大20件・単一語句</div>
           <p>Digitizing Vietnam の公開OCR検索から先頭20件の抜粋とページ画像リンクを取得します。機械OCRの誤認識や異体字展開が含まれるため、原版画像を確認してください。</p>
         </article>
