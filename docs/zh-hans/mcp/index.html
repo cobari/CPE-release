@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="通过本地stdio MCP服务器运行20个研究工具（默认仅返回引用，按--allow-source-text显式授权原文）及Windows客户端配置示例。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hans.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 检索界面（简体中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"面向 AI 研究工作流的本地 stdio MCP 服务器","description":"通过本地stdio MCP服务器运行20个研究工具（默认仅返回引用，按--allow-source-text显式授权原文）及Windows客户端配置示例。","url":"https://cobari.github.io/CPE-release/zh-hans/mcp/","inLanguage":"zh-Hans","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hans.png","datePublished":"2026-11-28","dateModified":"2026-12-11","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hans/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"面向 AI 研究工作流的本地 stdio MCP 服务器","description":"通过本地stdio MCP服务器运行20个研究工具（默认仅返回引用，按--allow-source-text显式授权原文）及Windows客户端配置示例。","url":"https://cobari.github.io/CPE-release/zh-hans/mcp/","inLanguage":"zh-Hans","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hans.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hans/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概览","item":"https://cobari.github.io/CPE-release/zh-hans/"},{"@type":"ListItem","position":2,"name":"本地 MCP 服务器","item":"https://cobari.github.io/CPE-release/zh-hans/mcp/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
@@ -76,12 +76,13 @@
       <h1>面向 AI 研究工作流的本地 stdio MCP 服务器</h1>
       <p class="lead">基于官方 Python MCP SDK v2，通过本地 <code>stdin</code>/<code>stdout</code> 暴露 20 个研究工具，并将原文文本返回严格限定在宿主显式启动授权之内。</p>
       <p class="meta-note">默认模式仅返回引用与元数据（text_withheld: true）。如需返回本地文本或在线摘录，必须在启动参数中为对应来源显式添加 --allow-source-text。</p>
+      <p class="meta-note">先用 <code>list_sources</code> 和 <code>get_source_details</code> 确认检索范围。CBETA 可返回命中词附近的摘录，NDL 可返回 OCR 摘录。两个来源均须显式启用在线连接。请打开来源链接，结合上下文核查候选结果。</p>
     </section>
     <section>
-      <h2>安装与启动前自检</h2>
+      <h2 id="mcp-preflight">安装与启动前自检</h2>
       <div class="prose-card">
         <p>安装 Python 3.11+ 与 <code>uv</code> 并同步 <code>mcp</code> 可选依赖后，可在连接客户端前先用自检参数验证本地配置（Windows 独立程序 <code>cpe-mcp.exe</code> 支持相同参数）：</p>
-        <pre class="code-block"><code>uv sync --extra mcp
+        <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-preflight"><code>uv sync --extra mcp
 uv run --extra mcp cpe mcp --version
 uv run --extra mcp cpe mcp path/to/texts --doctor --json
 uv run --extra mcp cpe mcp path/to/texts --enable-online itkc --itkc-log itkc-requests.jsonl --print-config
@@ -89,10 +90,11 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       </div>
     </section>
     <section>
-      <h2>客户端配置模板（默认仅返回引用）</h2>
+      <h2 id="mcp-config">客户端配置模板（默认仅返回引用）</h2>
       <div class="prose-card">
         <p>将以下 JSON 填入支持 stdio 的 MCP 宿主配置。未配置 <code>--allow-source-text</code> 时，工具仅返回标识符、题名、链接与元数据，不返回正文与规范记录：</p>
-        <pre class="code-block"><code>{
+        <p>在 <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>、<a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> 或 <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a> 中，使用通过本地命令启动 MCP 服务器的配置。粘贴下方示例前，请先查看所用客户端的设置方法。</p>
+        <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
       &quot;command&quot;: &quot;uv&quot;,
@@ -108,9 +110,9 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     }
   }
 }</code></pre>
-        <h3>Windows 独立可执行程序配置示例</h3>
+        <h3 id="mcp-windows-config">Windows 独立可执行程序配置示例</h3>
         <p>若无需配置 Python 环境，可直接下载 Windows 独立程序 <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> 并在 stdio MCP 客户端中如下配置：</p>
-        <pre class="code-block"><code>{
+        <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
       &quot;command&quot;: &quot;C:\\path\\to\\cpe-mcp.exe&quot;,
@@ -125,8 +127,8 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       </div>
     </section>
     <section>
-      <h2>启动参数与权限边界</h2>
-      <div class="data-table-wrap">
+      <h2 id="mcp-startup-flags">启动参数与权限边界</h2>
+      <div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="mcp-startup-flags">
         <table class="data-table">
           <thead><tr><th>启动参数</th><th>授予的能力</th><th>未授予的范围</th></tr></thead>
           <tbody>
@@ -186,7 +188,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   </main>
   <footer class="site-foot">
     <p>版本 3.3（标签 v3.3）。MIT 许可证。本项目为独立个人项目，与所连接的各学术机构或数据库均无隶属关系。各数据库原文语料、现代译文及 API 原始响应均不随软件分发。</p>
-    <p><a href="https://github.com/cobari/CPE-release">GitHub 上的源码与发布</a></p>
+    <p>GitHub 上的源码与发布 · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">提交意见与建议（Google 表单）</a></p>
   </footer>
 </body>

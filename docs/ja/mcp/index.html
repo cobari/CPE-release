@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="20の研究ツールを備えたローカルstdio MCPサーバー（既定の参照専用出力・--allow-source-text承認制）とWindows実行形式の設定ガイド。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ja.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"AI 研究ワークフロー向けローカル stdio MCP サーバー","description":"20の研究ツールを備えたローカルstdio MCPサーバー（既定の参照専用出力・--allow-source-text承認制）とWindows実行形式の設定ガイド。","url":"https://cobari.github.io/CPE-release/ja/mcp/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-11","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"AI 研究ワークフロー向けローカル stdio MCP サーバー","description":"20の研究ツールを備えたローカルstdio MCPサーバー（既定の参照専用出力・--allow-source-text承認制）とWindows実行形式の設定ガイド。","url":"https://cobari.github.io/CPE-release/ja/mcp/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概要","item":"https://cobari.github.io/CPE-release/ja/"},{"@type":"ListItem","position":2,"name":"ローカルMCP","item":"https://cobari.github.io/CPE-release/ja/mcp/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
@@ -76,12 +76,13 @@
       <h1>AI 研究ワークフロー向けローカル stdio MCP サーバー</h1>
       <p class="lead">公式 Python MCP SDK v2 を用いてローカルの <code>stdin</code>/<code>stdout</code> 上で20の研究ツールを提供し、原文テキストの返却を起動時の明示的な許可フラグで制御します。</p>
       <p class="meta-note">既定では参照情報とメタデータのみ（text_withheld: true）を返します。本文や抜粋を返すには対象ごとの --allow-source-text 指定が必要です。</p>
+      <p class="meta-note">まず <code>list_sources</code> と <code>get_source_details</code> で検索範囲を確認します。CBETA では該当箇所の前後、NDL では OCR の抜粋を取得できる場合があります。どちらもオンライン接続を明示的に許可する必要があります。出典リンクを開き、候補を文脈の中で確認してください。</p>
     </section>
     <section>
-      <h2>導入と事前チェックコマンド</h2>
+      <h2 id="mcp-preflight">導入と事前チェックコマンド</h2>
       <div class="prose-card">
         <p>Python 3.11 以上と <code>uv</code> を用意して <code>mcp</code> オプション依存関係を導入し、ホスト接続前にローカル確認フラグで検証できます（Windows の <code>cpe-mcp.exe</code> も同じ引数を受け付けます）。</p>
-        <pre class="code-block"><code>uv sync --extra mcp
+        <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-preflight"><code>uv sync --extra mcp
 uv run --extra mcp cpe mcp --version
 uv run --extra mcp cpe mcp path/to/texts --doctor --json
 uv run --extra mcp cpe mcp path/to/texts --enable-online itkc --itkc-log itkc-requests.jsonl --print-config
@@ -89,10 +90,11 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       </div>
     </section>
     <section>
-      <h2>クライアント設定テンプレート（既定・参照専用）</h2>
+      <h2 id="mcp-config">クライアント設定テンプレート（既定・参照専用）</h2>
       <div class="prose-card">
         <p>stdio 対応 MCP ホストの設定例です。<code>--allow-source-text</code> を付けない限り、識別子・タイトル・URL・メタデータのみが返り、原文抜粋と正規レコードは抑制されます。</p>
-        <pre class="code-block"><code>{
+        <p><a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>、<a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a>、<a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a> では、ローカルコマンドで MCP サーバーを起動する設定を使います。下の例を貼り付ける前に、ホストごとの設定方法を確認してください。</p>
+        <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
       &quot;command&quot;: &quot;uv&quot;,
@@ -108,9 +110,9 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     }
   }
 }</code></pre>
-        <h3>Windows 単体実行ファイルの設定例</h3>
+        <h3 id="mcp-windows-config">Windows 単体実行ファイルの設定例</h3>
         <p>Python 環境を使わない場合は、Windows 版の単体実行ファイル <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> をダウンロードして stdio MCP ホストへ登録できます:</p>
-        <pre class="code-block"><code>{
+        <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
       &quot;command&quot;: &quot;C:\\path\\to\\cpe-mcp.exe&quot;,
@@ -125,8 +127,8 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       </div>
     </section>
     <section>
-      <h2>起動フラグと権限の境界</h2>
-      <div class="data-table-wrap">
+      <h2 id="mcp-startup-flags">起動フラグと権限の境界</h2>
+      <div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="mcp-startup-flags">
         <table class="data-table">
           <thead><tr><th>起動引数</th><th>許可される操作</th><th>許可されない範囲</th></tr></thead>
           <tbody>
@@ -186,7 +188,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   </main>
   <footer class="site-foot">
     <p>バージョン 3.3（タグ v3.3）。MIT ライセンス。連携先の機関やデータベースとは関係のない個人の独立プロジェクトです。データベースの本文コーパス、現代語訳、API の生の応答は含まれていません。</p>
-    <p><a href="https://github.com/cobari/CPE-release">GitHub のソースとリリース</a></p>
+    <p>GitHub のソースとリリース · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">ご意見・ご要望を送る（Google フォーム）</a></p>
   </footer>
 </body>

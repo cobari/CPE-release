@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="Chạy CPE như máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu, mặc định chỉ trả tham chiếu và cấp quyền --allow-source-text rõ ràng.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-vi.png">
   <meta name="twitter:image:alt" content="Màn hình tìm kiếm Classic Pattern Explorer bằng tiếng Việt.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Máy chủ stdio MCP cục bộ cho quy trình nghiên cứu AI","description":"Chạy CPE như máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu, mặc định chỉ trả tham chiếu và cấp quyền --allow-source-text rõ ràng.","url":"https://cobari.github.io/CPE-release/vi/mcp/","inLanguage":"vi","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-vi.png","datePublished":"2026-11-28","dateModified":"2026-12-11","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/vi/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Máy chủ stdio MCP cục bộ cho quy trình nghiên cứu AI","description":"Chạy CPE như máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu, mặc định chỉ trả tham chiếu và cấp quyền --allow-source-text rõ ràng.","url":"https://cobari.github.io/CPE-release/vi/mcp/","inLanguage":"vi","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-vi.png","datePublished":"2026-11-28","dateModified":"2026-12-12","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/vi/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Tổng quan","item":"https://cobari.github.io/CPE-release/vi/"},{"@type":"ListItem","position":2,"name":"Máy chủ MCP","item":"https://cobari.github.io/CPE-release/vi/mcp/"}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
@@ -76,12 +76,13 @@
       <h1>Máy chủ stdio MCP cục bộ cho quy trình nghiên cứu AI</h1>
       <p class="lead">Sử dụng Python MCP SDK v2 chính thức để cung cấp 20 công cụ nghiên cứu qua <code>stdin</code>/<code>stdout</code> cục bộ, khóa mặc định việc trả về văn bản gốc cho tới khi máy chủ nhận quyền khởi động tường minh.</p>
       <p class="meta-note">Mặc định chỉ trả về tham chiếu và siêu dữ liệu (text_withheld: true). Muốn trả về văn bản cục bộ hoặc đoạn trích trực tuyến, phải chỉ định --allow-source-text khớp với từng nguồn.</p>
+      <p class="meta-note">Trước hết, dùng <code>list_sources</code> và <code>get_source_details</code> để xem phạm vi tìm kiếm. CBETA có thể trả đoạn trích quanh chỗ khớp, còn NDL trả đoạn trích OCR. Cả hai đều cần được bật kết nối trực tuyến. Mở liên kết nguồn để kiểm tra ngữ cảnh.</p>
     </section>
     <section>
-      <h2>Cài đặt và kiểm tra trước khi chạy</h2>
+      <h2 id="mcp-preflight">Cài đặt và kiểm tra trước khi chạy</h2>
       <div class="prose-card">
         <p>Cài Python 3.11+ và <code>uv</code>, đồng bộ gói tùy chọn <code>mcp</code> và kiểm tra tham số cục bộ trước khi kết nối ứng dụng AI (tệp <code>cpe-mcp.exe</code> trên Windows dùng cùng các cờ):</p>
-        <pre class="code-block"><code>uv sync --extra mcp
+        <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-preflight"><code>uv sync --extra mcp
 uv run --extra mcp cpe mcp --version
 uv run --extra mcp cpe mcp path/to/texts --doctor --json
 uv run --extra mcp cpe mcp path/to/texts --enable-online itkc --itkc-log itkc-requests.jsonl --print-config
@@ -89,10 +90,11 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       </div>
     </section>
     <section>
-      <h2>Mẫu cấu hình máy khách (mặc định chỉ trả tham chiếu)</h2>
+      <h2 id="mcp-config">Mẫu cấu hình máy khách (mặc định chỉ trả tham chiếu)</h2>
       <div class="prose-card">
         <p>Dán đoạn JSON dưới đây vào cấu hình máy chủ stdio MCP. Khi thiếu <code>--allow-source-text</code>, các công cụ chỉ trả về mã định danh, tiêu đề, liên kết và siêu dữ liệu:</p>
-        <pre class="code-block"><code>{
+        <p>Trong <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>, <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> hoặc <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a>, hãy dùng cấu hình khởi chạy máy chủ MCP bằng lệnh trên máy. Xem cách cài đặt của ứng dụng bạn dùng trước khi dán mẫu bên dưới.</p>
+        <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
       &quot;command&quot;: &quot;uv&quot;,
@@ -108,9 +110,9 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     }
   }
 }</code></pre>
-        <h3>Mẫu cấu hình tệp thực thi Windows</h3>
+        <h3 id="mcp-windows-config">Mẫu cấu hình tệp thực thi Windows</h3>
         <p>Trên Windows không cần cài Python, bạn có thể tải tệp thực thi độc lập <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> và cấu hình trực tiếp trong máy khách stdio MCP:</p>
-        <pre class="code-block"><code>{
+        <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
     &quot;cpe&quot;: {
       &quot;command&quot;: &quot;C:\\path\\to\\cpe-mcp.exe&quot;,
@@ -125,8 +127,8 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       </div>
     </section>
     <section>
-      <h2>Tham số khởi động và ranh giới quyền</h2>
-      <div class="data-table-wrap">
+      <h2 id="mcp-startup-flags">Tham số khởi động và ranh giới quyền</h2>
+      <div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="mcp-startup-flags">
         <table class="data-table">
           <thead><tr><th>Tham số</th><th>Phạm vi cho phép</th><th>Điều không được cấp</th></tr></thead>
           <tbody>
@@ -186,7 +188,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   </main>
   <footer class="site-foot">
     <p>Phiên bản 3.3 (tag v3.3). Giấy phép MIT. Dự án cá nhân độc lập, không liên kết với các cơ quan hoặc cơ sở dữ liệu được kết nối. Không đính kèm kho ngữ liệu, bản dịch hiện đại hoặc phản hồi API gốc.</p>
-    <p><a href="https://github.com/cobari/CPE-release">Mã nguồn và các bản phát hành trên GitHub</a></p>
+    <p>Mã nguồn và các bản phát hành trên GitHub · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">Gửi góp ý và đề xuất (Google Biểu mẫu)</a></p>
   </footer>
 </body>

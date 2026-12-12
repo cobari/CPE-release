@@ -28,7 +28,7 @@ The public repository lists these settings for v3.3.
   - Connected databases guide: `docs/databases/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/databases/index.html` (`TechArticle` + `BreadcrumbList` JSON-LD)
   - Pattern search & FAQ guide: `docs/patterns/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/patterns/index.html` (`TechArticle` + `BreadcrumbList` + `FAQPage` JSON-LD)
   - Local MCP server guide: `docs/mcp/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/mcp/index.html` (`TechArticle` + `BreadcrumbList` JSON-LD)
-  - Shared assets: `docs/assets/style.css`, localized GUI previews and Open Graph images, local UI font and license, `docs/404.html` (`noindex, follow`), `docs/robots.txt`, and `docs/sitemap.xml` (24 URLs with per-section reciprocal `xhtml:link` alternates).
+  - Shared assets: `docs/assets/style.css`, localized GUI previews and Open Graph images, `docs/404.html` (`noindex, follow`), `docs/robots.txt`, and `docs/sitemap.xml` (24 URLs with per-section reciprocal `xhtml:link` alternates).
 - **Base URL**: `https://cobari.github.io/CPE-release/`. The canonical links, the
   `hreflang` links (each page lists all six languages in its section plus
   `x-default` pointing to the English route of that section) and the sitemap use it.
@@ -38,9 +38,10 @@ The public repository lists these settings for v3.3.
   - The 24 static pages, `SoftwareApplication` JSON-LD, and `CITATION.cff` describe `v3.3` (six interface languages, 19 online sources including Digital Engishiki, SHIPS 7-database selector, Pattern DSL visual builder, and Review Notebook). [The published GitHub Release](https://github.com/cobari/CPE-release/releases/tag/v3.3) is recorded in [`release.json`](release.json) with the release date, source snapshot, and binary SHA-256 hashes.
   - The landing-page titles, meta descriptions, and topic guides highlight flagship database coverage (ITKC, Sillok, Kyujanggak, NDL OCR, SAT, CBETA, DocuSky, Việt Điện) and `v3.3` capabilities (Digital Engishiki as the 19th online source, SHIPS 7-database selector, Pattern DSL builder, and Review Notebook) while preserving provider limits and non-affiliation notices.
   - Local full texts, provider-returned excerpts and source-linked references remain distinct; a source connection is not complete corpus coverage. Indexing of a page is requested only after that page answers 200.
-- **No external requests**: no analytics, tracker, remote font or remote script.
-  The UI font and its license are served locally. Links go to the repository,
-  the release, documentation pages, and Microsoft's WebView2 page.
+- **Page assets** use system fonts and local styles and images.
+  Links point to downloads, documentation, host setup guides, and source providers.
+  Website navigation, command examples, and tables support horizontal scrolling
+  where needed, including keyboard access.
 - **robots.txt & host-root `cobari/cobari.github.io`**: crawlers read
   `https://cobari.github.io/robots.txt` at the domain root and ignore subdirectory
   `robots.txt` files such as `/CPE-release/robots.txt`. Keep `docs/robots.txt` as
@@ -59,6 +60,10 @@ The public repository lists these settings for v3.3.
 - **Check after publishing**: all 24 URLs and `sitemap.xml` answer 200; the
   language and guide switchers reach every page; `sitemap.xml` lists 24 URLs
   with matching `xhtml:link` alternates.
+- **December 2026 copy review**: the site copy was updated across six languages.
+  A second model spot-checked the English, Japanese, and Vietnamese landing
+  pages and the Korean MCP guide for source scope, terminology, and release
+  links. Native-speaker review is pending.
 
 ## Google Search Console
 
@@ -102,17 +107,19 @@ Use this checklist when preparing a subsequent release.
 - **Per-language search-phrase drafts**: the phrases below describe actual page
   content for future title and description work. Search volume was not checked for
   any of them, and none implies a ranking claim.
-  - English: "sentence pattern search", "Literary Sinitic".
+  - English: "Classical Chinese sentence-pattern search" and "Literary Sinitic".
+    Kanbun and Hanmun describe the traditions in which many users study these texts.
   - Korean: "한문 문형 검색".
-  - Japanese: "漢文 文型 検索".
+  - Japanese: "漢文 文型 検索", "漢文 原文 検索" and "無料".
   - Simplified Chinese: "汉文 句型 检索".
   - Traditional Chinese: "漢文 句型 檢索".
-  - Vietnamese: "tìm mẫu câu Hán văn" (Hán văn for Literary Sinitic; chữ Nôm only
-    as a disambiguation line so the two scripts are not confused. Term usage:
+  - Vietnamese: "tìm mẫu câu Hán văn" and "tra cứu chữ Hán" (Hán văn or văn ngôn
+    for Literary Sinitic in this context; chữ Nôm refers to writing Vietnamese
+    and is retained wherever it occurs in source data). Term usage:
     "mẫu câu" is the standard Vietnamese word for a sentence pattern in grammar
     instruction; "Hán văn" is the Vietnamese scholarly term for Literary Sinitic
     writing; "tìm" matches software UI usage such as Microsoft vi-vn Support.
-    No native-speaker review is claimed).
+    No native-speaker review is claimed.
 
 ## Official references
 
