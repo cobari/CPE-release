@@ -89,7 +89,7 @@ The startup flags have different jobs:
 | Flag | What it grants | What it does not grant |
 | --- | --- | --- |
 | `--allow-source-text SOURCE` | Host permission to return source text and canonical records for the named scope. | Provider rights, a legal opinion, local-only processing, no-retention, or permission to publish. |
-| `--enable-online SOURCE` | Permission to contact an online source (including `all`, `docusky:DATABASE` with the catalogue's exact `source` value, or one of the 19 online identifiers). | Permission to return its excerpt or record; add a separate source-text grant. |
+| `--enable-online SOURCE` | Permission to contact an online source (including `all`, `docusky:DATABASE` with the catalogue's exact `source` value, or one of the [registered online identifiers](mcp.md#2-host-authorization--security-model)). | Permission to return its excerpt or record; add a separate source-text grant. |
 | `--enable-import PROVIDER` | Permission to use an import provider and read preview/progress metadata. | Permission to return the direct import-unit text; add `import:PROVIDER`. |
 | `--read-root PATH` | Path capability for tools that read. | Source-text disclosure. |
 | `--write-root PATH` | Path capability for tools that write or read outputs. | Source-text disclosure for returned rows. |
@@ -108,8 +108,9 @@ preview/history metadata does not implicitly grant source-text delivery.
 
 ## 3. Source rights are not one category
 
-The lead's review records an entry for all 19 online routes, but this is **not**
-19 complete licences and **not** 19 cloud approvals. Public-domain originals,
+The development inventory contains 21 online routes. The original lead review
+covered 19 online routes. That review grants no licence or cloud approval
+and does not automatically cover later additions. Public-domain originals,
 provider-created transcriptions/OCR, annotations, database rights, access
 contracts and host-processing terms are distinct. Silence about AI is neither an
 express permission nor an express global prohibition.
@@ -129,7 +130,7 @@ collection, edition and host workflow before using a grant.
 | `nrich` | [Copyright](https://portal.nrich.go.kr/kor/page.do?menuIdx=138), [developer guide](https://portal.nrich.go.kr/kor/page.do?menuIdx=666) | Inspect the actual KOGL mark and conditions; the wooden-tablet dataset's record-level assignment was not established. No blanket cloud grant. |
 | `nahf` | [Source-library policy](https://contents.nahf.or.kr/info.do?type=copyright), [institutional policy](https://www.nahf.or.kr/web/portal/contents/AA990500) | Copyright/CCL/KOGL conditions apply per marked item; unmarked material needs consultation. A data.go.kr release grant is not a blanket online-search licence. |
 | `aksarchive` | [Archive](https://archive.aks.ac.kr/index.do), [CC BY-NC-ND 2.0 KR](https://creativecommons.org/licenses/by-nc-nd/2.0/kr/deed.en) | Footer records CC BY-NC-ND 2.0 KR and All Rights Reserved; coverage of contributed holdings was not established. No explicit cloud or processor permission found. |
-| `kyudb` | [Service](https://kyudb.snu.ac.kr/main.do), [help](https://kyudb.snu.ac.kr/brd/dbHelp.do) | Help describes viewing, copying, citation and URL copying; no content/cloud licence was located. **Unknown**; inline excerpts are retained when supplied, so this is not metadata-only. |
+| `kyudb` | [Service](https://kyudb.snu.ac.kr/main.do), [help](https://kyudb.snu.ac.kr/brd/dbHelp.do) | Help describes viewing, copying, citation and URL copying; no content/cloud licence was located. **Unknown**; inline excerpts are retained when supplied, so this is not metadata-only; without a source-text grant the default projection withholds them. |
 | `vietdien` | [AI Suite](https://www.viet-dien.com/ai), [data reuse](https://www.viet-dien.com/data) | The AI page explicitly invites external AI assistants and MCP and specifies API limits; the data page offers OCR/catalogue research use with attribution. This is an explicit AI workflow, not unrestricted training or image redistribution permission. |
 | `sat` | [Actual terms](https://21dzk.l.u-tokyo.ac.jp/SAT/termsofuse.html) | Scholarly/non-profit use and permission for commercial use; redistribution is restricted subject to quotation and other stated exceptions. Cloud inference is **not established**. |
 | `ith` | [Taicool landing page](https://taicool.ith.sinica.edu.tw/) | Public navigation with an All Rights Reserved footer; no specific cloud, automation or reuse grant located. **Unknown**; do not invent a clause. |
@@ -142,6 +143,13 @@ collection, edition and host workflow before using a grant.
 The primary links above are the published references for the route map. The
 table is not a complete licence review or a substitute for checking the actual
 work, collection, provider conditions and host workflow.
+
+### Later additions outside the original review
+
+| Route | Scope evidence | Outstanding checks |
+| --- | --- | --- |
+| `woodslip` | [IHP transcription search](research/woodslip-search-window.md) | Distinguish transcription and metadata terms. No blanket host-processing grant is assumed. |
+| `mokkanko` | [Nabunken KWIC search](research/mokkanko-search-window.md) | Check the responsible institution for each item. Search results alone cannot establish processing rights. |
 
 ## 4. Host and model data flow
 
@@ -217,4 +225,4 @@ context, boundaries and evidence level.
    reconstruct withheld material.
 6. Resolve the actual source/edition rights and the host's model, retention and
    sharing arrangement before granting a route.
-7. Treat the all-19 review as a route map, not as 19 permissions.
+7. Check permissions separately for each route, including later additions.

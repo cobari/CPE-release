@@ -43,15 +43,16 @@ Use this workflow when checking overlapping Korean classical collections (such a
 ### Step-by-Step Tool Sequence
 1. **Inspect available DocuSky profiles**:
    - Call `get_source_catalog(source_id="docusky")` to inspect exact `source` values and reviewed vs unreviewed status. Select a returned source with `configure_workspace(sources=["docusky:承政院日記"])`; `source_options` accepts only HistoryDB, NAHF, and SHIPS filters (`historydb_site`, `historydb_item`, `nahf_item`, `ships_database`), not a DocuSky profile.
-2. **Run stepped ITKC retrieval**:
+2. **Run stepped ITKC retrieval** (returns a stepped session ID `itkc_...`):
    - Call `itkc_search(action="start", mode="words", query="甲乙")` (or `mode="pair"`, `first="甲"`, `second="乙"`).
-   - Advance one collection at a time (`itkc_search(action="advance", job_id=...)`) and page results (`itkc_search(action="page", job_id=..., start=0, page_size=20)`).
-3. **Run DocuSky retrieval**:
-   - Call `search_pattern(source_id="docusky:承政院日記", mode="words", query="甲乙")` (or `search_sources(source_ids=["itkc", "docusky:承政院日記"], ...)` for side-by-side one-shot panels). A direct search uses its explicit source ID, independently of the saved source selection.
+   - Advance one collection at a time (`itkc_search(action="advance", job_id="itkc_...")`) and page results using the returned `revision` (`itkc_search(action="page", job_id="itkc_...", revision=..., group="likely", start=0, page_size=20)`).
+   - Stepped `itkc_...` session IDs are accepted only by `itkc_search` (`advance`, `page`, `status`, `cancel`, `clear`). They are **not** accepted by `export_search_snapshot` or `get_search_results`.
+3. **Run DocuSky or exportable one-shot retrieval** (returns a retained `search_...` ID):
+   - Call `search_pattern(source_id="docusky:承政院日記", mode="words", query="甲乙")` for DocuSky alone, or `search_sources(source_ids=["itkc", "docusky:承政院日記"], mode="words", query="甲乙")` when you need a single exportable `search_...` snapshot covering both ITKC and DocuSky. A direct search uses its explicit source ID, independently of the saved source selection.
    - Keep track of DocuSky `source` coverage counts (`records`, `accepted`, `excluded`) to note records dropped for unknown XML layers.
 4. **Compare citations & snapshot export**:
    - Record per-row provenance: `id`, `title`, `link`, `era`, `matched_field`, `evidence_scope`, and `disclosure.rights_review`.
-   - Export retained rows without re-querying providers via `export_search_snapshot(search_id=..., output_prefix=...)` (`cpe.mcp.snapshot-row/1` JSONL preserves full nested metadata; CSV serializes structured fields as JSON).
+   - Export retained rows from a `search_...` ID (returned by `search_pattern`, `search_sources`, `search_dsl`, or `reorder_search` — never an `itkc_...` session ID) without re-querying providers via `export_search_snapshot(search_id="search_...", output_prefix=...)` (`cpe.mcp.snapshot-row/1` JSONL preserves full nested metadata; CSV serializes structured fields as JSON).
 
 ---
 
@@ -72,7 +73,7 @@ Use this workflow when comparing Buddhist canon excerpts against Taishō line re
    - Call `search_pattern(source_id="cbeta", mode="words", query="甲乙")` (or `mode="pair"`).
    - Note the `search_id` and paginate with `get_search_results(search_id=..., cursor=...)`.
 2. **Query SAT**:
-   - Call `search_pattern(source_id="sat", mode="words", query="甲乙")` with a literal single word or phrase.
+   - Call `search_pattern(source_id="sat", mode="words", query="甲乙")` with one literal term without spaces (whitespace, `"`, `?`, `*` and `|{}()@` are refused).
    - Inspect returned `citation` fields (work number, Taishō page/line range) and `evidence_scope`.
 3. **Cross-reference in Research Notes**:
    - Pair CBETA and SAT entries by work identifier / Taishō number and line range while keeping each provider's excerpt, character-glyph placeholders (`□`), and `evidence_scope` distinct.

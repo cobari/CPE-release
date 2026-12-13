@@ -1,9 +1,10 @@
 # General DSL candidate classification
 
-**Current agreement (researcher decision pending).** The GUI's
+**Current agreement.** The GUI's
 two-element structural diagnostics have a defined scope. There is no approved
 generalization of `skips_nearer` or `crosses_clause` to arbitrary multi-fixed,
-multi-slot, gap or alternative patterns.
+multi-slot, gap or alternative patterns. Whether to generalize them is an open
+researcher decision; until it is made, the rule below applies.
 
 MCP therefore places candidates outside the pair-like scope in `less` with
 `classification_unreviewed`. This is an explicit absence-of-review marker, not a
