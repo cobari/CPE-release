@@ -12,7 +12,7 @@
     "en"
   ],
   "online_source_connections": 21,
-  "published": false,
+  "published": true,
   "source_working_tree_modified": false,
   "source_snapshot": {
     "CITATION.cff": "da7aa21840fb63571dc7539f14fa5ddd78a01cc0744a5a09d06bbe2920e99704",
@@ -239,6 +239,7 @@
   },
   "binary_source_commit": "3bb9aa0035ff59efc13eaf48b39d2b2fa7faf6b6",
   "release_url": "https://github.com/cobari/CPE-release/releases/tag/v4.0",
+  "released_on": "2026-12-13",
   "executables": {
     "cpe-gui.exe": {
       "sha256": "b7f27c2b36cdf1efa826955e741f5ca754b8c296e56c54e0f197ce126f007e11",
