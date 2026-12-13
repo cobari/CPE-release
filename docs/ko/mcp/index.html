@@ -83,7 +83,7 @@
     <section>
       <h2 id="mcp-preflight">설치 및 사전 점검 명령</h2>
       <div class="prose-card">
-        <p>Python 3.11 이상과 <code>uv</code>를 준비한 뒤 <code>mcp</code> 선택 의존성을 설치하고, 호스트 연결 전 로컬 점검 플래그로 설정을 확인하세요(Windows 독립 실행 파일 <code>cpe-mcp.exe</code>도 동일 인자 지원):</p>
+        <p>Python 3.11 이상과 <code>uv</code>를 준비한 뒤 <code>mcp</code> 선택 의존성을 설치하고, 호스트 연결 전 로컬 점검 플래그로 설정을 확인하세요(Windows 독립 실행 파일 <code>cpe-mcp.exe</code>도 동일 인자 지원).</p>
         <button type="button" class="copy-code" hidden data-success="복사됨" data-fallback="직접 선택해 복사하세요">코드 복사</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-preflight"><code>uv sync --extra mcp
 uv run --extra mcp cpe mcp --version
@@ -95,7 +95,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <section>
       <h2 id="mcp-config">클라이언트 설정 예시 (기본 참조 전용)</h2>
       <div class="prose-card">
-        <p>아래 JSON을 stdio MCP 호스트 설정에 붙여 넣으세요. <code>--allow-source-text</code>가 없으면 식별자·제목·링크·메타데이터만 반환하며 원문 발췌문과 정규 레코드는 숨깁니다:</p>
+        <p>아래 JSON을 stdio MCP 호스트 설정에 붙여 넣으세요. <code>--allow-source-text</code>가 없으면 식별자·제목·링크·메타데이터만 반환하며 원문 발췌문과 정규 레코드는 숨깁니다.</p>
         <p><a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>에서는 <code>Developer → Edit Config</code>에서, <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a>에서는 <code>mcp.json</code>에서, <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a>에서는 Cascade MCP 설정에서 로컬 설정 파일을 여세요. <code>mcpServers</code>가 이미 있으면 그 안에 <code>cpe</code> 항목을 추가하세요. 새 파일에는 아래 예시 전체를 사용하세요.</p>
         <button type="button" class="copy-code" hidden data-success="복사됨" data-fallback="직접 선택해 복사하세요">코드 복사</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
@@ -115,7 +115,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   }
 }</code></pre>
         <h3 id="mcp-windows-config">Windows 독립 실행 파일 설정 예시</h3>
-        <p>Python 없이 실행하려면 Windows용 독립 파일 <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a>를 받아 stdio MCP 호스트에 바로 등록할 수 있습니다:</p>
+        <p>Python 없이 실행하려면 Windows용 독립 파일 <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a>를 다운로드해 stdio MCP 호스트에 바로 등록할 수 있습니다.</p>
         <button type="button" class="copy-code" hidden data-success="복사됨" data-fallback="직접 선택해 복사하세요">코드 복사</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
@@ -198,7 +198,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
         <p>GUI와 MCP 도구가 공유하는 19개 온라인 자료원의 제약과 문형 검색 문법을 살펴볼 수 있습니다.</p>
       </div>
       <div class="cta-links">
-        <a class="primary" href="../../ko/">내려받기·개요</a>
+        <a class="primary" href="../../ko/">다운로드·개요</a>
         <a href="../../ko/databases/">연동 DB 안내</a>
         <a href="../../ko/patterns/">문형 검색·FAQ</a>
       </div>

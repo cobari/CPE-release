@@ -31,13 +31,12 @@
   --border-radius-md: 8px;
   --radius-card: 12px;
   --shadow-preview: none;
-  /* Long prose keeps a readable line length while the page itself keeps
-     growing with the window (main repository frontend-design.md, Fluid
-     workspace). Latin-script pages take a shorter em measure. */
-  --measure: 42em;
+  /* Long prose keeps a readable line length on ultra-wide screens while filling
+     the available card/column width on standard desktops. */
+  --measure: 62rem;
   color-scheme: light;
 }
-:lang(en), :lang(vi) { --measure: 36em; }
+:lang(en), :lang(vi) { --measure: 58rem; }
 
 * { box-sizing: border-box; }
 /* File and command names read as part of the sentence, not as inline code. */
@@ -263,7 +262,7 @@ h1 {
   letter-spacing: -0.02em;
   font-weight: 700;
   color: var(--ink);
-  text-wrap: wrap;
+  text-wrap: balance;
 }
 h2 {
   margin: 0 0 18px;
@@ -272,7 +271,7 @@ h2 {
   font-weight: 700;
   color: var(--ink);
   letter-spacing: -0.01em;
-  text-wrap: wrap;
+  text-wrap: balance;
 }
 h3 {
   margin: 0 0 8px;
@@ -310,12 +309,11 @@ p:last-child {
   margin: 0 0 18px;
 }
 .hero .lead {
-  max-width: var(--measure);
+  max-width: none;
   margin: 0;
   font-size: 18px;
   line-height: 1.75;
   color: var(--ink);
-  text-wrap: pretty;
 }
 .hero .actions {
   grid-column: 2;
@@ -477,7 +475,7 @@ p:last-child {
 }
 .steps-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
   gap: 20px clamp(16px, 2.5vw, 32px);
   margin: 20px 0 12px;
 }
@@ -537,10 +535,8 @@ p:last-child {
   font-size: 17px;
   line-height: 1.7;
   margin-bottom: 16px;
-  max-width: var(--measure);
 }
 .scope-col ul {
-  max-width: var(--measure);
   margin: 0;
   padding-left: 1.3em;
   font-size: 16px;
@@ -557,8 +553,8 @@ p:last-child {
 /* Peer guidance sections share the page's heading and paragraph hierarchy. */
 .guidance-section {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 24px clamp(28px, 4vw, 64px);
+  grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
+  gap: 24px clamp(28px, 4vw, 56px);
   align-items: start;
 }
 .guidance-section h2 {
@@ -571,7 +567,6 @@ p:last-child {
   overflow-wrap: break-word;
 }
 .guidance-copy p {
-  max-width: var(--measure);
   margin: 0;
 }
 .guidance-copy p + p {
@@ -895,7 +890,6 @@ main > section {
   padding: 28px 0 32px;
 }
 .sub-hero h1 {
-  max-width: 34ch;
   margin: 0 0 14px;
 }
 .sub-hero .lead {
@@ -904,7 +898,6 @@ main > section {
   font-size: 18px;
   line-height: 1.75;
   color: var(--ink);
-  text-wrap: pretty;
 }
 .guide-download {
   display: flex;
@@ -984,7 +977,7 @@ main > section {
 }
 .source-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
   gap: 16px;
 }
 .source-card {
@@ -1044,16 +1037,21 @@ main > section {
   padding: 24px 26px;
   margin-top: 16px;
 }
+.prose-card h3 {
+  margin: 26px 0 8px;
+}
+.prose-card h3:first-child {
+  margin-top: 0;
+}
 .prose-card p,
 .prose-card ul,
 .prose-card ol {
-  max-width: var(--measure);
   font-size: 16.5px;
   line-height: 1.7;
 }
 .prose-card ul,
 .prose-card ol {
-  margin: 12px 0 0;
+  margin: 14px 0 0;
   padding-left: 1.35em;
 }
 .prose-card li + li {
@@ -1126,7 +1124,6 @@ main > section {
 .faq-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-columns: 1fr;
   gap: 14px;
   margin-top: 16px;
 }
@@ -1143,13 +1140,12 @@ main > section {
 }
 .faq-item p {
   margin: 0;
-  max-width: var(--measure);
   font-size: 16px;
   line-height: 1.7;
   color: var(--ink);
 }
 .faq-item code {
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* Bottom CTA band */
@@ -1171,7 +1167,6 @@ main > section {
 }
 .cta-band p {
   margin: 0;
-  max-width: var(--measure);
   color: var(--muted);
   font-size: 15.5px;
 }
@@ -1279,6 +1274,12 @@ main > section {
 }
 .samples button { font-family: ui-serif, serif; font-size: 1.15rem; }
 .samples button, .source-filter button, .copy-code { cursor: pointer; }
+.samples button:not([aria-pressed="true"]):hover,
+.source-filter button:hover,
+.copy-code:hover {
+  background: var(--surface-hover);
+  border-color: var(--interaction);
+}
 .samples button[aria-pressed="true"] {
   background: var(--primary-action-bg);
   color: var(--primary-action-text);
@@ -1288,7 +1289,16 @@ main > section {
 .source-filter input { flex: 1 1 15rem; }
 .source-filter select { flex: 1 1 10rem; }
 .source-filter output { font-variant-numeric: tabular-nums; }
-.copy-code { margin-top: 8px; }
+.copy-code {
+  margin-top: 12px;
+  padding: 6px 12px;
+  min-height: 38px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.copy-code + .code-block {
+  margin-top: 8px;
+}
 :is(.source-filter, .sample-controls, .source-group, .source-card, .copy-code)[hidden] { display: none; }
 .download-jump { display: none; }
 @media (max-width: 899px) {
