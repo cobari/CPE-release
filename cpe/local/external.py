@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cpe.http import content_length
+from cpe.http import NoRedirectHandler, content_length, open_url
 
 AGENT = "classic-pattern-explorer (research tool; https://github.com/cobari/CPE)"
 GUTENBERG = "https://gutenberg.pglaf.org/cache/epub/"
@@ -71,12 +71,8 @@ class DownloadControl:
             return {**self._progress, "cancelling": self.cancel.is_set()}
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(
-        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
-    ) -> None:
-        # Fixed official download URLs must not redirect into website scraping.
-        return None
+# Fixed official download URLs must not redirect into website scraping.
+_NoRedirect = NoRedirectHandler
 
 
 def transport(
@@ -84,9 +80,18 @@ def transport(
 ) -> bytes:
     if control:
         control.checkpoint()
+    try:
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    except ValueError:
+        host = ""
     request = urllib.request.Request(url, headers={"User-Agent": AGENT})
-    with urllib.request.build_opener(_NoRedirect()).open(
-        request, timeout=timeout
+    with open_url(
+        request,
+        timeout=timeout,
+        allowed_hosts=(host,) if host else (),
+        require_https=True,
+        max_redirects=0,
+        redirect_handler=_NoRedirect,
     ) as response:
         return read_response(response, control)
 

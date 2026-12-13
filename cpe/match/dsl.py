@@ -20,11 +20,15 @@ class DslError(ValueError):
     """A pattern expression that the MVP grammar rejects.
 
     `rule` is the restriction id from the spec ("R1".."R8") or "syntax".
+    `where`, when given, names the input that holds the expression (a pattern
+    file and pattern id) and leads the message.
     """
 
-    def __init__(self, rule: str, message: str) -> None:
-        super().__init__(f"{rule}: {message}")
+    def __init__(self, rule: str, message: str, where: str | None = None) -> None:
+        text = f"{rule}: {message}"
+        super().__init__(text if where is None else f"{where}: {text}")
         self.rule = rule
+        self.message = message
 
 
 @dataclass(frozen=True)

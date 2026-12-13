@@ -30,7 +30,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cpe.http import open_url
+from cpe.cancellation import Checkpoint, pause
+from cpe.http import open_url, read_bounded_response
 from cpe.local.file_lock import FileBusyError, exclusive
 from cpe.local.txt import InputError, read
 
@@ -55,8 +56,9 @@ def urllib_transport(
     url: str,
     params: dict[str, Any],
     timeout: float,
-    max_bytes: int = MAX_RESPONSE_BYTES,
+    max_bytes: int | None = None,
 ) -> bytes:
+    bound = MAX_RESPONSE_BYTES if max_bytes is None else max_bytes
     request = urllib.request.Request(
         f"{url}?{urllib.parse.urlencode(params)}", headers={"User-Agent": AGENT}
     )
@@ -66,10 +68,12 @@ def urllib_transport(
         allowed_hosts=("api.ctext.org",),
         require_https=True,
     ) as response:
-        data: bytes = response.read(max_bytes + 1)
-        if len(data) > max_bytes:
-            raise CtpError("ctp_response_large")
-        return data
+        try:
+            return read_bounded_response(response, bound)
+        except OverflowError:
+            raise CtpError("ctp_response_large") from None
+        except (http.client.HTTPException, ValueError) as error:
+            raise CtpError("source_failed", str(error)) from None
 
 
 @dataclass
@@ -86,17 +90,37 @@ class CtpClient:
     _last: float | None = field(default=None, repr=False)
     _lock: Any = field(default_factory=threading.Lock, repr=False)
 
-    def call(self, function: str, **params: str) -> dict[str, Any]:
-        with self._lock:
-            return self._call(function, params)
+    def __post_init__(self) -> None:
+        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
+        # value would send requests to the provider faster than that spacing.
+        self.min_interval = max(1.0, self.min_interval)
 
-    def _call(self, function: str, params: dict[str, str]) -> dict[str, Any]:
+    def call(
+        self, function: str, *, checkpoint: Checkpoint = None, **params: str
+    ) -> dict[str, Any]:
+        with self._lock:
+            return self._call(function, params, checkpoint)
+
+    def _redact(self, detail: str) -> str:
+        text = re.sub(r"([?&]apikey=)[^&\s]+", r"\1[redacted]", detail)
+        if self.apikey:
+            text = text.replace(self.apikey, "[redacted]")
+        return text
+
+    def _call(
+        self,
+        function: str,
+        params: dict[str, str],
+        checkpoint: Checkpoint = None,
+    ) -> dict[str, Any]:
         if self.calls >= self.max_calls:
             raise CtpError("ctp_cap")
+        if checkpoint is not None:
+            checkpoint()
         if self._last is not None:
             wait = self.min_interval - (self.clock() - self._last)
             if wait > 0:
-                self.sleep(wait)
+                pause(wait, self.sleep, checkpoint)
         self._last = self.clock()
         self.calls += 1
         if self.apikey:
@@ -109,11 +133,17 @@ class CtpClient:
                 if self.transport is urllib_transport
                 else self.transport(API_URL + function, params, self.timeout)
             )
+            if checkpoint is not None:
+                checkpoint()
             if len(raw) > self.max_response_bytes:
                 raise CtpError("ctp_response_large")
             data = json.loads(raw)
+        except InterruptedError:
+            raise
+        except OverflowError:
+            raise CtpError("ctp_response_large") from None
         except (OSError, http.client.HTTPException, ValueError) as error:
-            raise CtpError("source_failed", str(error)) from None
+            raise CtpError("source_failed", self._redact(str(error))) from None
         if not isinstance(data, dict):
             raise CtpError("source_failed", "unexpected response")
         problem = data.get("error")
@@ -134,14 +164,14 @@ class Chapter:
     paragraphs: list[str]
 
 
-def work_urn(address: str, client: CtpClient) -> str:
+def work_urn(address: str, client: CtpClient, checkpoint: Checkpoint = None) -> str:
     """The CTP URN of a ctext.org address (an URN itself is accepted as it is)."""
     address = address.strip()
     if address.startswith("ctp:"):
         return address
     if not re.match(r"https?://(www\.)?ctext\.org/", address):
         raise CtpError("ctp_bad_url")
-    urn = client.call("readlink", url=address).get("urn")
+    urn = client.call("readlink", checkpoint=checkpoint, url=address).get("urn")
     if not isinstance(urn, str) or not urn.startswith("ctp:"):
         raise CtpError("ctp_bad_url")
     return urn
@@ -150,12 +180,14 @@ def work_urn(address: str, client: CtpClient) -> str:
 MAX_SUBSECTION_DEPTH = 64
 
 
-def chapters(urn: str, client: CtpClient) -> tuple[str, list[Chapter]]:
+def chapters(
+    urn: str, client: CtpClient, checkpoint: Checkpoint = None
+) -> tuple[str, list[Chapter]]:
     """The work's title and its chapters in order, walking subsections depth first."""
-    data = client.call("gettext", urn=urn)
+    data = client.call("gettext", checkpoint=checkpoint, urn=urn)
     title = _title(data) or urn
     found: list[Chapter] = []
-    _collect(urn, data, client, found, seen=set(), depth=0)
+    _collect(urn, data, client, found, seen=set(), depth=0, checkpoint=checkpoint)
     return title, found
 
 
@@ -174,7 +206,10 @@ def _collect(
     *,
     seen: set[str],
     depth: int,
+    checkpoint: Checkpoint = None,
 ) -> None:
+    if checkpoint is not None:
+        checkpoint()
     if urn in seen:
         raise CtpError("source_failed", "cyclic subsections")
     if depth > MAX_SUBSECTION_DEPTH:
@@ -187,8 +222,10 @@ def _collect(
         or any(not isinstance(paragraph, str) for paragraph in text)
     ):
         raise CtpError("source_failed", "fulltext must be a list of source strings")
-    if isinstance(text, list) and text:
-        out.append(Chapter(urn, title, [p for p in text if p]))
+    if isinstance(text, list):
+        paragraphs = [p for p in text if p]
+        if paragraphs:
+            out.append(Chapter(urn, title, paragraphs))
     subsections = data.get("subsections")
     if subsections is None:
         subsections = []
@@ -201,11 +238,12 @@ def _collect(
             raise CtpError("source_failed", "cyclic subsections")
         _collect(
             sub,
-            client.call("gettext", urn=sub),
+            client.call("gettext", checkpoint=checkpoint, urn=sub),
             client,
             out,
             seen=seen,
             depth=depth + 1,
+            checkpoint=checkpoint,
         )
 
 
@@ -276,9 +314,14 @@ def save(work_title: str, urn: str, found: list[Chapter], folder: Path) -> Path:
     return target
 
 
-def import_work(address: str, client: CtpClient, folder: Path) -> dict[str, Any]:
-    urn = work_urn(address, client)
-    title, found = chapters(urn, client)
+def import_work(
+    address: str,
+    client: CtpClient,
+    folder: Path,
+    checkpoint: Checkpoint = None,
+) -> dict[str, Any]:
+    urn = work_urn(address, client, checkpoint=checkpoint)
+    title, found = chapters(urn, client, checkpoint=checkpoint)
     if not found:
         raise CtpError("ctp_empty")
     target = save(title, urn, found, folder)

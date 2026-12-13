@@ -8,8 +8,6 @@ provider links. It does not paginate, fetch article pages, or store source text.
 
 from __future__ import annotations
 
-import html
-import http.client
 import http.cookiejar
 import re
 import ssl
@@ -17,11 +15,14 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from typing import Any
 
-from cpe.http import build_safe_opener
+from cpe.html_tree import HtmlTree
+from cpe.html_tree import Node as _Node
+from cpe.http import RateLimitedSession, build_safe_opener, relaxed_tls_context
 
 BASE = "https://taicool.ith.sinica.edu.tw/"
 QUERY_URL = BASE + "query-1.html"
@@ -32,31 +33,16 @@ MAX_SNIPPET = 600
 AGENT = "classic-pattern-explorer (research tool; personal non-commercial use)"
 
 Transport = Callable[[urllib.request.Request, float], bytes]
-_TAG = re.compile(r"<[^>]+>")
 _REDIRECT = re.compile(r"window\.location\.href='([^']+)'")
-_HIDDEN = re.compile(r'<input[^>]+name="([^"]+)"[^>]+value="([^"]*)"[^>]*>')
+# The provider's no-hit result page has no resultcontent block; it states the
+# count instead ("查詢結果共 0 筆資料，請重新查詢", observed live, see
+# docs/research/ith-search-window.md). Without this a query with no hits would be
+# reported as a changed page layout.
+_NO_RESULTS = re.compile(r"查詢結果共\s*0\s*筆資料")
 _BASE_PARTS = urllib.parse.urlsplit(BASE)
 # HTML void elements have no closing tag. Pushing them onto the stack makes a
 # following </span> close the <br> and moves later result text into the wrong
 # result. Keep them as leaf nodes instead.
-_VOID = frozenset(
-    {
-        "area",
-        "base",
-        "br",
-        "col",
-        "embed",
-        "hr",
-        "img",
-        "input",
-        "link",
-        "meta",
-        "param",
-        "source",
-        "track",
-        "wbr",
-    }
-)
 
 
 def _article_url(href: str) -> str:
@@ -87,6 +73,8 @@ class Item:
     title: str
     snippet: str
     url: str
+    # True when CPE cut the snippet at MAX_SNIPPET; the window labels the cut.
+    truncated: bool = False
 
 
 @dataclass(frozen=True)
@@ -95,7 +83,7 @@ class Fetched:
 
 
 def _clean(value: str) -> str:
-    return " ".join(html.unescape(_TAG.sub("", value)).split())
+    return " ".join(value.split())
 
 
 _BIBLIOGRAPHIC_LABELS = frozenset({"書刊名／作者", "章節名稱"})
@@ -114,32 +102,6 @@ def _has_fulltext(node: _Node) -> bool:
     return any("fulltext" in part.classes() for part in node.walk())
 
 
-class _Node:
-    __slots__ = ("tag", "attrs", "parts", "parent")
-
-    def __init__(
-        self, tag: str, attrs: dict[str, str], parent: _Node | None = None
-    ) -> None:
-        self.tag = tag
-        self.attrs = attrs
-        self.parts: list[str | _Node] = []
-        self.parent = parent
-
-    def classes(self) -> set[str]:
-        return set(self.attrs.get("class", "").split())
-
-    def text(self) -> str:
-        return "".join(
-            part if isinstance(part, str) else part.text() for part in self.parts
-        )
-
-    def walk(self) -> Iterator[_Node]:
-        yield self
-        for part in self.parts:
-            if isinstance(part, _Node):
-                yield from part.walk()
-
-
 def _next_content_sibling(parts: list[str | _Node], index: int) -> _Node | None:
     """The immediately following content span, ignoring whitespace text only."""
     for part in parts[index + 1 :]:
@@ -156,45 +118,36 @@ def _next_content_sibling(parts: list[str | _Node], index: int) -> _Node | None:
 MAX_DEPTH = 256
 
 
-class _Builder(HTMLParser):
+def _hidden_inputs(page: str) -> dict[str, str]:
+    parser = _HiddenInputs()
+    parser.feed(page)
+    parser.close()
+    return parser.values
+
+
+class _HiddenInputs(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.root = _Node("root", {})
-        self.stack = [self.root]
+        self.values: dict[str, str] = {}
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        # walk() and text() recurse once per open element; a result page is far
-        # shallower, so deeper (unclosed) markup is an unexpected layout rather
-        # than a RecursionError reported as an internal error.
-        if len(self.stack) > MAX_DEPTH:
-            raise IthError("search_layout")
-        node = _Node(tag, {key: value or "" for key, value in attrs}, self.stack[-1])
-        self.stack[-1].parts.append(node)
-        if tag not in _VOID:
-            self.stack.append(node)
+        if tag != "input":
+            return
+        attr_map = dict(attrs)
+        name = attr_map.get("name")
+        if name:
+            self.values[name] = attr_map.get("value") or ""
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.handle_starttag(tag, attrs)
-        if tag not in _VOID:
-            self.handle_endtag(tag)
-
-    def handle_endtag(self, tag: str) -> None:
-        # Match the closing tag instead of popping the current top blindly. A
-        # mismatched close must not attach a following result to the previous one.
-        for index in range(len(self.stack) - 1, 0, -1):
-            if self.stack[index].tag == tag:
-                del self.stack[index:]
-                return
-
-    def handle_data(self, data: str) -> None:
-        self.stack[-1].parts.append(data)
 
 
 def parse(raw: bytes | str) -> Fetched:
     """First-page result items, with title, short excerpt and provider link."""
     text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
-    builder = _Builder()
+    builder = HtmlTree(IthError, max_depth=MAX_DEPTH, parents=True)
     builder.feed(text)
+    builder.close()
     items: list[Item] = []
     for node in builder.root.walk():
         if node.tag != "div" or "resultcontent" not in node.classes():
@@ -218,7 +171,7 @@ def parse(raw: bytes | str) -> Fetched:
                     continue
                 if _has_fulltext(title_node):
                     continue
-                label = _clean(title_node.text())
+                label = _clean(title_node.raw_text(skip=(), line_break=""))
                 if not label:
                     continue
                 label_name = _label_name(label)
@@ -231,7 +184,7 @@ def parse(raw: bytes | str) -> Fetched:
                 content_node = _next_content_sibling(parts, index)
                 if content_node is None or _has_fulltext(content_node):
                     continue
-                value = _clean(content_node.text())
+                value = _clean(content_node.raw_text(skip=(), line_break=""))
                 if value and value not in titles:
                     titles.append(value)
 
@@ -241,7 +194,7 @@ def parse(raw: bytes | str) -> Fetched:
                 if not link:
                     link = _article_url(href)
             if child.tag == "span" and "content" in child.classes():
-                value = _clean(child.text())
+                value = _clean(child.raw_text(skip=(), line_break=""))
                 if value:
                     snippets.append(value)
                     if "fulltext" in child.classes():
@@ -249,9 +202,10 @@ def parse(raw: bytes | str) -> Fetched:
         if not link:
             continue
         snippet = max(fulltext_snippets or snippets, key=len, default="")
-        if len(snippet) > MAX_SNIPPET:
+        truncated = len(snippet) > MAX_SNIPPET
+        if truncated:
             snippet = snippet[: MAX_SNIPPET - 1] + "…"
-        items.append(Item(" · ".join(titles[:3]), snippet, link))
+        items.append(Item(" · ".join(titles[:3]), snippet, link, truncated))
         if len(items) >= MAX_ITEMS:
             break
     return Fetched(tuple(items))
@@ -264,11 +218,7 @@ def _context() -> ssl.SSLContext:
     rejects it, while browsers accept the same chain. CA and hostname checks
     remain enabled; only VERIFY_X509_STRICT is cleared.
     """
-    context = ssl.create_default_context()
-    strict = getattr(ssl, "VERIFY_X509_STRICT", 0)
-    if strict:
-        context.verify_flags &= ~strict
-    return context
+    return relaxed_tls_context(strict_flag=getattr(ssl, "VERIFY_X509_STRICT", 0))
 
 
 def _opener() -> urllib.request.OpenerDirector:
@@ -278,6 +228,7 @@ def _opener() -> urllib.request.OpenerDirector:
         require_https=True,
         context=_context(),
         extra_handlers=(urllib.request.HTTPCookieProcessor(jar),),
+        isolated_pool=True,
     )
 
 
@@ -294,69 +245,77 @@ class IthClient:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.transport = transport
-        self.min_interval = min_interval
+        self._lock = threading.RLock()
+        self._session = RateLimitedSession(
+            user_agent=AGENT,
+            max_bytes=MAX_RESPONSE_BYTES,
+            cap_error=IthCapReached,
+            transport_error=IthError,
+            transport=transport,
+            min_interval=min_interval,
+            max_calls=max_calls,
+            timeout=timeout,
+            clock=clock,
+            sleep=sleep,
+            lock=self._lock,
+        )
+        self.min_interval = self._session.min_interval
         self.max_calls = max_calls
         self.timeout = timeout
         self.clock = clock
         self.sleep = sleep
-        self.calls = 0
-        self._last: float | None = None
-        self._lock = threading.RLock()
         self._opener = _opener() if transport is None else None
+
+    @property
+    def calls(self) -> int:
+        return self._session.calls
+
+    @calls.setter
+    def calls(self, value: int) -> None:
+        self._session.calls = value
 
     def _send(
         self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
     ) -> bytes:
-        with self._lock:
-            if self.calls >= self.max_calls:
-                raise IthCapReached
-            if checkpoint is not None:
-                checkpoint()
-            if self._last is not None:
-                wait = self.min_interval - (self.clock() - self._last)
-                if wait > 0:
-                    self.sleep(wait)
-                    if checkpoint is not None:
-                        checkpoint()
-            self._last = self.clock()
-            self.calls += 1
-            request.add_header("User-Agent", AGENT)
-            try:
-                if self.transport is not None:
-                    data = self.transport(request, self.timeout)
-                else:
-                    assert self._opener is not None
-                    with self._opener.open(request, timeout=self.timeout) as answer:
-                        data = answer.read(MAX_RESPONSE_BYTES + 1)
-            except (OSError, http.client.HTTPException, ValueError) as error:
-                raise IthError("search_failed") from error
-            if len(data) > MAX_RESPONSE_BYTES:
-                raise IthError("search_large")
-            return data
+        def _open(req: urllib.request.Request, timeout: float) -> Any:
+            assert self._opener is not None
+            return self._opener.open(req, timeout=timeout)
+
+        return self._session.send(
+            request,
+            open_response=_open,
+            checkpoint=checkpoint,
+            lock=self._lock,
+            transport=self.transport,
+        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None
     ) -> Fetched:
         """One user query; only the first result page is read."""
-        if not term or len(term) > 100 or any(char in term for char in "\r\n"):
+        if (
+            not term
+            or len(term) > 100
+            or any(
+                ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF or ord(char) == 0x7F
+                for char in term
+            )
+        ):
             raise IthError("search_query")
         with self._lock:
             if checkpoint is not None:
                 checkpoint()
-            # One query always sends the form GET and result POST; refuse early
-            # when fewer than two calls remain rather than spending one call alone.
-            if self.max_calls - self.calls < 2:
-                raise IthCapReached
+            # One query sends the form GET and the result POST, and a third GET
+            # when the POST answers with a script redirect, which is known only
+            # after the POST. Refuse early unless all three calls fit; otherwise
+            # the first two are spent and the cap stops the query before its
+            # result page.
+            self._session.ensure_capacity(3)
             query = self._send(
                 urllib.request.Request(QUERY_URL, headers={"Accept": "text/html"}),
                 checkpoint,
             )
-            hidden = {
-                html.unescape(name): html.unescape(value)
-                for name, value in _HIDDEN.findall(
-                    query.decode("utf-8", errors="replace")
-                )
-            }
+            hidden = _hidden_inputs(query.decode("utf-8", errors="replace"))
             fields = {
                 "IsQuery": "1",
                 "HIDMode": "adv",
@@ -393,16 +352,23 @@ class IthClient:
             redirect = _REDIRECT.search(page)
             if redirect:
                 target = urllib.parse.urljoin(BASE, redirect.group(1))
-                if urllib.parse.urlsplit(target).netloc != urllib.parse.urlsplit(
-                    BASE
-                ).netloc or not urllib.parse.urlsplit(target).path.startswith(
-                    "/search-result-"
+                parts = urllib.parse.urlsplit(target)
+                if (
+                    parts.scheme != "https"
+                    or parts.hostname != _BASE_PARTS.hostname
+                    or parts.port not in (None, 443)
+                    or parts.username is not None
+                    or parts.password is not None
+                    or not parts.path.startswith("/search-result-")
                 ):
                     raise IthError("search_layout")
                 page = self._send(
                     urllib.request.Request(target, headers={"Accept": "text/html"}),
                     checkpoint,
                 ).decode("utf-8", errors="replace")
-            if "resultcontent" not in page:
+            fetched = parse(page)
+            if not fetched.items:
+                if _NO_RESULTS.search(page):
+                    return fetched
                 raise IthError("search_layout")
-            return parse(page)
+            return fetched

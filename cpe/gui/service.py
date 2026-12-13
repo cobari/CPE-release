@@ -16,6 +16,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -23,14 +24,19 @@ from cpe.cancellation import Checkpoint
 from cpe.export import csv_out, jsonl
 from cpe.itkc.query import QueryError
 from cpe.itkc.query import parse as parse_query
+from cpe.local.literal_index import LiteralIndex
 from cpe.local.paths import is_directory_link, is_within
-from cpe.local.search import csv_row, normalize_query, search_text
+from cpe.local.search import (
+    candidate_terms,
+    normalize_query,
+    occurrence_display,
+    search_text,
+)
 from cpe.local.txt import (
     BUNDLE_SUFFIX,
     InputError,
     LocalText,
     manifest_path,
-    parse_bundle,
     parse_manifest_bytes,
     parse_text_bytes,
     read,
@@ -40,19 +46,19 @@ from cpe.local.txt import (
 )
 from cpe.match.dsl import DslError
 from cpe.match.engine import (
+    PreparedPattern,
     Settings,
     TextInput,
-    assign_ids,
     check_variants,
     clause_delimiters,
-    match_text,
+    match_batches,
     prepare_pattern,
     sentence_delimiters,
 )
 from cpe.match.pair import pair_spec
 from cpe.match.pattern_file import PatternFileError
 from cpe.match.result import Result
-from cpe.normalize.options import NormalizationError, normalize
+from cpe.normalize.options import NormalizationError, normalize, note_spans
 from cpe.normalize.text import NormalizedText
 
 _ORIG_READ = read
@@ -100,6 +106,19 @@ def incremental_previous(previous: Library | None) -> Iterator[None]:
 # Text files a folder contributes, searched in all its subfolders (Excel and other
 # formats are not read: researcher decision).
 TEXT_SUFFIXES = (".txt", ".md")
+
+
+def is_library_input(name: str) -> bool:
+    """Whether a folder scan reads a file of this name as a text or a bundle.
+
+    MCP export refusal (``cpe.mcp.workspace.Workspace._protected_inputs``) uses
+    the same test; if the two disagree, an export can replace a source file that
+    the next folder load reads.
+    """
+    lowered = name.lower()
+    return lowered.endswith(TEXT_SUFFIXES) or lowered.endswith(BUNDLE_SUFFIX)
+
+
 # Signals that put a result in the less-likely group; the page shows each as a label.
 ADJACENT = "adjacent"
 INDETERMINATE = "indeterminate"
@@ -114,6 +133,42 @@ _BUDGET_REASON_CODES = {
 }
 
 
+def edge_flags(
+    edges: csv_out.ContextEdges, boundary_start: str, boundary_end: str
+) -> dict[str, bool]:
+    """Distinguish added edge marks from literal ellipses and omitted sentences."""
+    return {
+        "segment_start_mark": boundary_start == "truncated",
+        "segment_end_mark": boundary_end == "truncated",
+        "context_start_mark": edges.start_edge,
+        "context_end_mark": edges.end_edge,
+        "omitted_before": edges.omitted_before,
+        "omitted_after": edges.omitted_after,
+    }
+
+
+def snippet_edges(truncated: bool, *, marked: bool) -> dict[str, Any]:
+    """The ``edges`` entry of an online row whose snippet CPE cut at its limit.
+
+    ``marked`` says the adapter appended `…` to the cut, which the window then
+    drops by ``segment_end_mark``; either way it labels the left-out text. A
+    snippet the provider shortened itself carries no entry: what it cut is not
+    known.
+    """
+    if not truncated:
+        return {}
+    return {
+        "edges": {
+            "segment_start_mark": False,
+            "segment_end_mark": marked,
+            "context_start_mark": False,
+            "context_end_mark": False,
+            "omitted_before": False,
+            "omitted_after": True,
+        }
+    }
+
+
 def indeterminate_reason_code(result: Result) -> str:
     """Map an indeterminate match record to its GUI reason key."""
     return _BUDGET_REASON_CODES.get(result.indeterminate_reason or "", INDETERMINATE)
@@ -122,10 +177,28 @@ def indeterminate_reason_code(result: Result) -> str:
 @dataclass(frozen=True)
 class Text:
     local: LocalText
-    normalized: NormalizedText
-    view: csv_out.TextView
+    settings: Settings
     # When the text dates from, as its source records it (see cpe.itkc.adapter).
     era: dict[str, Any] | None = None
+
+    @cached_property
+    def normalized(self) -> NormalizedText:
+        return normalize(
+            self.local.reference, text_options(self.local, self.settings.normalization)
+        )
+
+    @cached_property
+    def view(self) -> csv_out.TextView:
+        local = self.local
+        return csv_out.text_view(
+            local.reference,
+            self.normalized,
+            sentence_delimiters(
+                self.settings, local.full_stop, local.halfwidth_punctuation
+            ),
+            local.boundary_start,
+            local.boundary_end,
+        )
 
     @property
     def title(self) -> str:
@@ -171,6 +244,7 @@ class Library:
         ) = None,
     ) -> None:
         self.texts = list(texts)
+        self._index = LiteralIndex()
         self.settings = settings
         # A variant table must not touch a delimiter of any loaded text, whatever
         # the path that built this library.
@@ -274,18 +348,21 @@ class Library:
                     # The cache records the hash of the bytes actually parsed, not of
                     # the probe: a file edited between probe and read would otherwise
                     # be cached under a hash of content that was never parsed.
-                    raw_bytes = file.read_bytes()
-                    manifest_bytes = None if is_bundle else read_manifest_bytes(file)
-                    file_sha = hashlib.sha256(raw_bytes).hexdigest()
-                    manifest_sha = (
-                        None
-                        if manifest_bytes is None
-                        else hashlib.sha256(manifest_bytes).hexdigest()
-                    )
-                    local_texts = (
-                        parse_bundle(file, raw_bytes)
-                        if is_bundle
-                        else [
+                    if is_bundle:
+                        digest = hashlib.sha256()
+                        local_texts = read_bundle(file, on_bytes=digest.update)
+                        file_sha = digest.hexdigest()
+                        manifest_sha = None
+                    else:
+                        raw_bytes = file.read_bytes()
+                        manifest_bytes = read_manifest_bytes(file)
+                        file_sha = hashlib.sha256(raw_bytes).hexdigest()
+                        manifest_sha = (
+                            None
+                            if manifest_bytes is None
+                            else hashlib.sha256(manifest_bytes).hexdigest()
+                        )
+                        local_texts = [
                             parse_text_bytes(
                                 file,
                                 raw_bytes,
@@ -294,7 +371,7 @@ class Library:
                                 ),
                             )
                         ]
-                    )
+                        del raw_bytes
                     built: list[Text] = []
                     for local in local_texts:
                         if not local.id_from_manifest:
@@ -313,6 +390,80 @@ class Library:
         if duplicates:
             raise InputError(f"duplicate text_id: {', '.join(duplicates)}")
         return cls(texts, settings, skipped, _file_cache=file_cache)
+
+    def renormalize(self, settings: Settings) -> Library:
+        """Re-normalize loaded texts in memory while preserving era and file cache."""
+        if (
+            self.settings.normalization == settings.normalization
+            and self.settings.sentence_delimiters == settings.sentence_delimiters
+        ):
+            return Library(
+                self.texts, settings, self.skipped, _file_cache=self._file_cache
+            )
+        check_variants(
+            settings,
+            (
+                (
+                    text.local.punctuation,
+                    text.local.full_stop,
+                    text.local.halfwidth_punctuation,
+                )
+                for text in self.texts
+            ),
+        )
+        rebuilt_texts = [
+            text_from(text.local, settings, text.era) for text in self.texts
+        ]
+        rebuilt_by_old_id = {
+            id(old): new for old, new in zip(self.texts, rebuilt_texts, strict=True)
+        }
+        rebuilt_cache: dict[
+            tuple[Path, str], tuple[str, str | None, tuple[Text, ...]]
+        ] = {}
+        for cache_key, (
+            file_sha,
+            manifest_sha,
+            cached_texts,
+        ) in self._file_cache.items():
+            rebuilt_cache[cache_key] = (
+                file_sha,
+                manifest_sha,
+                tuple(
+                    rebuilt_by_old_id[id(item)]
+                    if id(item) in rebuilt_by_old_id
+                    else text_from(item.local, settings, item.era)
+                    for item in cached_texts
+                ),
+            )
+        return Library(rebuilt_texts, settings, self.skipped, _file_cache=rebuilt_cache)
+
+    @cached_property
+    def texts_by_id(self) -> dict[str, Text]:
+        index: dict[str, Text] = {}
+        for text in self.texts:
+            index.setdefault(text.local.text_id, text)
+        return index
+
+    def candidates(
+        self, terms: Iterable[str], checkpoint: Checkpoint
+    ) -> Sequence[Text]:
+        indices = self._index.candidates(
+            terms,
+            len(self.texts),
+            lambda index: self.texts[index].normalized.text,
+            checkpoint,
+        )
+        return self.texts if indices is None else [self.texts[i] for i in indices]
+
+    def pattern_candidates(
+        self, plans: Sequence[PreparedPattern], checkpoint: Checkpoint
+    ) -> Sequence[Text]:
+        # Only the first fixed element is always necessary. Filtering on later
+        # elements can drop budget diagnostics (engine._safe_prefilter_depth).
+        return self.candidates(
+            (term for plan in plans for term in plan.pattern.fixed[0].options),
+            checkpoint,
+        )
 
     def describe(self) -> dict[str, Any]:
         """The full text list, for callers that need titles or ids.
@@ -363,6 +514,20 @@ def _folder_files(folder: Path) -> tuple[list[Path], list[str]]:
     Unlike directory links, readable file symlinks remain permitted in GUI
     `Library.load`, whereas MCP enforces `PathPolicy.check_library`.
     """
+    files, _, unreadable = scan_library_folder(folder)
+    return files, unreadable
+
+
+def scan_library_folder(
+    folder: Path, *, include_manifests: bool = False
+) -> tuple[list[Path], list[Path], list[str]]:
+    """Enumerate readable inputs for GUI loading and offline diagnostics.
+
+    MCP path authorization is separate and must precede this tolerant scan.
+    """
+    from cpe.local.txt import MANIFEST_SUFFIX
+
+    manifests: list[Path] = []
     files: list[Path] = []
     unreadable: list[str] = []
     try:
@@ -394,34 +559,31 @@ def _folder_files(folder: Path) -> tuple[list[Path], list[str]]:
                 # `entry.stat()` above already reported a broken link as
                 # unreadable. A live directory link or an outside-root path is
                 # skipped silently, like the documented directory-symlink rule.
-                if is_directory_link(
-                    path, entry.stat(follow_symlinks=False)
-                ) or not is_within(root_resolved, path):
+                try:
+                    link_stat = entry.stat(follow_symlinks=False)
+                except OSError:
+                    unreadable.append(path.relative_to(folder).as_posix())
+                    continue
+                if is_directory_link(path, link_stat) or not is_within(
+                    root_resolved, path
+                ):
                     continue
                 pending.append(path)
-            elif entry.is_file() and (
-                path.suffix.lower() in TEXT_SUFFIXES
-                or entry.name.lower().endswith(BUNDLE_SUFFIX)
-            ):
-                files.append(path)
-    return sorted(files), sorted(unreadable)
+            elif entry.is_file():
+                if is_library_input(entry.name):
+                    files.append(path)
+                elif include_manifests and entry.name.lower().endswith(MANIFEST_SUFFIX):
+                    manifests.append(path)
+    return sorted(files), sorted(manifests), sorted(unreadable)
 
 
 def text_from(
     local: LocalText, settings: Settings, era: dict[str, Any] | None = None
 ) -> Text:
-    """A searchable text: normalized, with its sentences and hidden spans."""
+    """Validate a text and retain its original snapshot for deferred search views."""
     if local.text_type != "original":
         # Spec 3.6: only original text is matched in MVP.
         raise InputError(f"{local.path}: text_type {local.text_type!r} not matched")
-    normalized = normalize(local.reference, text_options(local, settings.normalization))
-    view = csv_out.text_view(
-        local.reference,
-        normalized,
-        sentence_delimiters(settings, local.full_stop, local.halfwidth_punctuation),
-        local.boundary_start,
-        local.boundary_end,
-    )
     if era is None and (local.era or local.year is not None):
         # A local text's era comes from its manifest (docs/spec/m0-spec.md 7.1).
         era = {
@@ -431,7 +593,14 @@ def text_from(
             "to": local.year_end,
             "year": local.year,
         }
-    return Text(local, normalized, view, era)
+    text = Text(local, settings, era)
+    if local.path.name.lower().endswith(BUNDLE_SUFFIX):
+        # Invalid note boundaries reject the whole bundle at load time. Build
+        # position maps and sentence views only when a search needs them.
+        note_spans(local.reference, text_options(local, settings.normalization))
+    else:
+        _ = text.normalized
+    return text
 
 
 def search_pair(
@@ -452,43 +621,53 @@ def search_pair(
         return {"error": "bad_box"}
     options = library.settings.normalization
     seconds = {options.literal(option) for option in spec.pattern.fixed[1].options}
+    likely: list[dict[str, Any]] = []
+    less: list[dict[str, Any]] = []
     try:
-        prepared = prepare_pattern(spec, options) if library.texts else None
-        found = [
-            (index, 0, result)
-            for index, text in enumerate(library.texts)
-            for result in match_text(
-                spec,
-                text.matcher_input(library.settings),
-                library.settings,
-                checkpoint=checkpoint,
-                prepared=prepared,
-            )
-        ]
+        prepared = [prepare_pattern(spec, options)] if library.texts else []
+        candidates = library.pattern_candidates(prepared, checkpoint)
+        inputs = (text.matcher_input(library.settings) for text in candidates)
+        for index, results in match_batches(
+            inputs, [spec], prepared, library.settings, checkpoint
+        ):
+            text = candidates[index]
+            for row in _pair_rows(
+                text, results, library.settings, seconds, checkpoint, include_records
+            ):
+                (less if row["reasons"] else likely).append(row)
+            del results
     except PatternFileError:
-        # A box that normalization empties, or two alternatives it makes equal,
-        # cannot be searched; it is a bad box, not an internal failure (14.1).
         return {"error": "bad_box"}
-    results = assign_ids(found)
-    paired: dict[tuple[str, int, int], set[tuple[int, int]]] = {}
+    return {"mode": "pair", "likely": likely, "less": less}
+
+
+def _pair_rows(
+    text: Text,
+    results: list[Result],
+    settings: Settings,
+    seconds: set[str],
+    checkpoint: Checkpoint,
+    include_records: bool,
+) -> Iterator[dict[str, Any]]:
+    """Share highlights and rendered context only within the current text."""
+    paired: dict[tuple[int, int], set[tuple[int, int]]] = {}
     for result in results:
-        key = (result.text_id, result.segment.start, result.segment.end)
+        key = (result.segment.start, result.segment.end)
         paired.setdefault(key, set()).update(
             (hit.src.start, hit.src.end) for hit in result.fixed
         )
     paired_sets = {key: frozenset(spans) for key, spans in paired.items()}
-    by_id = {text.local.text_id: text for text in library.texts}
-    rendered: dict[tuple[str, int, int], tuple[str, str, str]] = {}
-    likely: list[dict[str, Any]] = []
-    less: list[dict[str, Any]] = []
+    rendered: dict[tuple[int, int], tuple[str, str, str, csv_out.ContextEdges]] = {}
+    marks = clause_delimiters(
+        settings, text.local.punctuation, text.local.halfwidth_punctuation
+    )
     for result in results:
         if checkpoint:
             checkpoint()
-        text = by_id[result.text_id]
-        key = (result.text_id, result.segment.start, result.segment.end)
+        key = (result.segment.start, result.segment.end)
         if key not in rendered:
             view = text.view
-            before, after = csv_out.context(
+            before, after, edges = csv_out.context_with_edges(
                 view,
                 result.segment.start,
                 result.segment.end,
@@ -501,19 +680,19 @@ def search_pair(
                     result, view.reference, paired_sets[key], view.hidden
                 ),
                 after,
+                edges,
             )
         row = _pair_row(
             result,
             text,
             paired_sets[key],
             seconds,
-            library.settings,
+            marks,
             rendered=rendered[key],
         )
         if include_records:
             row["record"] = jsonl.to_record(result)
-        (less if row["reasons"] else likely).append(row)
-    return {"mode": "pair", "likely": likely, "less": less}
+        yield row
 
 
 def _pair_row(
@@ -521,13 +700,13 @@ def _pair_row(
     text: Text,
     paired: frozenset[tuple[int, int]],
     seconds: set[str],
-    settings: Settings,
+    marks: frozenset[str],
     *,
-    rendered: tuple[str, str, str] | None = None,
+    rendered: tuple[str, str, str, csv_out.ContextEdges] | None = None,
 ) -> dict[str, Any]:
     view = text.view
     if rendered is None:
-        before, after = csv_out.context(
+        before, after, edges = csv_out.context_with_edges(
             view,
             result.segment.start,
             result.segment.end,
@@ -538,7 +717,7 @@ def _pair_row(
             result, view.reference, paired, view.hidden
         )
     else:
-        before, segment_shown, after = rendered
+        before, segment_shown, after, edges = rendered
     reasons = []
     if result.kind == ADJACENT:
         reasons.append(ADJACENT)
@@ -553,9 +732,6 @@ def _pair_row(
         a_norm = text.normalized.text[slot.start : slot.end]
         if any(literal in a_norm for literal in seconds):
             reasons.append(SKIPS_NEARER)
-        marks = clause_delimiters(
-            settings, text.local.punctuation, text.local.halfwidth_punctuation
-        )
         if any(mark in a_norm for mark in marks):
             reasons.append(CROSSES_CLAUSE)
     b_shown: list[str] = []
@@ -575,6 +751,9 @@ def _pair_row(
         "before": before,
         "segment": segment_shown,
         "after": after,
+        "edges": edge_flags(
+            edges, result.segment.boundary_start, result.segment.boundary_end
+        ),
         "a": a_shown,
         "b": b_shown,
         "reasons": reasons,
@@ -596,15 +775,11 @@ def search_words(
         tree = normalize_query(parse_query(query), library.settings.normalization)
     except QueryError:
         return {"error": "bad_query"}
-    views = {text.local.text_id: text.view for text in library.texts}
-    links = {text.local.text_id: text.link for text in library.texts}
-    eras = {text.local.text_id: text.era for text in library.texts}
-    titles = {text.local.text_id: text.title for text in library.texts}
     rows: list[dict[str, Any]] = []
     # Convert one text's records before searching the next, so record metadata
     # for the entire library is not retained beside the finished display rows.
     try:
-        for text in library.texts:
+        for text in library.candidates(candidate_terms(tree), checkpoint):
             if checkpoint:
                 checkpoint()
             for record in search_text(
@@ -616,20 +791,28 @@ def search_words(
                 "sentence",
                 checkpoint=checkpoint,
                 segments=text.view.sentences,
+                display_only=not include_records,
             ):
                 record["result_id"] = f"r{len(rows) + 1:06d}"
-                row = csv_row(record, views, titles, "", "")
+                before, segment_shown, after, edges = occurrence_display(
+                    record, text.view
+                )
                 rows.append(
                     {
                         "id": record["result_id"],
                         "text_id": record["text_id"],
-                        "title": titles[record["text_id"]],
-                        "link": links[record["text_id"]],
-                        "era": eras[record["text_id"]],
+                        "title": text.title,
+                        "link": text.link,
+                        "era": text.era,
                         "kind": "occurrence",
-                        "before": row["context_before"],
-                        "segment": row["segment"],
-                        "after": row["context_after"],
+                        "before": before,
+                        "segment": segment_shown,
+                        "after": after,
+                        "edges": edge_flags(
+                            edges,
+                            record["segment"]["boundary_start"],
+                            record["segment"]["boundary_end"],
+                        ),
                         "a": "",
                         "b": [],
                         "reasons": [],

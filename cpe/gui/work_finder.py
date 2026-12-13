@@ -218,6 +218,34 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         releases=("15052758",),
     ),
     WorkFinderEntry(
+        work_id="eoyeongcheong_deungnok",
+        category_key="work_finder.category.korean_registers",
+        title_key="work_finder.work.eoyeongcheong_deungnok.title",
+        summary_key="work_finder.work.eoyeongcheong_deungnok.summary",
+        releases=("15052759",),
+    ),
+    WorkFinderEntry(
+        work_id="hunguk_deungnok",
+        category_key="work_finder.category.korean_registers",
+        title_key="work_finder.work.hunguk_deungnok.title",
+        summary_key="work_finder.work.hunguk_deungnok.summary",
+        releases=("15052760",),
+    ),
+    WorkFinderEntry(
+        work_id="chongyungcheong_deungnok",
+        category_key="work_finder.category.korean_registers",
+        title_key="work_finder.work.chongyungcheong_deungnok.title",
+        summary_key="work_finder.work.chongyungcheong_deungnok.summary",
+        releases=("15052762",),
+    ),
+    WorkFinderEntry(
+        work_id="howicheong_deungnok",
+        category_key="work_finder.category.korean_registers",
+        title_key="work_finder.work.howicheong_deungnok.title",
+        summary_key="work_finder.work.howicheong_deungnok.summary",
+        releases=("15052763",),
+    ),
+    WorkFinderEntry(
         work_id="sunmuyeong_deungnok",
         category_key="work_finder.category.korean_registers",
         title_key="work_finder.work.sunmuyeong_deungnok.title",
@@ -297,6 +325,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
             ),
         ),
         releases=("15053631",),
+    ),
+    WorkFinderEntry(
+        work_id="joseon_legal_codes",
+        category_key="work_finder.category.korean_series",
+        title_key="work_finder.work.joseon_legal_codes.title",
+        summary_key="work_finder.work.joseon_legal_codes.summary",
+        releases=("15060103",),
     ),
     WorkFinderEntry(
         work_id="dongmun_hwigo",
@@ -444,6 +479,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         summary_key="work_finder.work.csid_stone_inscriptions.summary",
         online=(OnlineMatch("csid", "work_finder.match.csid_classics"),),
     ),
+    WorkFinderEntry(
+        work_id="juyan_han_slips",
+        category_key="work_finder.category.east_asian_classics",
+        title_key="work_finder.work.juyan_han_slips.title",
+        summary_key="work_finder.work.juyan_han_slips.summary",
+        online=(OnlineMatch("woodslip", "work_finder.match.woodslip_slips"),),
+    ),
     # --- Chinese Buddhist canon & literature ---
     WorkFinderEntry(
         work_id="taisho_buddhist_canon",
@@ -482,6 +524,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         title_key="work_finder.work.japanese_historical_records.title",
         summary_key="work_finder.work.japanese_historical_records.summary",
         online=(OnlineMatch("ships", "work_finder.match.ships_diaries"),),
+    ),
+    WorkFinderEntry(
+        work_id="mokkanko_tablets",
+        category_key="work_finder.category.japanese_taiwan_vietnam",
+        title_key="work_finder.work.mokkanko_tablets.title",
+        summary_key="work_finder.work.mokkanko_tablets.summary",
+        online=(OnlineMatch("mokkanko", "work_finder.match.mokkanko_tablets"),),
     ),
     WorkFinderEntry(
         work_id="japanese_classical_books",

@@ -32,7 +32,12 @@ from pathlib import Path
 from typing import Any
 
 from cpe.cancellation import Checkpoint, pause
-from cpe.http import open_url
+from cpe.http import (
+    has_unsafe_query_chars,
+    open_url,
+    read_bounded_response,
+    relaxed_tls_context,
+)
 from cpe.local.txt import LocalText
 
 API_URL = "https://cbdata.dila.edu.tw/stable/search/all_in_one"
@@ -40,6 +45,11 @@ READER_URL = "https://cbetaonline.dila.edu.tw/zh/"
 PROJECT_URL = "https://github.com/cobari/CPE"
 AGENT = f"classic-pattern-explorer (research tool; {PROJECT_URL})"
 ROWS = 50
+SORT_ORDERS: dict[str, str | None] = {
+    "source": None,
+    "era": "time_from+",
+    "era-desc": "time_from-",
+}
 # Characters on each side of a hit: room for A (up to 20), the other element and B.
 AROUND = 40
 # A KWIC page of ROWS short excerpts is far smaller; a larger reply is refused
@@ -59,9 +69,7 @@ class CbetaError(RuntimeError):
 
 
 def _context() -> ssl.SSLContext:
-    context = ssl.create_default_context()
-    context.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
-    return context
+    return relaxed_tls_context(strict_flag=getattr(ssl, "VERIFY_X509_STRICT", 0))
 
 
 def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
@@ -77,10 +85,10 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
         require_https=True,
         context=_context(),
     ) as reply:
-        data: bytes = reply.read(MAX_RESPONSE_BYTES + 1)
-    if len(data) > MAX_RESPONSE_BYTES:
-        raise ValueError("response too large")
-    return data
+        try:
+            return read_bounded_response(reply, MAX_RESPONSE_BYTES)
+        except OverflowError:
+            raise ValueError("response too large") from None
 
 
 @dataclass
@@ -98,15 +106,40 @@ class CbetaClient:
     _last: float | None = field(default=None, repr=False)
     _lock: Any = field(default_factory=threading.Lock, repr=False)
 
+    def __post_init__(self) -> None:
+        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
+        # value would send requests to the provider faster than that spacing.
+        self.min_interval = max(1.0, self.min_interval)
+
     def search(
-        self, phrase: str, start: int = 0, checkpoint: Checkpoint = None
+        self,
+        phrase: str,
+        start: int = 0,
+        checkpoint: Checkpoint = None,
+        *,
+        sort: str = "source",
     ) -> dict[str, Any]:
         with self._lock:
-            return self._search(phrase, start, checkpoint)
+            return self._search(phrase, start, checkpoint, sort=sort)
 
     def _search(
-        self, phrase: str, start: int, checkpoint: Checkpoint = None
+        self,
+        phrase: str,
+        start: int,
+        checkpoint: Checkpoint = None,
+        *,
+        sort: str = "source",
     ) -> dict[str, Any]:
+        if sort not in SORT_ORDERS:
+            raise CbetaError("invalid sort")
+        if isinstance(start, bool) or not isinstance(start, int) or start < 0:
+            raise CbetaError("invalid start")
+        if (
+            not isinstance(phrase, str)
+            or not phrase.strip()
+            or has_unsafe_query_chars(phrase)
+        ):
+            raise CbetaError("invalid query")
         if checkpoint:
             checkpoint()
         if self.calls >= self.max_calls:
@@ -119,16 +152,27 @@ class CbetaClient:
             checkpoint()
         self._last = self.clock()
         self.calls += 1
-        params = {
+        params: dict[str, Any] = {
             "q": phrase,
             "rows": ROWS,
             "start": start,
             "around": AROUND,
             "note": 0,
         }
+        order = SORT_ORDERS[sort]
+        if order is not None:
+            params["order"] = order
         try:
-            data = json.loads(self.transport(API_URL, params, self.timeout))
-        except (OSError, http.client.HTTPException, ValueError) as error:
+            raw = self.transport(API_URL, params, self.timeout)
+            if len(raw) > MAX_RESPONSE_BYTES:
+                raise ValueError("response too large")
+            data = json.loads(raw)
+        except (
+            OSError,
+            http.client.HTTPException,
+            ValueError,
+            OverflowError,
+        ) as error:
             raise CbetaError(str(error)) from None
         if checkpoint:
             checkpoint()
@@ -172,7 +216,7 @@ def result_texts(result: dict[str, Any]) -> list[LocalText]:
     juan = result.get("juan")
     valid_juan = isinstance(juan, int) and not isinstance(juan, bool)
     if valid_juan:
-        title = f"{title} {juan}"
+        title = f"{title} {juan}" if title else str(juan)
     container = result.get("kwics")
     if container is None:
         return []
@@ -231,14 +275,15 @@ class Fetched:
 def result_era(result: dict[str, Any]) -> dict[str, Any] | None:
     """The dynasty and the years CBETA records for the work's creator."""
     dynasty = result.get("time_dynasty")
+    dynasty_str = dynasty if isinstance(dynasty, str) else ""
     start, end = result.get("time_from"), result.get("time_to")
     start = start if isinstance(start, int) and not isinstance(start, bool) else None
     end = end if isinstance(end, int) and not isinstance(end, bool) else None
-    if not dynasty and start is None:
+    if not dynasty_str and start is None and end is None:
         return None
     return {
         "kind": "dynasty",
-        "dynasty": dynasty if isinstance(dynasty, str) else "",
+        "dynasty": dynasty_str,
         "from": start,
         "to": end,
         "year": start,
@@ -246,13 +291,27 @@ def result_era(result: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def fetch(
-    phrase: str, client: CbetaClient, start: int = 0, checkpoint: Checkpoint = None
+    phrase: str,
+    client: CbetaClient,
+    start: int = 0,
+    checkpoint: Checkpoint = None,
+    *,
+    sort: str = "source",
 ) -> Fetched:
-    data = (
-        client.search(phrase, start, checkpoint=checkpoint)
-        if checkpoint
-        else client.search(phrase, start)
-    )
+    if sort not in SORT_ORDERS:
+        raise CbetaError("invalid sort")
+    if isinstance(start, bool) or not isinstance(start, int) or start < 0:
+        raise CbetaError("invalid start")
+    if sort == "source":
+        data = (
+            client.search(phrase, start, checkpoint=checkpoint)
+            if checkpoint
+            else client.search(phrase, start)
+        )
+    elif checkpoint:
+        data = client.search(phrase, start, checkpoint=checkpoint, sort=sort)
+    else:
+        data = client.search(phrase, start, sort=sort)
     results = data.get("results")
     if not isinstance(results, list) or any(
         not isinstance(item, dict) for item in results

@@ -134,7 +134,7 @@ def normalization_section(options: Options) -> dict[str, Any]:
     variant_digest = None
     if options.variants is not None:
         mapping = json.dumps(
-            options.variants.map,
+            dict(options.variants.map),
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),

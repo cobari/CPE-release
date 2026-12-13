@@ -17,7 +17,14 @@ from cpe.cyberseodang import adapter as cyberseodang
 from cpe.docusky import adapter as docusky
 from cpe.export import csv_out
 from cpe.gui.search_support import recorded_year, single_term
-from cpe.gui.service import Library, search_pair, search_words, text_from
+from cpe.gui.service import (
+    Library,
+    search_pair,
+    search_words,
+    snippet_edges,
+    text_from,
+)
+from cpe.gui.sort_scope import server_sort_metadata
 from cpe.historydb import search as historydb_search
 from cpe.ith import search as ith_search
 from cpe.itkc import adapter
@@ -47,6 +54,13 @@ from cpe.normalize.text import NormalizedText
 from cpe.nrich import adapter as nrich
 from cpe.sat import search as sat_search
 from cpe.vietdien import adapter as vietdien
+
+# Saved provider filters: the GUI's set_sources/source_options and the MCP
+# search_pattern options accept exactly these keys and value lengths. A key or
+# length accepted on one side only lets an MCP search use a filter the window
+# can neither save nor show.
+SOURCE_OPTION_KEYS = ("historydb_site", "historydb_item", "nahf_item", "ships_database")
+SOURCE_OPTION_MAX_LENGTH = 64
 
 
 def _unsupported(node: Node) -> bool:
@@ -354,8 +368,14 @@ def search_cbeta(
         phrase = max(words, key=len)
     else:
         return {"error": "bad_request"}
+    raw_sort = request.get("sort", "source")
+    if not isinstance(raw_sort, str) or raw_sort not in cbeta.SORT_ORDERS:
+        return {"error": "bad_request"}
     try:
-        fetched = cbeta.fetch(phrase, client, checkpoint=checkpoint)
+        if raw_sort == "source":
+            fetched = cbeta.fetch(phrase, client, checkpoint=checkpoint)
+        else:
+            fetched = cbeta.fetch(phrase, client, checkpoint=checkpoint, sort=raw_sort)
     except cbeta.CbetaCapReached:
         return {"error": "source_cap"}
     except cbeta.CbetaError:
@@ -385,6 +405,7 @@ def search_cbeta(
         "total": fetched.total,
         "juans": fetched.juans,
     }
+    answer["server_sort"] = server_sort_metadata("cbeta", raw_sort)
     return answer
 
 
@@ -780,7 +801,7 @@ def search_nrich(
     and Idu are not classified, and no hit is promoted to grammatical usage.
     """
     del settings
-    term, error = single_term(request, "nrich_query", "|{}()@")
+    term, error = single_term(request, "nrich_query", "|{}()@?*")
     if error:
         return {"error": error}
     try:
@@ -885,14 +906,16 @@ def search_sillok(
     crawl is performed.
     """
     del settings
-    term, error = single_term(request, "sillok_query", "|{}()@")
+    term, error = single_term(request, "sillok_query", "|{}()@?*")
     if error:
         return {"error": error}
     try:
         fetched = client.search(term, checkpoint)
     except sillok_search.SillokCapReached:
         return {"error": "source_cap"}
-    except sillok_search.SillokError:
+    except sillok_search.SillokError as error:
+        if str(error) == "search_query":
+            return {"error": "sillok_query"}
         return {"error": "source_failed"}
     if checkpoint:
         checkpoint()
@@ -927,6 +950,7 @@ def search_sillok(
             "total": fetched.total,
             "items": len(fetched.items),
         },
+        "server_sort": server_sort_metadata("sillok", "era"),
     }
 
 
@@ -943,14 +967,16 @@ def search_ith(
     paginate, fetch article pages or store source text.
     """
     del settings
-    term, error = single_term(request, "ith_query", "|{}()@")
+    term, error = single_term(request, "ith_query", "|{}()@?*")
     if error:
         return {"error": error}
     try:
         fetched = client.search(term, checkpoint)
     except ith_search.IthCapReached:
         return {"error": "source_cap"}
-    except ith_search.IthError:
+    except ith_search.IthError as error:
+        if str(error) == "search_query":
+            return {"error": "ith_query"}
         return {"error": "source_failed"}
     if checkpoint:
         checkpoint()
@@ -967,6 +993,7 @@ def search_ith(
                 "kind": "occurrence",
                 "before": "",
                 "segment": cyberseodang.mark_occurrences(item.snippet, [term]),
+                **snippet_edges(item.truncated, marked=True),
                 "after": "",
                 "a": "",
                 "b": [],
@@ -1000,7 +1027,7 @@ def search_nahf(
     It does not paginate, fetch article pages or store source text.
     """
     del settings
-    term, error = single_term(request, "nahf_query", "|{}()@")
+    term, error = single_term(request, "nahf_query", "|{}()@?*")
     if error:
         return {"error": error}
     item = request.get("item")
@@ -1034,6 +1061,7 @@ def search_nahf(
                 "kind": "occurrence",
                 "before": "",
                 "segment": cyberseodang.mark_occurrences(item_row.snippet, [term]),
+                **snippet_edges(item_row.truncated, marked=True),
                 "after": "",
                 "a": "",
                 "b": [],
@@ -1105,6 +1133,7 @@ def search_aksarchive(
                 "kind": "occurrence",
                 "before": "",
                 "segment": cyberseodang.mark_occurrences(item.snippet, [term]),
+                **snippet_edges(item.truncated, marked=True),
                 "after": "",
                 "a": "",
                 "b": [],
@@ -1170,6 +1199,7 @@ def search_sat(
                 "kind": "occurrence",
                 "before": "",
                 "segment": cyberseodang.mark_occurrences(item.snippet, [term]),
+                **snippet_edges(item.truncated, marked=True),
                 "after": "",
                 "a": "",
                 "b": [],
@@ -1244,6 +1274,7 @@ def search_vietdien(
                 "kind": "occurrence",
                 "before": "",
                 "segment": cyberseodang.mark_occurrences(item.snippet, [term]),
+                **snippet_edges(item.truncated, marked=True),
                 "after": "",
                 "a": "",
                 "b": [],
@@ -1285,7 +1316,7 @@ def search_historydb(
     pagination, article-page fetch or storage is performed.
     """
     del settings
-    term, error = single_term(request, "historydb_query", "|{}()@")
+    term, error = single_term(request, "historydb_query", "|{}()@?*")
     # A wrong mode or non-string query keeps its query error ahead of site/item
     # validation; the remaining term errors keep the established site/item order.
     if request.get("mode") != "words" or not isinstance(request.get("query"), str):

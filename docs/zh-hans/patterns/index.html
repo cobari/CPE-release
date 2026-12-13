@@ -77,7 +77,7 @@
     <section class="sub-hero">
       <h1>汉文句式检索流程<span class="pattern-group"><span class="pattern-unit">（<span class="pattern" lang="lzh">以…爲</span>、</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>）</span></span>与 FAQ</h1>
       <p class="lead">结合本地全文检索与在线数据库摘录定位句式候选用例，查看 A/B 栏位与结构线索，在不改动原文用字的前提下保存个人审阅记录。</p>
-      <p class="meta-note">模式 DSL 可视化构建器、审阅记录与候选对比与单项检索、组合检索一同包含在 v3.3 中。</p>
+      <p class="meta-note">模式 DSL 可视化构建器、审阅记录与候选对比与单项检索、组合检索一同包含在 v4.0 中。</p>
       <nav class="jump-nav" aria-label="本页目录"><a href="#search-modes">三种检索模式</a><a href="#dsl-example">模式 DSL 写法示例（.toml 与可视化构建器）</a><a href="#evidence">证据核验与原文保护原则</a><a href="#attested-examples">有出处的三个句型示例</a><a href="#questions">常见问题解答（FAQ）</a></nav>
     </section>
     <section>
@@ -93,7 +93,7 @@
         </article>
         <article class="step-item">
           <h3>3. 模式 DSL（本地）</h3>
-          <p>v3.3 可在界面中直接拼接词框（支持 <code>|</code> 备选字）、字距上下限、排除字与句/分句/字窗边界，或加载 UTF-8 <code>.toml</code> 模式文件。</p>
+          <p>v4.0 可在界面中直接拼接词框（支持 <code>|</code> 备选字）、字距上下限、排除字与句/分句/字窗边界，或加载 UTF-8 <code>.toml</code> 模式文件。</p>
         </article>
       </div>
     </section>
@@ -132,7 +132,8 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         </article>
         <article class="method-item">
           <h3>审阅记录与候选对比</h3>
-          <p>可将本地或在线卡片中的用例存入审阅记录，记录审核状态、批注与来源字段，并选择两条候选结果并排比较（在线检索结果仅保存出处信息，不含原文摘录）。详情见<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">异体字表对勘流程</a>。</p>
+          <p>可将本地或在线卡片中的用例存入审阅记录，记录审核状态、批注与来源字段，并选择2至4条候选结果并排比较（在线检索结果仅保存出处信息，不含原文摘录）。详情见<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">异体字表对勘流程</a>。</p>
+      <p>可选择2至4条已保存的候选结果进行比较，也可直接粘贴原文进行比较。</p>
         </article>
         <article class="method-item">
           <h3>截断边界省略号（…）</h3>
@@ -187,7 +188,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
     <aside class="cta-band">
       <div>
         <h2>结合在线数据源与自动化工具使用</h2>
-        <p>查阅 19 个在线来源的请求边界，或通过本地 MCP 服务器接入 AI 研究环境。</p>
+        <p>查阅 21 个在线来源的请求边界，或通过本地 MCP 服务器接入 AI 研究环境。</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../zh-hans/">下载与概览</a>
@@ -197,7 +198,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
     </aside>
   </main>
   <footer class="site-foot">
-    <p>版本 3.3（标签 v3.3）。MIT 许可证。本项目为独立个人项目，与所连接的各学术机构或数据库均无隶属关系。各数据库原文语料、现代译文及 API 原始响应均不随软件分发。</p>
+    <p>版本 4.0（标签 v4.0）。MIT 许可证。本项目为独立个人项目，与所连接的各学术机构或数据库均无隶属关系。各数据库原文语料、现代译文及 API 原始响应均不随软件分发。</p>
     <p>GitHub 上的源码与发布 · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">提交意见与建议（Google 表单）</a></p>
   </footer>

@@ -27,11 +27,12 @@ from pathlib import Path
 from typing import Any
 
 from cpe.cancellation import Checkpoint, pause
-from cpe.http import open_url
+from cpe.http import has_unsafe_query_chars, open_url, read_bounded_response
 from cpe.local.txt import LocalText
 
 API_URL = "https://lab.ndl.go.jp/dl/api/book/search"
 PAGE_SIZE = 50
+MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 AGENT = "classic-pattern-explorer (research tool; https://github.com/cobari/CPE)"
 _HIGHLIGHT = re.compile(r"</?em\b[^>]*>")
 
@@ -56,10 +57,12 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
         allowed_hosts=("lab.ndl.go.jp",),
         require_https=True,
     ) as response:
-        data: bytes = response.read(32 * 1024 * 1024 + 1)
-        if len(data) > 32 * 1024 * 1024:
-            raise NdlError("response exceeds 32 MB")
-        return data
+        try:
+            return read_bounded_response(response, MAX_RESPONSE_BYTES)
+        except OverflowError:
+            raise NdlError("response exceeds 32 MB") from None
+        except (http.client.HTTPException, ValueError) as error:
+            raise NdlError(str(error)) from None
 
 
 @dataclass
@@ -76,6 +79,11 @@ class NdlClient:
     calls: int = 0
     _last: float | None = field(default=None, repr=False)
     _lock: Any = field(default_factory=threading.Lock, repr=False)
+
+    def __post_init__(self) -> None:
+        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
+        # value would send requests to the provider faster than that spacing.
+        self.min_interval = max(1.0, self.min_interval)
 
     def request(
         self,
@@ -98,6 +106,11 @@ class NdlClient:
         checkpoint: Callable[[], None] | None = None,
         wait: Callable[[float], None] | None = None,
     ) -> bytes:
+        for key, value in params.items():
+            if not isinstance(key, str) or has_unsafe_query_chars(key):
+                raise NdlError("invalid query")
+            if isinstance(value, str) and has_unsafe_query_chars(value):
+                raise NdlError("invalid query")
         if checkpoint:
             checkpoint()
         if self.calls >= self.max_calls:
@@ -113,13 +126,24 @@ class NdlClient:
         self._last = self.clock()
         self.calls += 1
         try:
-            return (transport_override or self.transport)(url, params, self.timeout)
+            data = (transport_override or self.transport)(url, params, self.timeout)
         except (OSError, http.client.HTTPException) as error:
             raise NdlError(str(error)) from None
+        if len(data) > MAX_RESPONSE_BYTES:
+            raise NdlError("response exceeds 32 MB")
+        return data
 
     def search(
         self, phrase: str, start: int = 0, checkpoint: Checkpoint = None
     ) -> dict[str, Any]:
+        if isinstance(start, bool) or not isinstance(start, int) or start < 0:
+            raise NdlError("invalid start")
+        if (
+            not isinstance(phrase, str)
+            or not phrase.strip()
+            or has_unsafe_query_chars(phrase)
+        ):
+            raise NdlError("invalid query")
         params = {
             "keyword": phrase,
             "fc-isClassic": "true",
@@ -143,7 +167,11 @@ def excerpt_text(highlight: str) -> str:
 
 def book_link(book: dict[str, Any]) -> str:
     book_id = str(book.get("id", ""))
-    return f"https://dl.ndl.go.jp/pid/{book_id}" if book_id.isdigit() else ""
+    return (
+        f"https://dl.ndl.go.jp/pid/{book_id}"
+        if book_id.isascii() and book_id.isdecimal()
+        else ""
+    )
 
 
 def _book_id(book: dict[str, Any]) -> str:
@@ -228,6 +256,8 @@ def book_era(book: dict[str, Any]) -> dict[str, Any] | None:
 def fetch(
     phrase: str, client: NdlClient, start: int = 0, checkpoint: Checkpoint = None
 ) -> Fetched:
+    if isinstance(start, bool) or not isinstance(start, int) or start < 0:
+        raise NdlError("invalid start")
     data = (
         client.search(phrase, start, checkpoint=checkpoint)
         if checkpoint

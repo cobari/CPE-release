@@ -7,6 +7,7 @@ from typing import Any
 
 from cpe.cyberseodang.adapter import mark_occurrences
 from cpe.gui.search_support import recorded_year, single_term
+from cpe.gui.service import snippet_edges
 from cpe.kyudb.search import PAGE_ITEMS, KyudbCapReached, KyudbClient, KyudbError
 
 
@@ -39,6 +40,7 @@ def search_kyudb(
             "before": "",
             "after": "",
             "segment": mark_occurrences(item.snippet, [query]),
+            **snippet_edges(item.truncated, marked=False),
             "a": "",
             "b": [],
             "reasons": ["candidate_reference"],

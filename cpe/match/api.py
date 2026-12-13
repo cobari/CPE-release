@@ -60,11 +60,12 @@ def _prepare_wire(
     specs = [from_mapping(entry) for entry in _entries(wire, "patterns")]
     _unique("text_id", [text.text_id for text in texts])
     _unique("pattern id", [spec.id for spec in specs])
-    patterns = (
-        [(spec, prepare_pattern(spec, settings.normalization)) for spec in specs]
-        if texts
-        else []
-    )
+    # Patterns are prepared even without texts, so a pattern error (a literal that
+    # normalizes to nothing, alternatives that collapse) is reported by
+    # validate_wire and by an empty-text run alike, as the reference oracle does
+    # (cpe.eval.reference run); skipping it would let gold validation pass a
+    # pattern the matcher later refuses.
+    patterns = [(spec, prepare_pattern(spec, settings.normalization)) for spec in specs]
     return settings, texts, patterns
 
 

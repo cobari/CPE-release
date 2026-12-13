@@ -32,26 +32,26 @@ def _serve(connection: Any) -> None:
         while True:
             try:
                 request = connection.recv()
-            except EOFError:
+                if len(request) == 3 and request[0] == "batch":
+                    _, pattern, texts = request
+                    for item in texts:
+                        try:
+                            item_result = _match_spans(pattern, item)
+                        except (re.error, RecursionError) as error:
+                            connection.send((False, str(error)))
+                            break
+                        else:
+                            connection.send((True, item_result))
+                    continue
+                try:
+                    pattern, text = request
+                    result: Any = _match_spans(pattern, text)
+                except (re.error, RecursionError) as error:
+                    connection.send((False, str(error)))
+                else:
+                    connection.send((True, result))
+            except (EOFError, BrokenPipeError, OSError):
                 return
-            if len(request) == 3 and request[0] == "batch":
-                _, pattern, texts = request
-                for item in texts:
-                    try:
-                        item_result = _match_spans(pattern, item)
-                    except (re.error, RecursionError) as error:
-                        connection.send((False, str(error)))
-                        break
-                    else:
-                        connection.send((True, item_result))
-                continue
-            try:
-                pattern, text = request
-                result: Any = _match_spans(pattern, text)
-            except (re.error, RecursionError) as error:
-                connection.send((False, str(error)))
-            else:
-                connection.send((True, result))
     finally:
         connection.close()
 
@@ -59,47 +59,76 @@ def _serve(connection: Any) -> None:
 def _stop() -> None:
     global _PROCESS, _CONNECTION
     if _CONNECTION is not None:
-        _CONNECTION.close()
-        _CONNECTION = None
+        try:
+            _CONNECTION.close()
+        finally:
+            _CONNECTION = None
     if _PROCESS is not None:
-        if _PROCESS.pid is not None:
-            if _PROCESS.is_alive():
-                _PROCESS.terminate()
-            _PROCESS.join(timeout=1)
-            if _PROCESS.is_alive():
-                _PROCESS.kill()
+        try:
+            if _PROCESS.pid is not None:
+                if _PROCESS.is_alive():
+                    _PROCESS.terminate()
                 _PROCESS.join(timeout=1)
-        _PROCESS.close()
-        _PROCESS = None
+                if _PROCESS.is_alive():
+                    _PROCESS.kill()
+                    _PROCESS.join(timeout=1)
+            if not _PROCESS.is_alive():
+                try:
+                    _PROCESS.close()
+                except ValueError:
+                    pass
+        finally:
+            _PROCESS = None
 
 
 def _ensure_worker() -> Any:
     global _PROCESS, _CONNECTION
+    if _PROCESS is not None and not _PROCESS.is_alive():
+        _stop()
     if _PROCESS is None:
         context = multiprocessing.get_context("spawn")
         parent, child = context.Pipe()
+        process = context.Process(target=_serve, args=(child,), daemon=True)
+        try:
+            process.start()
+        except BaseException:
+            parent.close()
+            raise
+        finally:
+            child.close()
         _CONNECTION = parent
-        _PROCESS = context.Process(target=_serve, args=(child,), daemon=True)
-        _PROCESS.start()
-        child.close()
+        _PROCESS = process
     return _CONNECTION
 
 
 def spans(
-    pattern: re.Pattern[str], text: str, timeout: float = TIMEOUT
+    pattern: re.Pattern[str],
+    text: str,
+    timeout: float = TIMEOUT,
+    *,
+    checkpoint: Checkpoint = None,
 ) -> list[tuple[int, int]]:
     """Preserve Python re semantics while bounding time spent on a source string."""
+    if checkpoint:
+        checkpoint()
     with _LOCK:
         try:
             connection = _ensure_worker()
             connection.send((pattern, text))
-            if not connection.poll(timeout):
-                raise TimeoutError("regular expression exceeded its time limit")
+            deadline = time.monotonic() + timeout
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("regular expression exceeded its time limit")
+                if connection.poll(min(0.05, remaining)):
+                    break
+                if checkpoint:
+                    checkpoint()
             ok, result = connection.recv()
             if not ok:
                 raise ValueError(str(result))
             return list(result)
-        except (OSError, EOFError, TimeoutError, ValueError):
+        except BaseException:
             _stop()
             raise
 
@@ -163,4 +192,9 @@ def spans_batch(
     return results
 
 
-atexit.register(_stop)
+def _shutdown() -> None:
+    with _LOCK:
+        _stop()
+
+
+atexit.register(_shutdown)

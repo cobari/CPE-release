@@ -77,7 +77,7 @@
     <section class="sub-hero">
       <h1>漢文句式檢索流程<span class="pattern-group"><span class="pattern-unit">（<span class="pattern" lang="lzh">以…爲</span>、</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>）</span></span>與 FAQ</h1>
       <p class="lead">結合本機全文檢索與線上資料庫摘錄定位句式候選用例，檢視 A/B 欄位與結構線索，在不更動原文用字的前提下保存個人研讀筆記。</p>
-      <p class="meta-note">模式 DSL 視覺建構器、審閱筆記與候選比較與單項檢索、組合檢索一同包含於 v3.3 中。</p>
+      <p class="meta-note">模式 DSL 視覺建構器、審閱筆記與候選比較與單項檢索、組合檢索一同包含於 v4.0 中。</p>
       <nav class="jump-nav" aria-label="本頁目錄"><a href="#search-modes">三種檢索模式</a><a href="#dsl-example">模式 DSL 寫法範例（.toml 與視覺建構器）</a><a href="#evidence">證據核驗與原文保護原則</a><a href="#attested-examples">有出處的三個句型範例</a><a href="#questions">常見問題解答（FAQ）</a></nav>
     </section>
     <section>
@@ -93,7 +93,7 @@
         </article>
         <article class="step-item">
           <h3>3. 模式 DSL（本機）</h3>
-          <p>v3.3 可在介面中直接組合詞框（支援 <code>|</code> 備選字）、字距上下限、排除字與句／分句／字窗邊界，或載入 UTF-8 <code>.toml</code> 模式檔案。</p>
+          <p>v4.0 可在介面中直接組合詞框（支援 <code>|</code> 備選字）、字距上下限、排除字與句／分句／字窗邊界，或載入 UTF-8 <code>.toml</code> 模式檔案。</p>
         </article>
       </div>
     </section>
@@ -132,7 +132,8 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         </article>
         <article class="method-item">
           <h3>審閱筆記與候選比較</h3>
-          <p>可將本機或線上卡片中的用例存入審閱筆記，記錄審核狀態、筆記與來源欄位，並選擇兩筆候選結果並排比較（線上檢索結果僅儲存出處資訊，不含原文摘錄）。詳情見<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異體字表對勘流程</a>。</p>
+          <p>可將本機或線上卡片中的用例存入審閱筆記，記錄審核狀態、筆記與來源欄位，並選擇2至4筆候選結果並排比較（線上檢索結果僅儲存出處資訊，不含原文摘錄）。詳情見<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異體字表對勘流程</a>。</p>
+      <p>可選擇2至4筆已儲存的候選結果進行比較，也可直接貼上原文進行比較。</p>
         </article>
         <article class="method-item">
           <h3>截斷邊界省略號（…）</h3>
@@ -187,7 +188,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
     <aside class="cta-band">
       <div>
         <h2>結合線上來源與自動化工具使用</h2>
-        <p>查閱 19 個線上來源的請求邊界，或透過本機 MCP 伺服器接入 AI 研究環境。</p>
+        <p>查閱 21 個線上來源的請求邊界，或透過本機 MCP 伺服器接入 AI 研究環境。</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../zh-hant/">下載與概覽</a>
@@ -197,7 +198,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
     </aside>
   </main>
   <footer class="site-foot">
-    <p>版本 3.3（標籤 v3.3）。MIT 授權條款。本專案為獨立個人專案，與所連線的各學術機構或資料庫均無隸屬關係。各資料庫原文語料、現代譯文及 API 原始回應均不隨軟體套件散布。</p>
+    <p>版本 4.0（標籤 v4.0）。MIT 授權條款。本專案為獨立個人專案，與所連線的各學術機構或資料庫均無隸屬關係。各資料庫原文語料、現代譯文及 API 原始回應均不隨軟體套件散布。</p>
     <p>GitHub 上的原始碼與發布 · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">提供意見與建議（Google 表單）</a></p>
   </footer>

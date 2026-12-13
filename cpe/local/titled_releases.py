@@ -12,22 +12,27 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
-import zlib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from cpe.cancellation import Checkpoint
 from cpe.local.releases import (
     MAX_MEMBER_BYTES,
     MAX_TOTAL_BYTES,
+    ZIP_READ_ERRORS,
+    ReleaseDocument,
     ReleaseError,
+    _check_duplicate_members,
     is_release_member,
-    parse,
+    publish_works,
     read_zip_member,
     save_bundles,
+    unpack_document,
 )
 
 _LEVEL = re.compile(r"level[1-9][0-9]*$")
@@ -419,15 +424,17 @@ def _nahf_paragraph_ok(attributes: dict[str, str]) -> bool:
 
 
 def _body(text: ET.Element, profile: Profile) -> str:
-    if text.find(".//newChar") is not None:
-        raise _Excluded("unresolved_glyph")
-    if profile.key not in NAHF_NOTE_TYPES and text.find(".//annotation") is not None:
+    note_types = NAHF_NOTE_TYPES.get(profile.key)
+    has_bad_note = False
+    for node in text.iter():
+        if node.tag == "newChar":
+            raise _Excluded("unresolved_glyph")
+        if node.tag == "annotation" and (
+            note_types is None or node.get("type") not in note_types
+        ):
+            has_bad_note = True
+    if has_bad_note:
         raise _Excluded("unsupported_note")
-    if profile.key in NAHF_NOTE_TYPES:
-        note_types = NAHF_NOTE_TYPES[profile.key]
-        for annotation in text.iter("annotation"):
-            if annotation.get("type") not in note_types:
-                raise _Excluded("unsupported_note")
     if text.attrib or not _layout(text.text):
         raise _Excluded("unsupported_body_structure")
     paragraphs: list[str] = []
@@ -504,7 +511,7 @@ def _title(level: ET.Element) -> str:
 
 
 def import_documents(
-    found: Iterable[bytes], folder: Path, expected: Profile | None = None
+    found: Iterable[ReleaseDocument], folder: Path, expected: Profile | None = None
 ) -> dict[str, object]:
     profile: Profile | None = None
     groups: dict[str, list[dict[str, Any]]] = {}
@@ -573,8 +580,8 @@ def import_documents(
                     raise ReleaseError("release_unknown")
                 visit(child, here, volume)
 
-    for raw in found:
-        root = parse(raw)
+    for document in found:
+        raw, root = unpack_document(document)
         if expected is not None:
             if root.tag != "item" or root.get("itemName") != expected.book:
                 raise ReleaseError("release_unknown")
@@ -678,64 +685,99 @@ def import_documents(
     }
 
 
-def import_nahf_zip(path: Path, folder: Path) -> dict[str, object]:
-    """The supported .d collections in a NAHF 15163258 ZIP, ignoring others."""
-    profiles = dict(NAHF_BY_ITEM)
-    try:
-        with zipfile.ZipFile(path) as archive:
-            groups: dict[str, list[zipfile.ZipInfo]] = {}
-            seen: set[str] = set()
-            for info in archive.infolist():
-                if not is_release_member(info.filename):
-                    continue
-                if info.filename in seen:
-                    raise ReleaseError("release_unreadable")
-                seen.add(info.filename)
-                base = info.filename.replace("\\", "/").rsplit("/", 1)[-1]
-                match = re.fullmatch(r"([a-z]+)\.d_\d{4}\.xml", base)
-                if match and match.group(1) in profiles:
-                    groups.setdefault(match.group(1), []).append(info)
-            if not groups:
-                raise ReleaseError("release_empty")
-            members = [info for code in groups for info in groups[code]]
-            # The archive is read member by member; the same bounds protect this
-            # route as the single-document release route in cpe.local.releases.
-            if sum(info.file_size for info in members) > MAX_TOTAL_BYTES:
-                raise ReleaseError("release_large")
-            if any(info.file_size > MAX_MEMBER_BYTES for info in members):
-                raise ReleaseError("release_large")
-            remaining = [MAX_TOTAL_BYTES]
+def import_nahf_zip(
+    path: Path,
+    folder: Path,
+    *,
+    checkpoint: Checkpoint = None,
+    progress: Callable[[int, int, str], None] | None = None,
+) -> dict[str, object]:
+    """The supported .d collections in a NAHF 15163258 ZIP, ignoring others.
 
-            def read_member(info: zipfile.ZipInfo) -> bytes:
+    Every collection is converted into a staging folder first and published by
+    publish_works only after all of them succeeded, so an unknown collection, a
+    conflict or a stop leaves folder as it was.
+    """
+    profiles = dict(NAHF_BY_ITEM)
+    if checkpoint:
+        checkpoint()
+    # Only reading the archive is "unreadable". Staging and publishing write
+    # into folder and let OSError through, which callers report as a write
+    # failure like every other release route; catching OSError around the
+    # whole block would blame the ZIP for a full disk or a locked destination.
+    try:
+        archive = zipfile.ZipFile(path)
+    except ZIP_READ_ERRORS:
+        raise ReleaseError("release_unreadable") from None
+    with archive:
+        _check_duplicate_members(archive.infolist())
+        groups: dict[str, list[zipfile.ZipInfo]] = {}
+        for info in archive.infolist():
+            if not is_release_member(info.filename):
+                continue
+            base = info.filename.replace("\\", "/").rsplit("/", 1)[-1]
+            match = re.fullmatch(r"([a-z]+)\.d_\d{4}\.xml", base)
+            if match and match.group(1) in profiles:
+                groups.setdefault(match.group(1), []).append(info)
+        if not groups:
+            raise ReleaseError("release_empty")
+        members = [info for code in groups for info in groups[code]]
+        # The archive is read member by member; the same bounds protect this
+        # route as the single-document release route in cpe.local.releases.
+        if sum(info.file_size for info in members) > MAX_TOTAL_BYTES:
+            raise ReleaseError("release_large")
+        if any(info.file_size > MAX_MEMBER_BYTES for info in members):
+            raise ReleaseError("release_large")
+        remaining = [MAX_TOTAL_BYTES]
+        done = [0]
+        if progress:
+            progress(0, len(members), "")
+
+        def read_member(info: zipfile.ZipInfo) -> bytes:
+            # Members are read lazily while import_documents writes the
+            # staging folder, so read errors are classified here, at the read.
+            try:
                 data = read_zip_member(
                     archive,
                     info,
                     max_bytes=MAX_MEMBER_BYTES,
                     total_remaining=remaining[0],
+                    checkpoint=checkpoint,
                 )
-                remaining[0] -= len(data)
-                return data
+            except ZIP_READ_ERRORS:
+                raise ReleaseError("release_unreadable") from None
+            remaining[0] -= len(data)
+            done[0] += 1
+            if progress:
+                progress(done[0], len(members), info.filename)
+            return data
 
-            results = [
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".release-", dir=folder) as temp:
+            stage = Path(temp)
+            staged = [
                 import_documents(
                     (
                         read_member(info)
                         for info in sorted(groups[code], key=lambda item: item.filename)
                     ),
-                    folder,
+                    stage,
                     expected=profiles[code],
                 )
                 for code in sorted(groups)
             ]
-    except (
-        OSError,
-        zipfile.BadZipFile,
-        NotImplementedError,
-        RuntimeError,
-        EOFError,
-        zlib.error,
-    ):
-        raise ReleaseError("release_unreadable") from None
+            if checkpoint:
+                checkpoint()
+            works = [Path(str(result["folder"])) for result in staged]
+            publish_works(works, folder)
+    results = [
+        {
+            **result,
+            "folder": str(folder / work.name),
+            "report": str(folder / work.name / "import-report.json"),
+        }
+        for result, work in zip(staged, works, strict=True)
+    ]
     if len(results) == 1:
         return results[0]
     return {

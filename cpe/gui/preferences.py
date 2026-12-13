@@ -22,8 +22,12 @@ from cpe.local.file_lock import FileBusyError, exclusive
 APP = "classic-pattern-explorer"
 
 
+def _is_windows() -> bool:
+    return sys.platform == "win32"
+
+
 def config_dir() -> Path:
-    if sys.platform == "win32":
+    if _is_windows():
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
     elif sys.platform == "darwin":
         base = Path.home() / "Library" / "Application Support"
@@ -142,7 +146,14 @@ class Preferences:
         try:
             with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
                 stream.write(content)
-            os.replace(temporary, self.path)
+            for attempt in range(8):
+                try:
+                    os.replace(temporary, self.path)
+                    break
+                except PermissionError:
+                    if not _is_windows() or attempt == 7:
+                        raise
+                    time.sleep(min(0.05, 0.01 * (attempt + 1)))
             # Writes always merge a fresh disk read under the cross-process
             # lock. Cached snapshots may never overwrite another window's data.
             with self._cache_lock:

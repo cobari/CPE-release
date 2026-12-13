@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import csv
 import json
-from collections.abc import Callable, Mapping, Sequence
+import os
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import IO, Any, Literal
 
 from cpe.export.csv_out import excel_safe
 from cpe.export.safe import (
+    PreparedInputs,
     check_input_collisions,
     check_outputs,
     check_prefix,
+    prepare_input_collisions,
     staged,
 )
-from cpe.gui.search_session import SORTS, sorted_rows
+from cpe.gui.search_session import sorted_rows
+from cpe.gui.sort_scope import SORTS
 from cpe.local.paths import is_directory_link, is_within
 
 MCP_COLUMNS = (
@@ -72,18 +76,29 @@ def output_paths(
 
 
 def _check_paths(
-    paths: Sequence[Path], protected: Sequence[Path], root: Path | None
-) -> None:
+    paths: Sequence[Path],
+    protected: Iterable[Path] | PreparedInputs,
+    root: Path | None,
+) -> PreparedInputs:
+    resolved_root = root.resolve() if root is not None else None
+    checked_links: set[Path] = set()
     for path in paths:
         # Resolve only after checking lexical entries: resolving first hides a
         # junction or dangling symlink that must not become an output grant.
         if ".." in path.parts:
             raise OSError("snapshot output contains a parent reference")
-        if any(is_directory_link(part) for part in (path, *path.parents)):
-            raise OSError("snapshot output traverses a directory link")
-        if root is not None and not is_within(root.resolve(), path):
+        abs_path = Path(os.path.abspath(path))
+        for part in (abs_path, *abs_path.parents):
+            if part in checked_links:
+                break
+            checked_links.add(part)
+            if is_directory_link(part):
+                raise OSError("snapshot output traverses a directory link")
+        if resolved_root is not None and not is_within(resolved_root, path):
             raise OSError("snapshot output is outside the selected root")
-    check_input_collisions(paths, protected)
+    prepared = prepare_input_collisions(protected)
+    check_input_collisions(paths, prepared)
+    return prepared
 
 
 def _write_csv(
@@ -212,23 +227,30 @@ def _gui_payload(
         # Preserve the two display groups and stable source order within ties.
         # Panels returned by ResultSnapshotStore.get(id, sort) carry sort == order
         # and are already grouped and sorted.
-        if raw_rows is not None and panel.get("sort") == order and already_grouped:
+        panel_order = panel.get("sort", order)
+        if panel_order not in SORTS:
+            raise ValueError("invalid snapshot sort")
+        if (
+            raw_rows is not None
+            and panel.get("sort") == panel_order
+            and already_grouped
+        ):
             rows.extend(tagged)
         else:
             for group in ("likely", "less"):
                 rows.extend(
                     sorted_rows(
                         [row for row in tagged if row["group"] == group],
-                        order,
+                        panel_order,
                     )
                 )
-        panel_metadata.append(
-            {
-                key: value
-                for key, value in panel.items()
-                if key not in {"rows", "likely", "less"}
-            }
-        )
+        panel_meta = {
+            key: value
+            for key, value in panel.items()
+            if key not in {"rows", "likely", "less"}
+        }
+        panel_meta["sort"] = panel_order
+        panel_metadata.append(panel_meta)
     metadata.update(
         schema="cpe.gui.snapshot/1",
         panels=panel_metadata,
@@ -250,7 +272,7 @@ def write(
 ) -> dict[str, Any]:
     """Write an already-projected snapshot; callers retain authority over disclosure."""
     paths = output_paths(target, profile=profile, format=format)
-    _check_paths(paths, protected, root)
+    prepared = _check_paths(paths, protected, root)
     check_outputs(paths, force=force)
     if profile == "mcp":
         rows = snapshot["rows"]
@@ -292,7 +314,7 @@ def write(
         )
     )
     with staged(paths, force=force) as temporary:
-        _check_paths(paths, protected, root)
+        _check_paths(paths, prepared, root)
         for path, (encoding, writer) in zip(temporary, writers, strict=True):
             with path.open("w", encoding=encoding, newline="") as stream:
                 writer(stream)

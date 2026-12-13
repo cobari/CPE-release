@@ -8,11 +8,13 @@ import secrets
 import threading
 from collections import OrderedDict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
-from cpe.gui.search_session import SORTS, sorted_rows
-from cpe.mcp.evidence import annotate_row
+from cpe.export.evidence import compact_row, restore_row_evidence
+from cpe.gui.search_session import GROUPS, PAGE_ROWS, sorted_rows
+from cpe.gui.sort_scope import SORTS
 
 
 class SnapshotError(ValueError):
@@ -62,9 +64,38 @@ class SharedInputs(tuple[FrozenDict, ...]):
 
 
 def _json_size(value: Any) -> int:
-    return len(
-        json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    )
+    encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
+    rows = value.get("rows") if isinstance(value, dict) else None
+    if not isinstance(rows, list) or not rows:
+        return len(encoder.encode(value).encode("utf-8"))
+    # Count the same compact JSON bytes in bounded batches. Only separators
+    # between batches need to be added to the encoded array contents.
+    size = len(encoder.encode({**value, "rows": []}).encode("utf-8"))
+    for start in range(0, len(rows), PAGE_ROWS):
+        batch = rows[start : start + PAGE_ROWS]
+        size += len(encoder.encode(batch).encode("utf-8")) - 2
+        if start:
+            size += 1
+    return size
+
+
+class PreparedSnapshot:
+    """One isolated snapshot built outside any lock and committed at most once.
+
+    Building copies every row and serializes the whole panel to measure it,
+    which takes time proportional to the result. Callers build it before
+    taking the store lock (or their own lock around a generation check), so
+    Stop and other panels' reads do not wait on that copy. A second commit
+    would retain one snapshot_id for two results, so commit refuses it.
+    """
+
+    __slots__ = ("committed", "size", "snapshot", "snapshot_id")
+
+    def __init__(self, snapshot_id: str, snapshot: dict[str, Any], size: int) -> None:
+        self.snapshot_id = snapshot_id
+        self.snapshot = snapshot
+        self.size = size
+        self.committed = False
 
 
 @dataclass
@@ -74,6 +105,25 @@ class _Entry:
     pins: int = 0
     retired: bool = False
     displayed: bool = False
+    page_orders: dict[str, tuple[str, list[dict[str, Any]]]] = field(
+        default_factory=dict
+    )
+
+    @cached_property
+    def rows_by_id(self) -> dict[str, dict[str, Any]]:
+        index: dict[str, dict[str, Any]] = {}
+        for row in self.snapshot["rows"]:
+            if isinstance(row.get("id"), str):
+                index.setdefault(row["id"], row)
+        return index
+
+    @cached_property
+    def inputs_by_id(self) -> dict[str, list[Mapping[str, Any]]]:
+        index: dict[str, list[Mapping[str, Any]]] = {}
+        for item in self.snapshot.get("inputs") or ():
+            if isinstance(item, Mapping) and isinstance(item.get("text_id"), str):
+                index.setdefault(item["text_id"], []).append(item)
+        return index
 
 
 class ResultSnapshotStore:
@@ -94,7 +144,7 @@ class ResultSnapshotStore:
         self._entries: OrderedDict[str, _Entry] = OrderedDict()
         self._lock = threading.RLock()
 
-    def _prepare(
+    def prepare(
         self,
         source_id: str,
         answer: Mapping[str, Any],
@@ -102,8 +152,11 @@ class ResultSnapshotStore:
         request: Mapping[str, Any] | None = None,
         panel_id: str = "",
         generation: int | None = None,
-    ) -> tuple[str, dict[str, Any], int]:
-        """Build one isolated snapshot and its serialized size without retaining it."""
+    ) -> PreparedSnapshot:
+        """Build one isolated snapshot and its serialized size without retaining it.
+
+        This reads no store state and must stay outside the store lock.
+        """
         if not isinstance(source_id, str) or not source_id or "error" in answer:
             raise SnapshotError("bad_request")
         if generation is not None and type(generation) is not int:
@@ -131,7 +184,8 @@ class ResultSnapshotStore:
                 raw_items.append((group, item))
 
         # Copy non-row metadata once; each row is deep-copied once below
-        # (via copy.deepcopy or annotate_row) rather than copying answer whole.
+        # via compact_row, omitting repeated default evidence prose that read
+        # and export boundaries reattach.
         skip_keys = {"rows", "likely", "less"}
         if request is not None:
             skip_keys.add("query")
@@ -140,17 +194,7 @@ class ResultSnapshotStore:
             for key, value in answer.items()
             if key not in skip_keys
         }
-        rows = []
-        for group, item in raw_items:
-            # Already-projected evidence must not be inferred again from an
-            # absent canonical record, which would downgrade a known candidate.
-            row = (
-                copy.deepcopy(item)
-                if "evidence_scope" in item
-                else annotate_row(item, group)
-            )
-            row["group"] = group
-            rows.append(row)
+        rows = [compact_row(item, group) for group, item in raw_items]
         source = snapshot.get("source", {"name": source_id})
         query = request if request is not None else snapshot.get("query", {})
         if not isinstance(source, dict) or not isinstance(query, Mapping):
@@ -183,7 +227,21 @@ class ResultSnapshotStore:
                 if not isinstance(value, SharedInputs)
             }
         )
-        return snapshot_id, snapshot, size
+        return PreparedSnapshot(snapshot_id, snapshot, size)
+
+    def _retain(self, prepared: PreparedSnapshot, *, displayed: bool) -> str:
+        """Store a prepared snapshot; the caller holds the lock and has made room."""
+        prepared.committed = True
+        self._entries[prepared.snapshot_id] = _Entry(
+            prepared.snapshot, prepared.size, displayed=displayed
+        )
+        return prepared.snapshot_id
+
+    def _check_unused(self, prepared: PreparedSnapshot) -> None:
+        if prepared.committed:
+            raise SnapshotError("bad_request")
+        if prepared.size > self._max_bytes:
+            raise SnapshotError("storage_limit")
 
     def put(
         self,
@@ -194,28 +252,43 @@ class ResultSnapshotStore:
         panel_id: str = "",
         generation: int | None = None,
         displayed: bool = False,
-        _replacing: str = "",
     ) -> str:
-        snapshot_id, snapshot, size = self._prepare(
+        prepared = self.prepare(
             source_id,
             answer,
             request=request,
             panel_id=panel_id,
             generation=generation,
         )
+        return self.commit_replace("", prepared, displayed=displayed)
+
+    def has(self, snapshot_id: str) -> bool:
         with self._lock:
-            if size > self._max_bytes:
-                raise SnapshotError("storage_limit")
+            return snapshot_id in self._entries
+
+    def commit_replace(
+        self, snapshot_id: str, prepared: PreparedSnapshot, *, displayed: bool = False
+    ) -> str:
+        """Retain a prepared panel and retire snapshot_id in one locked step.
+
+        Undisplayed unpinned entries (and snapshot_id first) are evicted only
+        when the new entry then fits, so a storage_limit leaves every entry in
+        place. A pinned snapshot_id stays readable until its export unpins it.
+        """
+        with self._lock:
+            self._check_unused(prepared)
             removable = [
                 key
                 for key, entry in self._entries.items()
-                if not entry.pins and (key == _replacing or not entry.displayed)
+                if not entry.pins and (key == snapshot_id or not entry.displayed)
             ]
-            if _replacing in removable:
-                removable.remove(_replacing)
-                removable.insert(0, _replacing)
+            if snapshot_id in removable:
+                removable.remove(snapshot_id)
+                removable.insert(0, snapshot_id)
             count = len(self._entries) + 1
-            retained = sum(entry.size for entry in self._entries.values()) + size
+            retained = (
+                sum(entry.size for entry in self._entries.values()) + prepared.size
+            )
             evict = []
             for key in removable:
                 if count <= self._max_snapshots and retained <= self._max_bytes:
@@ -227,8 +300,10 @@ class ResultSnapshotStore:
                 raise SnapshotError("storage_limit")
             for key in evict:
                 del self._entries[key]
-            self._entries[snapshot_id] = _Entry(snapshot, size, displayed=displayed)
-        return snapshot_id
+            new_id = self._retain(prepared, displayed=displayed)
+            if snapshot_id:
+                self.clear(snapshot_id)
+            return new_id
 
     def replace_generation(
         self,
@@ -240,6 +315,18 @@ class ResultSnapshotStore:
         generation: int | None = None,
         displayed: bool = True,
     ) -> str:
+        prepared = self.prepare(
+            source_id,
+            answer,
+            request=request,
+            panel_id=panel_id,
+            generation=generation,
+        )
+        return self.commit_generation(prepared, displayed=displayed)
+
+    def commit_generation(
+        self, prepared: PreparedSnapshot, *, displayed: bool = True
+    ) -> str:
         """Retain this panel and retire the previous generation in one commit.
 
         The new snapshot is built and checked before any old entry is removed.
@@ -247,18 +334,10 @@ class ResultSnapshotStore:
         pins) intact instead of trading them for a panel that cannot be stored.
         Pinned entries remain readable until their export releases them.
         """
-        snapshot_id, snapshot, size = self._prepare(
-            source_id,
-            answer,
-            request=request,
-            panel_id=panel_id,
-            generation=generation,
-        )
         with self._lock:
-            if size > self._max_bytes:
-                raise SnapshotError("storage_limit")
+            self._check_unused(prepared)
             pinned = {key for key, entry in self._entries.items() if entry.pins}
-            retained = sum(self._entries[key].size for key in pinned) + size
+            retained = sum(self._entries[key].size for key in pinned) + prepared.size
             if len(pinned) + 1 > self._max_snapshots or retained > self._max_bytes:
                 raise SnapshotError("storage_limit")
             for key in list(self._entries):
@@ -268,8 +347,7 @@ class ResultSnapshotStore:
                     entry.displayed = False
                 else:
                     del self._entries[key]
-            self._entries[snapshot_id] = _Entry(snapshot, size, displayed=displayed)
-        return snapshot_id
+            return self._retain(prepared, displayed=displayed)
 
     def _view(
         self,
@@ -286,23 +364,32 @@ class ResultSnapshotStore:
             if entry is None:
                 return {"error": "snapshot_not_found"}
             self._entries.move_to_end(snapshot_id)
-            if deep_copy and include_records:
-                snapshot = copy.deepcopy(entry.snapshot)
-            elif deep_copy:
-                snapshot = {
-                    key: copy.deepcopy(value)
-                    for key, value in entry.snapshot.items()
-                    if key != "rows"
-                }
-                snapshot["rows"] = [
-                    {k: copy.deepcopy(v) for k, v in row.items() if k != "record"}
-                    for row in entry.snapshot["rows"]
-                ]
-            else:
-                snapshot = {
-                    key: value for key, value in entry.snapshot.items() if key != "rows"
-                }
-                snapshot["rows"] = list(entry.snapshot["rows"])
+            retained = entry.snapshot
+        # Replacement and eviction never mutate an acquired payload. Copying
+        # here keeps unrelated reads and retirement from waiting on its size.
+        if deep_copy and include_records:
+            snapshot = copy.deepcopy(retained)
+            snapshot["rows"] = [
+                restore_row_evidence(row, deep_copy=True) for row in snapshot["rows"]
+            ]
+        elif deep_copy:
+            snapshot = {
+                key: copy.deepcopy(value)
+                for key, value in retained.items()
+                if key != "rows"
+            }
+            snapshot["rows"] = [
+                restore_row_evidence(
+                    {k: copy.deepcopy(v) for k, v in row.items() if k != "record"},
+                    deep_copy=True,
+                )
+                for row in retained["rows"]
+            ]
+        else:
+            snapshot = {key: value for key, value in retained.items() if key != "rows"}
+            snapshot["rows"] = [
+                restore_row_evidence(row, deep_copy=False) for row in retained["rows"]
+            ]
         snapshot["rows"] = [
             row
             for group in ("likely", "less")
@@ -340,21 +427,89 @@ class ResultSnapshotStore:
             snapshot[group] = [row for row in rows if row["group"] == group]
         return snapshot
 
-    def select_row(self, snapshot_id: str, row_id: str) -> dict[str, Any]:
+    def page(
+        self, snapshot_id: str, group: str, start: int, sort: str
+    ) -> dict[str, Any]:
+        """Return one display slice without sending canonical export records."""
+        if group not in GROUPS or type(start) is not int or start < 0:
+            return {"error": "bad_request"}
+        if sort not in SORTS:
+            return {"error": "bad_sort"}
+        with self._lock:
+            entry = self._entries.get(snapshot_id)
+            if entry is None:
+                return {"error": "snapshot_not_found"}
+            self._entries.move_to_end(snapshot_id)
+            cached = entry.page_orders.get(group)
+        if cached is not None and cached[0] == sort:
+            rows = cached[1]
+        else:
+            rows = sorted_rows(
+                [row for row in entry.snapshot["rows"] if row["group"] == group], sort
+            )
+            with self._lock:
+                # Keep only the last order for each group. Owned row objects
+                # remain in the snapshot even as the order changes.
+                if self._entries.get(snapshot_id) is entry:
+                    entry.page_orders[group] = (sort, rows)
+        return {
+            "rows": [
+                restore_row_evidence(
+                    {
+                        key: copy.deepcopy(value)
+                        for key, value in row.items()
+                        if key != "record"
+                    },
+                    deep_copy=True,
+                )
+                for row in rows[start : start + PAGE_ROWS]
+            ]
+        }
+
+    def select_row(
+        self, snapshot_id: str, row_id: str, *, context_only: bool = False
+    ) -> dict[str, Any]:
         """Copy one result with its submitted query and provenance."""
         with self._lock:
             entry = self._entries.get(snapshot_id)
             if entry is None:
                 return {"error": "snapshot_not_found"}
             self._entries.move_to_end(snapshot_id)
-            row = next(
-                (item for item in entry.snapshot["rows"] if item.get("id") == row_id),
-                None,
+            retained = entry.snapshot
+        row = entry.rows_by_id.get(row_id)
+        if row is None:
+            return {"error": "snapshot_not_found"}
+        record = row.get("record")
+        if context_only:
+            text_id = record.get("text_id") if isinstance(record, Mapping) else None
+            inputs = (
+                entry.inputs_by_id.get(text_id, []) if isinstance(text_id, str) else []
             )
-            if row is None:
-                return {"error": "snapshot_not_found"}
-            selected = {**entry.snapshot, "rows": [row]}
-            return copy.deepcopy(selected)
+            return copy.deepcopy(
+                {
+                    "source_id": retained["source_id"],
+                    "rows": [{"record": record}],
+                    "inputs": inputs,
+                }
+            )
+        selected: dict[str, Any] = {
+            key: retained[key]
+            for key in (
+                "source_id",
+                "snapshot_id",
+                "query",
+                "normalization",
+                "settings",
+                "engine_version",
+                "pattern_file_sha256",
+            )
+            if key in retained
+        }
+        if isinstance(row.get("text_id"), str):
+            selected["inputs"] = entry.inputs_by_id.get(row["text_id"], [])
+        copied = copy.deepcopy({**selected, "rows": [row]})
+        copied["rows"][0] = restore_row_evidence(copied["rows"][0], deep_copy=True)
+        return copied
 
     def pin(self, snapshot_id: str) -> bool:
         with self._lock:
@@ -392,10 +547,21 @@ class ResultSnapshotStore:
             return count
 
     def replace(
-        self, snapshot_id: str, source_id: str, answer: Mapping[str, Any], **kwargs: Any
+        self,
+        snapshot_id: str,
+        source_id: str,
+        answer: Mapping[str, Any],
+        *,
+        request: Mapping[str, Any] | None = None,
+        panel_id: str = "",
+        generation: int | None = None,
+        displayed: bool = False,
     ) -> str:
-        with self._lock:
-            new_id = self.put(source_id, answer, _replacing=snapshot_id, **kwargs)
-            if snapshot_id:
-                self.clear(snapshot_id)
-            return new_id
+        prepared = self.prepare(
+            source_id,
+            answer,
+            request=request,
+            panel_id=panel_id,
+            generation=generation,
+        )
+        return self.commit_replace(snapshot_id, prepared, displayed=displayed)

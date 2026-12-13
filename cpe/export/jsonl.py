@@ -57,12 +57,12 @@ def to_record(result: Result) -> dict[str, Any]:
 
 
 def write(path: Path, results: Iterable[Result]) -> None:
-    lines = [
-        json.dumps(to_record(result), ensure_ascii=False, separators=(",", ":"))
-        for result in results
-    ]
     with path.open("w", encoding="utf-8", newline="") as stream:
-        stream.write("".join(line + "\n" for line in lines))
+        for result in results:
+            stream.write(
+                json.dumps(to_record(result), ensure_ascii=False, separators=(",", ":"))
+            )
+            stream.write("\n")
 
 
 def _fixed(hit: FixedHit) -> dict[str, Any]:

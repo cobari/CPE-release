@@ -11,7 +11,7 @@ import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
@@ -19,7 +19,13 @@ from typing import Any
 from cpe.cancellation import Checkpoint
 from cpe.local.file_lock import FileBusyError, exclusive
 from cpe.local.paths import is_directory_link, is_within
-from cpe.local.releases import ReleaseError, import_release
+from cpe.local.releases import (
+    ReleaseError,
+    _bundle_stamp,
+    _BundleReceipt,
+    _capture_bundle_receipts,
+    import_release,
+)
 from cpe.local.txt import BUNDLE_SUFFIX, InputError, iter_bundle_ids
 
 _RELEASE_SUFFIXES = {".zip", ".xml"}
@@ -94,7 +100,11 @@ def _find_candidate_files(source: Path) -> list[Path]:
     return sorted(candidates, key=lambda p: p.as_posix())
 
 
-def _validate_bundles(target: Path) -> tuple[int, set[str], str | None]:
+def _validate_bundles(
+    target: Path,
+    receipts: Mapping[Path, _BundleReceipt],
+    checkpoint: Checkpoint,
+) -> tuple[int, set[str], str | None]:
     """Validate all .texts.jsonl bundle files directly in one work folder.
 
     Fails if the folder has no bundles, bundle syntax is invalid, or a duplicate
@@ -110,8 +120,18 @@ def _validate_bundles(target: Path) -> tuple[int, set[str], str | None]:
 
     try:
         for bundle in bundles:
+            if checkpoint:
+                checkpoint()
+            receipt = receipts.get(bundle)
+            ids = (
+                receipt.ids
+                if receipt is not None and _bundle_stamp(bundle) == receipt.stamp
+                else iter_bundle_ids(bundle)
+            )
             count = 0
-            for text_id in iter_bundle_ids(bundle):
+            for text_id in ids:
+                if checkpoint:
+                    checkpoint()
                 if text_id in seen_ids:
                     return 0, set(), "duplicate_text_id"
                 seen_ids.add(text_id)
@@ -119,6 +139,8 @@ def _validate_bundles(target: Path) -> tuple[int, set[str], str | None]:
             if not count:
                 return 0, set(), "release_empty"
             total_articles += count
+    except InterruptedError:
+        raise
     except (InputError, OSError):
         return 0, set(), "invalid_bundle"
 
@@ -182,7 +204,7 @@ def _extract_skipped_articles(info: dict[str, Any]) -> int:
     """Extract excluded article count as an integer."""
     for key in ("skipped_articles", "skipped", "excluded_articles"):
         val = info.get(key)
-        if isinstance(val, int):
+        if isinstance(val, int) and not isinstance(val, bool):
             return val
         if isinstance(val, list):
             return len(val)
@@ -289,6 +311,7 @@ def _process_multi_work_release(
     folder: Path,
     stage_dir: Path,
     info: dict[str, Any],
+    receipts: Mapping[Path, _BundleReceipt],
     checkpoint: Checkpoint = None,
 ) -> dict[str, Any]:
     """Lock, validate and commit every work folder from one multi-work release.
@@ -301,11 +324,29 @@ def _process_multi_work_release(
     folders, error = _work_folders(stage_dir)
     if error is not None:
         return {"path": str(file_path), "status": "failed", "code": error}
+    seen_ids: set[str] = set()
+    total_articles = 0
+    for staged in folders:
+        count, ids, validation_error = _validate_bundles(staged, receipts, checkpoint)
+        if validation_error is not None:
+            return {
+                "path": str(file_path),
+                "status": "failed",
+                "code": validation_error,
+            }
+        if seen_ids & ids:
+            return {
+                "path": str(file_path),
+                "status": "failed",
+                "code": "duplicate_text_id",
+            }
+        seen_ids.update(ids)
+        total_articles += count
     destinations = [folder / staged.name for staged in folders]
     try:
         with _destination_locks(destinations):
             return _process_multi_work_locked(
-                file_path, folder, info, folders, checkpoint
+                file_path, folder, info, folders, total_articles, checkpoint
             )
     except FileBusyError:
         return {
@@ -320,30 +361,14 @@ def _process_multi_work_locked(
     folder: Path,
     info: dict[str, Any],
     folders: list[Path],
+    total_articles: int,
     checkpoint: Checkpoint = None,
 ) -> dict[str, Any]:
     """The multi-work preflight and commit, with destination locks held."""
     plans: list[tuple[Path, Path, bool]] = []
-    seen_ids: set[str] = set()
-    total_articles = 0
     for staged in folders:
         if checkpoint:
             checkpoint()
-        count, ids, validation_error = _validate_bundles(staged)
-        if validation_error is not None:
-            return {
-                "path": str(file_path),
-                "status": "failed",
-                "code": validation_error,
-            }
-        if seen_ids & ids:
-            return {
-                "path": str(file_path),
-                "status": "failed",
-                "code": "duplicate_text_id",
-            }
-        seen_ids |= ids
-        total_articles += count
         destination = folder / staged.name
         if _has_previous_backup(destination):
             return {
@@ -462,11 +487,12 @@ def _process_staged_release(
     Catches expected release, parser, and OS errors per file without masking bugs.
     """
     try:
-        info = (
-            import_release(file_path, stage_dir, checkpoint=checkpoint)
-            if checkpoint
-            else import_release(file_path, stage_dir)
-        )
+        with _capture_bundle_receipts() as receipts:
+            info = (
+                import_release(file_path, stage_dir, checkpoint=checkpoint)
+                if checkpoint
+                else import_release(file_path, stage_dir)
+            )
     except ReleaseError as error:
         if error.code == "release_cancelled":
             raise
@@ -475,9 +501,8 @@ def _process_staged_release(
         OSError,
         zipfile.BadZipFile,
         ET.ParseError,
-        KeyError,
-        TypeError,
-        ValueError,
+        UnicodeDecodeError,
+        InputError,
     ):
         return {
             "path": str(file_path),
@@ -506,10 +531,12 @@ def _process_staged_release(
         # several sibling work folders. They are validated and committed as one
         # item; renaming the staging root would publish a hidden staging name.
         return _process_multi_work_release(
-            file_path, folder, stage_dir, info, checkpoint
+            file_path, folder, stage_dir, info, receipts, checkpoint
         )
 
-    total_articles, _, validation_error = _validate_bundles(staged_target)
+    total_articles, _, validation_error = _validate_bundles(
+        staged_target, receipts, checkpoint
+    )
     if validation_error is not None:
         return {
             "path": str(file_path),
@@ -560,7 +587,7 @@ def import_directory(
     if not source.exists() or not source.is_dir():
         raise ReleaseError("batch_source_missing")
 
-    if folder.exists() and not folder.is_dir():
+    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
         raise ReleaseError("release_no_folder")
 
     src_resolved = source.resolve()

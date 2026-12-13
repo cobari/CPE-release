@@ -6,7 +6,9 @@ import copy
 import hashlib
 import json
 import os
+import re
 import secrets
+import stat
 import tempfile
 import threading
 import time
@@ -18,18 +20,20 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from cpe.gui.app import LANGUAGES, LOCAL_SOURCES, Api
+from cpe.gui.app import LANGUAGES, LOCAL_SOURCES, MAX_PATTERN_FILE_BYTES, Api
 from cpe.gui.preferences import Preferences
 from cpe.gui.search_session import ItkcSearchSession
-from cpe.gui.service import Library, text_from
-from cpe.local.paths import is_directory_link
+from cpe.gui.service import Library, is_library_input, text_from
+from cpe.gui.sort_scope import SORTS, sort_scope
+from cpe.local.paths import is_directory_link, is_within
 from cpe.local.search import SearchOutputs
 from cpe.local.txt import InputError
 from cpe.match.engine import Settings
 from cpe.match.run import Outputs
 from cpe.mcp.identity import staged_rows
 from cpe.mcp.policy import PathPolicy, PolicyError, host_path
-from cpe.mcp.response import RESPONSE_LIMIT, wire_size
+from cpe.mcp.response import RESPONSE_LIMIT, response_limit_error, wire_size
+from cpe.mcp.service import format_limit
 from cpe.normalize.options import NormalizationError, options_from_mapping
 
 IMPORT_PROVIDERS = (
@@ -41,6 +45,82 @@ IMPORT_PROVIDERS = (
     "cbeta",
     "nikh-partial",
 )
+
+
+def _file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _stat_stamp(info: os.stat_result) -> tuple[int, ...]:
+    return (
+        info.st_mode,
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+        getattr(info, "st_reparse_tag", 0),
+    )
+
+
+def _history_entries(directory: Path) -> tuple[tuple[str, tuple[int, ...]], ...]:
+    with os.scandir(directory) as listing:
+        return tuple(
+            sorted(
+                (entry.name, _stat_stamp(entry.stat(follow_symlinks=False)))
+                for entry in listing
+            )
+        )
+
+
+def _external_history_signature(folder: Path) -> tuple[Any, ...] | None:
+    """Stat-only signature of external import books and parts without reading files."""
+    from cpe.local.external_store import BOOK_NAME
+
+    try:
+        folder_info = folder.lstat()
+        if is_directory_link(folder, folder_info):
+            return None
+        if (folder / "import-receipt.json").exists():
+            roots = [folder] if re.fullmatch(BOOK_NAME, folder.name) else []
+        else:
+            with os.scandir(folder) as listing:
+                roots = sorted(
+                    (
+                        Path(entry.path)
+                        for entry in listing
+                        if re.fullmatch(BOOK_NAME, entry.name)
+                    ),
+                    key=lambda path: path.name,
+                )
+        books: list[tuple[Any, ...]] = []
+        for target in roots:
+            target_info = folder_info if target == folder else target.lstat()
+            if is_directory_link(target, target_info):
+                return None
+            stamp = _stat_stamp(target_info)
+            if not stat.S_ISDIR(target_info.st_mode):
+                books.append((target.name, stamp, ()))
+                continue
+            entries = _history_entries(target)
+            parts = [(target.name, stamp, entries)]
+            for name, _ in entries:
+                if not name.startswith("part-"):
+                    continue
+                part = target / name
+                # Windows DirEntry.stat can omit file identity fields.
+                part_info = part.lstat()
+                if is_directory_link(part, part_info):
+                    return None
+                children = (
+                    _history_entries(part) if stat.S_ISDIR(part_info.st_mode) else ()
+                )
+                parts.append((name, _stat_stamp(part_info), children))
+            books.append((target.name, stamp, tuple(parts)))
+        return (_stat_stamp(folder_info), tuple(books))
+    except OSError:
+        return None
 
 
 class WorkspacePreferences(Preferences):
@@ -139,20 +219,31 @@ class Workspace:
         clients: Mapping[str, Any] | None = None,
         restore_normalization: bool = True,
         disclosure: Any = None,
+        verified_libraries: Iterable[Path] = (),
+        verified_slots: Iterable[Path] = (),
     ) -> None:
         paths = tuple(input_paths)
+        self._input_paths = paths
+        self._state_path = state_path
         self.disclosure = disclosure
         self.policy = PathPolicy((*paths, *read_roots), write_roots)
         self._protected_paths = tuple(
             host_path(path, allow_unc=True) for path in protected_paths
         )
+        verified_init: set[Path] = set(verified_libraries)
         for path in paths:
-            self.policy.check_library(path)
+            checked = self.policy.check(path)
+            if checked not in verified_init:
+                verified_init.add(self.policy.check_library(path))
         self.preferences = WorkspacePreferences(state_path)
         self._enabled_imports = frozenset(enabled_imports)
         if self._enabled_imports - set(IMPORT_PROVIDERS):
             raise ValueError("unknown import provider")
         self._lock = threading.RLock()
+        self._startup_verified_slots: set[Path] = set(verified_slots)
+        self._external_history_cache: (
+            tuple[tuple[Path, tuple[Any, ...], Any], dict[str, Any]] | None
+        ) = None
         self._blocked_local: dict[str, tuple[str, str]] = {}
         saved = self.preferences.load()
         folders = saved.get("local_folders", {})
@@ -162,7 +253,9 @@ class Workspace:
                 if code not in LOCAL_SOURCES or not isinstance(path, str):
                     raise ValueError("invalid saved local library")
                 try:
-                    self.policy.check_library(path)
+                    checked = self.policy.check(path)
+                    if checked not in verified_init:
+                        verified_init.add(self.policy.check_library(path))
                 except PolicyError as error:
                     self._blocked_local[code] = (path, error.code)
                 else:
@@ -209,6 +302,7 @@ class Workspace:
                 setattr(self.api, "_" + name, client)
         self._epoch = 0
         self._itkc: ItkcSearchSession | None = None
+        self._itkc_operation_lock = threading.Lock()
         self._itkc_bytes = 0
         self._itkc_generation = 0
         self._clear_itkc_requested = ""
@@ -233,6 +327,27 @@ class Workspace:
         resource_id: str = "",
         catalog_id: str = "",
         refresh: bool = False,
+        *,
+        window: tuple[int, int] | None = None,
+    ) -> dict[str, Any]:
+        view = self._catalog_view(
+            kind, source, site, provider_page, resource_id, catalog_id, refresh
+        )
+        if window is None:
+            return copy.deepcopy(view)
+        from cpe.mcp.tools import page
+
+        return page(view, *window)
+
+    def _catalog_view(
+        self,
+        kind: str,
+        source: str,
+        site: str = "",
+        provider_page: int = 1,
+        resource_id: str = "",
+        catalog_id: str = "",
+        refresh: bool = False,
     ) -> dict[str, Any]:
         from cpe.mcp.service import _json_size
 
@@ -246,17 +361,17 @@ class Workspace:
                 for id_, item in self._catalogs.items()
                 if now - item["accessed"] <= 900
             }
-            if catalog_id:
+            if catalog_id and not refresh:
                 item = self._catalogs.get(catalog_id)
                 if item is None or item["key"] != key:
                     return {"error": "catalog_expired"}
                 item["accessed"] = now
-                return {**copy.deepcopy(item["data"]), "catalog_id": catalog_id}
+                return {**item["data"], "catalog_id": catalog_id}
             if not refresh:
                 for id_, item in self._catalogs.items():
                     if item["key"] == key:
                         item["accessed"] = now
-                        return {**copy.deepcopy(item["data"]), "catalog_id": id_}
+                        return {**item["data"], "catalog_id": id_}
         data = (
             self.registry.catalog(source, site)
             if kind == "source"
@@ -267,12 +382,13 @@ class Workspace:
         size = _json_size(data)
         if size > 8 * 1024 * 1024:
             return {"error": "catalog_storage_limit"}
+        detached = copy.deepcopy(data)
         now = time.monotonic()
         with self._lock:
             self._catalogs = {
                 id_: item
                 for id_, item in self._catalogs.items()
-                if now - item["accessed"] <= 900
+                if now - item["accessed"] <= 900 and item["key"] != key
             }
             while self._catalogs and (
                 len(self._catalogs) >= 8
@@ -286,7 +402,7 @@ class Workspace:
             id_ = "catalog_" + secrets.token_urlsafe(18)
             self._catalogs[id_] = {
                 "key": key,
-                "data": copy.deepcopy(data),
+                "data": detached,
                 "bytes": size,
                 "accessed": now,
             }
@@ -308,6 +424,12 @@ class Workspace:
     def settings(self) -> Settings:
         return self.api._library.settings
 
+    def search_defaults(self) -> tuple[list[str], dict[str, str], str]:
+        """Snapshot selected sources, provider options, and saved sort order."""
+        with self.api._local_lock:
+            sources = self.api._selected_sources.copy()
+        return sources, self.api.source_options(), self.api.saved_sort()
+
     def library_status(self, source_id: str) -> dict[str, Any]:
         with self.api._local_lock:
             status = {
@@ -322,6 +444,50 @@ class Workspace:
                     status["load_error"] = error.code
             return status
 
+    def _clear_startup_verified_slots(self) -> None:
+        with self._lock:
+            self._startup_verified_slots.clear()
+
+    def _reconcile_loaded_library_locked(
+        self, source_id: str, loaded: Library | None
+    ) -> Library | None:
+        """Ensure a library loaded outside ``_lock`` matches current normalization."""
+        if loaded is None:
+            return None
+        with self.api._local_lock:
+            current_settings = self.api._library.settings
+            current = self.api._local_libraries.get(source_id)
+            if current is not loaded or loaded.settings is current_settings:
+                return current
+        try:
+            rebuilt = Library(
+                [
+                    text_from(text.local, current_settings, text.era)
+                    for text in loaded.texts
+                ],
+                current_settings,
+                loaded.skipped,
+            )
+        except (InputError, NormalizationError):
+            with self.api._local_lock:
+                if (
+                    self.api._local_libraries.get(source_id) is loaded
+                    and self.api._library.settings is current_settings
+                ):
+                    self.api._local_libraries[source_id] = Library([], current_settings)
+                    self.api._local_errors[source_id] = "load_failed"
+            return None
+        with self.api._local_lock:
+            if (
+                self.api._local_libraries.get(source_id) is loaded
+                and self.api._library.settings is current_settings
+            ):
+                self.api._local_libraries[source_id] = rebuilt
+                if source_id == self.api._active_local:
+                    self.api._library = rebuilt
+                return rebuilt
+            return self.api._local_libraries.get(source_id)
+
     def library(self, source_id: str) -> Library | None:
         if source_id not in LOCAL_SOURCES:
             return None
@@ -329,27 +495,36 @@ class Workspace:
             with self.api._local_lock:
                 path = self.api._local_paths.get(source_id)
                 library = self.api._local_libraries.get(source_id)
-            if path:
+        if path:
+            try:
+                # A cached immutable library is safe, but the root itself
+                # must still be authorized. A real load also scans its tree.
+                self.policy.check(path)
+            except PolicyError:
+                return None
+        if library is not None:
+            return library
+        if path:
+            try:
+                self.policy.check_library(path)
+            except PolicyError:
+                return None
+        self.api.load_local(source_id)
+        with self._lock:
+            with self.api._local_lock:
+                current_path = self.api._local_paths.get(source_id)
+                loaded = self.api._local_libraries.get(source_id)
+            if current_path and current_path != path:
                 try:
-                    # A cached immutable library is safe, but the root itself
-                    # must still be authorized. A real load also scans its tree.
-                    self.policy.check(path)
+                    self.policy.check(current_path)
                 except PolicyError:
                     return None
-            if library is None:
-                if path:
-                    try:
-                        self.policy.check_library(path)
-                    except PolicyError:
-                        return None
-                self.api.load_local(source_id)
-                with self.api._local_lock:
-                    library = self.api._local_libraries.get(source_id)
-            return library
+            return self._reconcile_loaded_library_locked(source_id, loaded)
 
     def describe(self) -> dict[str, Any]:
         from cpe.mcp.build_info import embedded_build_info
 
+        registry = getattr(self, "registry", None)
         return {
             **self.api.local_libraries(),
             "build": embedded_build_info(),
@@ -360,6 +535,10 @@ class Workspace:
             "epoch": self._epoch,
             "capabilities": {
                 **self.policy.describe(),
+                # A workspace described before attach_registry opens no source.
+                "enabled_online": list(registry.enabled_online)
+                if registry is not None
+                else [],
                 "enabled_imports": sorted(self._enabled_imports),
                 **(
                     {"source_text": self.disclosure.describe()}
@@ -382,23 +561,42 @@ class Workspace:
             return self.api.local_libraries()
         if source_id not in LOCAL_SOURCES:
             return {"error": "bad_request"}
-        with self._lock:
+        if action == "open":
             try:
-                if action == "open":
+                target = self.policy.check(path)
+                with self._lock:
+                    preverified = target in self._startup_verified_slots
+                    if preverified:
+                        self._startup_verified_slots.discard(target)
+                if not preverified:
                     target = self.policy.check_library(path)
-                    answer = self.api.open_folder(str(target), source_id)
-                elif action in {"load", "reload", "activate", "remove"}:
-                    stored = self.api._local_paths.get(source_id)
-                    if stored and action != "remove":
-                        self.policy.check_library(stored)
-                    answer = getattr(self.api, action + "_local")(source_id)
-                else:
-                    return {"error": "bad_request"}
             except PolicyError as error:
                 return {"error": error.code}
-            if "error" not in answer and action in {"open", "reload", "remove"}:
-                self._changed()
+            answer = self.api.open_folder(str(target), source_id)
+            if "error" not in answer:
+                with self._lock:
+                    self._changed()
             return answer
+        if action not in {"load", "reload", "activate", "remove"}:
+            return {"error": "bad_request"}
+        with self._lock:
+            with self.api._local_lock:
+                stored = self.api._local_paths.get(source_id)
+        if stored and action != "remove":
+            try:
+                self.policy.check_library(stored)
+            except PolicyError as error:
+                return {"error": error.code}
+        result: dict[str, Any] = getattr(self.api, action + "_local")(source_id)
+        if "error" not in result:
+            with self._lock:
+                if action in {"load", "activate"}:
+                    with self.api._local_lock:
+                        loaded = self.api._local_libraries.get(source_id)
+                    self._reconcile_loaded_library_locked(source_id, loaded)
+                if action in {"reload", "remove"}:
+                    self._changed()
+        return result
 
     def configure(
         self,
@@ -420,7 +618,7 @@ class Workspace:
                     return {"error": "release_busy"}
             if language is not None and language not in LANGUAGES:
                 return {"error": "bad_language"}
-            if sort is not None and sort not in {"source", "era", "era-desc"}:
+            if sort is not None and sort not in SORTS:
                 return {"error": "bad_sort"}
             if sources is not None and any(
                 code not in LOCAL_SOURCES and not self.registry.enabled(code)
@@ -478,8 +676,7 @@ class Workspace:
                 self._changed()
             return self.describe()
 
-    def _destination(self, *, write: bool = True) -> Path:
-        folder = self.api._folder
+    def _check_destination(self, folder: str, *, write: bool = True) -> Path:
         if not folder:
             raise PolicyError("release_no_folder")
         path = Path(folder).expanduser()
@@ -490,16 +687,47 @@ class Workspace:
             raise PolicyError("external_history_conflict")
         return resolved
 
-    def _protected_inputs(self) -> list[Path]:
+    def _destination(self, *, write: bool = True) -> Path:
+        with self.api._local_lock:
+            folder = self.api._folder
+        return self._check_destination(folder, write=write)
+
+    def _protected_inputs(self, outputs: Sequence[Path] = ()) -> list[Path]:
+        """Paths an export must not write, including any of ``outputs`` that a
+        folder scan would read as a library input inside a configured library
+        folder, whether or not it exists yet.
+
+        Loaded texts alone are not enough: a slot restored from saved state is
+        not read until it is searched, a folder that failed to load has no
+        texts, skipped files and files added after a load are not in
+        ``Library.texts``, yet the next load reads every one of them. A new
+        ``.txt``, ``.md`` or ``.texts.jsonl`` output there would be read the same
+        way on the next load and mix exported results into the corpus.
+        """
         with self.api._local_lock:
             paths = [
                 text.local.path
                 for library in self.api._local_libraries.values()
                 for text in library.texts
             ]
+            folders = [Path(path) for path in self.api._local_paths.values() if path]
+        for path in self._input_paths:
+            (folders if path.is_dir() else paths).append(path)
+        roots = []
+        for folder in folders:
+            try:
+                roots.append(folder.resolve())
+            except (OSError, RuntimeError):
+                continue
+        paths.extend(
+            output
+            for output in outputs
+            if is_library_input(output.name)
+            and any(is_within(root, output) for root in roots)
+        )
         paths.extend(self._protected_paths)
-        if self.preferences._state_path is not None:
-            paths.append(self.preferences._state_path)
+        if self._state_path is not None:
+            paths.append(self._state_path)
         registry = getattr(self, "registry", None)
         itkc_log = getattr(registry, "_itkc_log", None)
         if itkc_log is not None:
@@ -508,6 +736,7 @@ class Workspace:
 
     def _changed(self) -> None:
         self._epoch += 1
+        self._external_history_cache = None
         if self._search_service is not None:
             self._search_service.cancel_active()
         if self._itkc is not None:
@@ -550,6 +779,9 @@ class Workspace:
                     if pending and (session is None or session.id != pending):
                         # A superseded clear must not clear a replacement
                         # session without a new explicit pending request.
+                        with self._clear_worker_lock:
+                            if self._clear_itkc_requested == pending:
+                                self._clear_itkc_requested = ""
                         return
                     return
                 finally:
@@ -579,9 +811,7 @@ class Workspace:
                 self._changed()
 
     def _release_busy(self) -> bool:
-        with self.api._release_job_lock:
-            job = self.api._release_job
-            return bool(job and job["result"] is None)
+        return self.api._release_jobs.busy()
 
     def _any_release_active(self) -> bool:
         with self._release_jobs_lock:
@@ -593,7 +823,7 @@ class Workspace:
         with self._release_jobs_lock:
             if self._sync_release_active:
                 return {"error": "release_busy"}
-            answer = self.api._start_release_job(
+            answer = self.api._release_jobs.start(
                 run,
                 on_done=lambda ans: self._on_release_done(
                     ans, sync_on_cancel=sync_on_cancel
@@ -688,16 +918,16 @@ class Workspace:
                         identifier, str(dest), control=control
                     )
                 )
-            if provider == "portal":
-                if not self._begin_sync_release():
-                    return {"error": "release_busy"}
-        if provider == "portal":
-            try:
-                answer = self.api.import_dataset(identifier, str(dest))
-            finally:
-                self._end_sync_release()
-        else:
-            answer = self.api.import_ctp(identifier, reset_cap=False)
+            if not self._begin_sync_release():
+                return {"error": "release_busy"}
+        try:
+            answer = (
+                self.api.import_dataset(identifier, str(dest))
+                if provider == "portal"
+                else self.api.import_ctp(identifier, str(dest), reset_cap=False)
+            )
+        finally:
+            self._end_sync_release()
         if "error" not in answer:
             with self._lock:
                 self._changed()
@@ -717,6 +947,64 @@ class Workspace:
                 return {"error": error.code}
         return self.api.start_external_preview(provider, address, revision)
 
+    def _history_view(self) -> dict[str, Any]:
+        """Capture an immutable-by-convention view for projection after unlocking."""
+        with self._lock:
+            with self.api._local_lock:
+                folder = self.api._folder
+            history_fn = self.api.external_history
+        if folder:
+            try:
+                resolved = self._check_destination(folder, write=False)
+            except PolicyError as error:
+                return {"error": error.code}
+            signature = _external_history_signature(resolved)
+            if signature is not None:
+                with self._lock:
+                    cached = self._external_history_cache
+                    if cached is not None and cached[0] == (
+                        resolved,
+                        signature,
+                        history_fn,
+                    ):
+                        return cached[1]
+            # Pass the verified folder explicitly when calling Api.external_history
+            # so an A -> B -> A active-folder switch during unlocked I/O can never
+            # read B's history or poison A's cache entry.
+            explicit_folder = (
+                getattr(history_fn, "__func__", None) is Api.external_history
+            )
+            answer = history_fn(resolved) if explicit_folder else history_fn()
+            if (
+                signature is not None
+                and isinstance(answer, dict)
+                and "error" not in answer
+                and not any(
+                    isinstance(book, dict) and "error" in book
+                    for book in answer.get("books", ())
+                )
+            ):
+                post_signature = _external_history_signature(resolved)
+                if post_signature == signature:
+                    detached = copy.deepcopy(answer)
+                    with self._lock:
+                        if explicit_folder:
+                            self._external_history_cache = (
+                                (resolved, signature, history_fn),
+                                detached,
+                            )
+                        else:
+                            with self.api._local_lock:
+                                current_folder = self.api._folder
+                            if current_folder == folder:
+                                self._external_history_cache = (
+                                    (resolved, signature, history_fn),
+                                    detached,
+                                )
+        else:
+            answer = history_fn()
+        return answer
+
     def import_action(
         self,
         action: str,
@@ -728,6 +1016,7 @@ class Workspace:
         selected: list[str] | None = None,
         edition: str = "",
         researcher_confirmed: bool = False,
+        history_window: tuple[int, int] | None = None,
     ) -> dict[str, Any]:
         if kind not in {"auto", "external", "release"}:
             return {"error": "bad_request"}
@@ -769,31 +1058,48 @@ class Workspace:
                 return answer
         if action == "discard":
             return {"discarded": self.api.discard_external(token)}
-        with self._lock:
-            try:
-                if action in {"commit", "report"}:
-                    self._destination()
-                elif action == "history" and self.api._folder:
-                    self._destination(write=False)
-            except PolicyError as error:
-                return {"error": error.code}
-            if action == "history":
-                answer = self.api.external_history()
-                return (
-                    self.disclosure.import_metadata(answer)
+        if action == "history":
+            answer = self._history_view()
+            if (
+                history_window is not None
+                and isinstance(answer.get("books"), list)
+                and "error" not in answer
+            ):
+                from cpe.mcp.tools import page
+
+                return page(
+                    answer,
+                    *history_window,
+                    project=self.disclosure.import_metadata
                     if self.disclosure
-                    else answer
+                    else None,
                 )
-            if action == "report":
+            return (
+                self.disclosure.import_metadata(answer)
+                if self.disclosure
+                else copy.deepcopy(answer)
+            )
+        if action == "report":
+            with self.api._local_operation():
+                try:
+                    self._destination()
+                except PolicyError as error:
+                    return {"error": error.code}
                 return self.api.save_external_report(token)
-            if action == "commit":
+        if action == "commit":
+            with self.api._local_operation():
+                try:
+                    self._destination()
+                except PolicyError as error:
+                    return {"error": error.code}
                 answer = self.api.import_external(
                     token, selected or [], edition, researcher_confirmed is True
                 )
-                if "error" not in answer:
+            if "error" not in answer:
+                with self._lock:
                     self._changed()
-                return answer
-            return {"error": "bad_request"}
+            return answer
+        return {"error": "bad_request"}
 
     def import_catalog(
         self, provider: str, page: int = 1, resource_id: str = ""
@@ -837,75 +1143,75 @@ class Workspace:
         from cpe.match.pattern_file import PatternFileError, from_mapping
         from cpe.match.run import match_files, match_specs, outputs_for
 
-        with self._lock:
-            try:
-                paths = [self.policy.check_library(path) for path in inputs]
-                if not paths:
-                    return {"error": "inputs_required"}
-                prefix = self.policy.check(output_prefix, write=True)
-                outputs: Outputs | SearchOutputs
-                outputs = outputs_for(prefix)
-                for path in (outputs.csv, outputs.jsonl, outputs.run):
-                    self.policy.check(path, write=True)
-                check_input_collisions(
-                    (outputs.csv, outputs.jsonl, outputs.run), self._protected_inputs()
+        try:
+            paths = [self.policy.check_library(path) for path in inputs]
+            if not paths:
+                return {"error": "inputs_required"}
+            prefix = self.policy.check(output_prefix, write=True)
+            outputs: Outputs | SearchOutputs
+            outputs = outputs_for(prefix)
+            written = (outputs.csv, outputs.jsonl, outputs.run)
+            for path in written:
+                self.policy.check(path, write=True)
+            with self._lock:
+                settings = self.settings
+            check_input_collisions(written, self._protected_inputs(written))
+            if scope not in {"sentence", "clause"}:
+                return {"error": "bad_request"}
+            if mode == "words":
+                records, outputs = search_files(
+                    query, paths, prefix, run_id, settings, scope, force=force
                 )
-                if scope not in {"sentence", "clause"}:
-                    return {"error": "bad_request"}
-                if mode == "words":
-                    records, outputs = search_files(
-                        query, paths, prefix, run_id, self.settings, scope, force=force
+                count = len(records)
+            elif mode == "dsl" and pattern_file:
+                source = self.policy.check(pattern_file)
+                results, outputs = match_files(
+                    source, paths, prefix, run_id, settings, force=force
+                )
+                count = len(results)
+            else:
+                if mode == "pair":
+                    spec = pair_spec(
+                        first, second, (a_min, a_max), (b_min, b_max), scope
                     )
-                    count = len(records)
-                elif mode == "dsl" and pattern_file:
-                    source = self.policy.check(pattern_file)
-                    results, outputs = match_files(
-                        source, paths, prefix, run_id, self.settings, force=force
+                elif mode == "dsl" and expression:
+                    spec = from_mapping(
+                        {"id": "mcp-pattern", "expr": expression}, "MCP expression"
                     )
-                    count = len(results)
                 else:
-                    if mode == "pair":
-                        spec = pair_spec(
-                            first, second, (a_min, a_max), (b_min, b_max), scope
-                        )
-                    elif mode == "dsl" and expression:
-                        spec = from_mapping(
-                            {"id": "mcp-pattern", "expr": expression}, "MCP expression"
-                        )
-                    else:
-                        return {"error": "bad_request"}
-                    results, outputs = match_specs(
-                        [spec],
-                        Path("mcp-pattern"),
-                        spec.pattern.canonical().encode("utf-8"),
-                        paths,
-                        prefix,
-                        run_id,
-                        self.settings,
-                        force=force,
-                    )
-                    count = len(results)
-            except PolicyError as error:
-                return {"error": error.code}
-            except (
-                InputError,
-                NormalizationError,
-                QueryError,
-                DslError,
-                PatternFileError,
-            ):
-                return {"error": "bad_query_or_input"}
-            except OSError:
-                return {"error": "export_failed"}
-            files = [
-                {
-                    "path": str(path),
-                    "bytes": path.stat().st_size,
-                    "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                }
-                for path in (outputs.csv, outputs.jsonl, outputs.run)
-            ]
-            return {"count": count, "files": files, "mode": mode}
+                    return {"error": "bad_request"}
+                results, outputs = match_specs(
+                    [spec],
+                    Path("mcp-pattern"),
+                    spec.pattern.canonical().encode("utf-8"),
+                    paths,
+                    prefix,
+                    run_id,
+                    settings,
+                    force=force,
+                )
+                count = len(results)
+        except PolicyError as error:
+            return {"error": error.code}
+        except (
+            InputError,
+            NormalizationError,
+            QueryError,
+            DslError,
+            PatternFileError,
+        ):
+            return {"error": "bad_query_or_input"}
+        except OSError:
+            return {"error": "export_failed"}
+        files = [
+            {
+                "path": str(path),
+                "bytes": path.stat().st_size,
+                "sha256": _file_sha256(path),
+            }
+            for path in (outputs.csv, outputs.jsonl, outputs.run)
+        ]
+        return {"count": count, "files": files, "mode": mode}
 
     def export_snapshot(
         self, service: Any, search_id: str, output_prefix: str, *, force: bool = False
@@ -917,13 +1223,16 @@ class Workspace:
         if "error" in snapshot:
             return snapshot
         if self.disclosure is not None:
-            snapshot = self.disclosure.search(snapshot)
+            # SearchService.snapshot has already detached every row. Apply
+            # the export policy even when it differs from the publishing one.
+            snapshot = self.disclosure.search(snapshot, owned_rows=True)
         try:
             prefix = self.policy.check(output_prefix, write=True)
             outputs = outputs_for(prefix)
-            for path in (outputs.csv, outputs.jsonl, outputs.run):
+            written = (outputs.csv, outputs.jsonl, outputs.run)
+            for path in written:
                 self.policy.check(path, write=True)
-            protected = self._protected_inputs()
+            protected = self._protected_inputs(written)
             pattern_file = snapshot["query"].get("pattern_file")
             if pattern_file:
                 protected.append(Path(pattern_file))
@@ -951,7 +1260,7 @@ class Workspace:
 
         if source_id not in LOCAL_SOURCES or bool(expression) == bool(pattern_file):
             return {"error": "bad_request"}
-        if sort not in {"source", "era", "era-desc"}:
+        if sort not in SORTS:
             return {"error": "bad_sort"}
         if (
             isinstance(page_size, bool)
@@ -965,28 +1274,40 @@ class Workspace:
             return {"error": "search_busy"}
         check = operation.check
         try:
-            with self._lock:
-                check()
-                library = self.library(source_id)
-                if library is None:
-                    return {
-                        "error": self.library_status(source_id).get("load_error")
-                        or "local_unconfigured"
-                    }
-                content = (
-                    self.policy.check(pattern_file).read_bytes()
-                    if pattern_file
-                    else None
-                )
-                norm = normalization_section(library.settings.normalization)
+            check()
+            library = self.library(source_id)
+            if library is None:
+                return {
+                    "error": self.library_status(source_id).get("load_error")
+                    or "local_unconfigured"
+                }
+            norm = normalization_section(library.settings.normalization)
+            pattern_path = self.policy.check(pattern_file) if pattern_file else None
+            content: bytes | None = None
+            if pattern_path is not None:
+                if not pattern_path.is_file():
+                    return {"error": "pattern_read_failed"}
+                if pattern_path.stat().st_size > MAX_PATTERN_FILE_BYTES:
+                    return {"error": "pattern_file_large"}
+                with pattern_path.open("rb") as handle:
+                    content = handle.read(MAX_PATTERN_FILE_BYTES + 1)
+                if len(content) > MAX_PATTERN_FILE_BYTES:
+                    return {"error": "pattern_file_large"}
+            matcher_scope = service.withheld_matcher_scope(source_id, "dsl")
             answer = search(
                 library,
                 expression=expression,
                 pattern_content=content,
                 checkpoint=check,
+                include_records=not matcher_scope,
             )
             if "error" in answer:
                 return answer
+            answer["source"] = {
+                "name": source_id,
+                "text_count": len(library.texts),
+                "skipped_count": len(library.skipped),
+            }
             query = {
                 "source_id": source_id,
                 "normalization": norm,
@@ -999,7 +1320,13 @@ class Workspace:
             }
             check()
             result: dict[str, Any] = service._publish(
-                source_id, "dsl", query, page_size, answer, check
+                source_id,
+                "dsl",
+                query,
+                page_size,
+                answer,
+                check,
+                matcher_scope=matcher_scope,
             )
             return result
         except PolicyError as error:
@@ -1024,12 +1351,15 @@ class Workspace:
         page_size: int = 20,
         checkpoint: Any = None,
         service: Any = None,
+        sort_received: bool = False,
     ) -> dict[str, Any]:
         from cpe.gui import online
-        from cpe.mcp.service import _json_size
+        from cpe.mcp.service import _json_size, present_sort_scope, with_sort_warning
 
         if not self.registry.enabled("itkc"):
             return {"error": "source_disabled"}
+        policy = self.disclosure
+        include_records = policy is None or policy.allows("itkc")
         if action == "clear":
             session = self._itkc
             if session is None or session.id != job_id:
@@ -1041,11 +1371,12 @@ class Workspace:
                 self._schedule_clear_worker()
                 return {"id": job_id, "state": "cancelling", "clear_pending": True}
             try:
-                if self._itkc is session:
-                    self._itkc = None
-                    self._itkc_bytes = 0
-                    self._itkc_generation += 1
-                self._clear_itkc_requested = ""
+                with self._clear_worker_lock:
+                    if self._itkc is session:
+                        self._itkc = None
+                        self._itkc_bytes = 0
+                        self._itkc_generation += 1
+                    self._clear_itkc_requested = ""
                 return {"id": job_id, "state": "cleared", "cleared": True}
             finally:
                 self._lock.release()
@@ -1063,17 +1394,43 @@ class Workspace:
                 or not 1 <= page_size <= 100
             ):
                 return {"error": "bad_page_size"}
-            answer = session.page(revision, group, start, sort, include_records=True)
+            if sort not in SORTS or not isinstance(sort_received, bool):
+                return {"error": "bad_request"}
+            # The staged collections are bounded first pages, so the GUI keeps
+            # them in provider order unless the researcher opts in to sorting the
+            # collected rows. The source-order read supplies the revision's date
+            # coverage; a second read applies the opted-in order.
+            answer = session.page(
+                revision, group, start, "source", include_records=include_records
+            )
+            if "rows" in answer:
+                scope = sort_scope(
+                    sort,
+                    local=False,
+                    received=sum(answer["counts"].values()),
+                    coverage=answer,
+                    received_opt_in=sort_received,
+                )
+                if scope["applied"] != "source":
+                    answer = session.page(
+                        revision,
+                        group,
+                        start,
+                        scope["applied"],
+                        include_records=include_records,
+                    )
+                answer["sort_scope"], sort_warning = present_sort_scope(scope)
+                answer["warnings"] = with_sort_warning(
+                    answer.get("warnings", []), sort_warning
+                )
             if "rows" in answer:
                 from cpe.mcp.evidence import annotate_row
 
-                rows = [
-                    annotate_row(row, group)
-                    for row in staged_rows(answer["rows"][:page_size])
-                ]
-                if self.disclosure is not None:
-                    rows = [self.disclosure.row(row, "itkc") for row in rows]
-                    answer["disclosure"] = self.disclosure.describe("itkc")
+                rows = staged_rows(answer["rows"][:page_size])
+                if include_records:
+                    rows = [annotate_row(row, group) for row in rows]
+                if policy is not None:
+                    answer["disclosure"] = policy.describe("itkc")
                 answer["rows"] = rows
                 answer["next_start"] = (
                     start + len(rows)
@@ -1086,17 +1443,59 @@ class Workspace:
                     else RESPONSE_LIMIT
                 )
                 if wire_size(answer) > limit:
-                    return {
-                        "error": "response_limit",
-                        "id": job_id,
-                        "revision": revision,
-                        "try_smaller_page": True,
-                    }
+                    return response_limit_error(
+                        {"id": job_id},
+                        revision=revision,
+                        try_smaller_page=True,
+                    )
             return answer
         if action not in {"start", "advance"}:
             return {"error": "bad_request"}
-        if not self._lock.acquire(blocking=False):
+        if not self._itkc_operation_lock.acquire(blocking=False):
             return {"error": "search_busy"}
+        if not self._lock.acquire(blocking=False):
+            self._itkc_operation_lock.release()
+            return {"error": "search_busy"}
+
+        def analyze(
+            request: dict[str, Any],
+            client: Any,
+            settings: Settings,
+            *,
+            checkpoint: Any = None,
+            collections: Sequence[str] = (),
+        ) -> dict[str, Any]:
+            def check() -> None:
+                if checkpoint is not None:
+                    checkpoint()
+                if outer_checkpoint is not None:
+                    outer_checkpoint()
+
+            answer = online.search_itkc(
+                request,
+                client,
+                settings,
+                checkpoint=check,
+                include_records=include_records,
+                collections=collections,
+            )
+            if policy is not None and not include_records:
+                scope = (
+                    "literal_occurrence"
+                    if request.get("mode") == "words"
+                    else "structural_candidate"
+                )
+                for group_name in ("likely", "less"):
+                    if group_name in answer:
+                        answer[group_name] = [
+                            policy.search_row(
+                                row, "itkc", group_name, matcher_scope=scope
+                            )
+                            for row in answer[group_name]
+                        ]
+            return answer
+
+        outer_checkpoint = checkpoint
         try:
             if checkpoint is not None:
                 checkpoint()
@@ -1105,9 +1504,7 @@ class Workspace:
                 _, error = online.itkc_plan(query)
                 if error is not None:
                     return {"error": error}
-                settings_data = asdict(self.settings)
-                for key in ("sentence_delimiters", "clause_delimiters"):
-                    settings_data[key] = sorted(settings_data[key])
+                settings_data = self.settings.to_mapping()
                 limit = (
                     service._max_retained if service is not None else 64 * 1024 * 1024
                 )
@@ -1120,10 +1517,11 @@ class Workspace:
                         "bytes": pre_bytes,
                         "limit": limit,
                         "hint": (
-                            "Staged ITKC search state exceeded the 64 MiB memory limit "
+                            "Staged ITKC search state exceeded the "
+                            f"{format_limit(limit)} memory limit "
                             "(large request or settings payload). "
-                            "Shorten the query, choose fewer collections, or clear "
-                            "the staged ITKC session."
+                            "Shorten the query or clear the staged session via "
+                            'itkc_search(action="clear").'
                         ),
                     }
                 try:
@@ -1136,32 +1534,8 @@ class Workspace:
                 self._itkc_generation += 1
                 generation, epoch = self._itkc_generation, self._epoch
 
-                def analyze(
-                    request: dict[str, Any],
-                    client: Any,
-                    settings: Settings,
-                    *,
-                    checkpoint: Any = None,
-                    collections: Sequence[str] = (),
-                ) -> dict[str, Any]:
-                    def check() -> None:
-                        if checkpoint is not None:
-                            checkpoint()
-                        if outer_checkpoint is not None:
-                            outer_checkpoint()
-
-                    return online.search_itkc(
-                        request,
-                        client,
-                        settings,
-                        checkpoint=check,
-                        include_records=True,
-                        collections=collections,
-                    )
-
                 prior_revision: int | None = None
-                outer_checkpoint = checkpoint
-                self._itkc = ItkcSearchSession(
+                session = ItkcSearchSession(
                     "itkc_" + secrets.token_urlsafe(18),
                     query,
                     self.settings,
@@ -1172,7 +1546,7 @@ class Workspace:
                     ),
                     analyzer=analyze,
                 )
-                answer = self._itkc.start()
+                self._itkc = session
             else:
                 if self._itkc is None or self._itkc.id != job_id:
                     return {"error": "bad_request"}
@@ -1185,46 +1559,37 @@ class Workspace:
                 with session._snapshot_lock:
                     prior_revision = session.revision
 
-                def analyze_next(
-                    request: dict[str, Any],
-                    client: Any,
-                    settings: Settings,
-                    *,
-                    checkpoint: Any = None,
-                    collections: Sequence[str] = (),
-                ) -> dict[str, Any]:
-                    def check() -> None:
-                        if checkpoint is not None:
-                            checkpoint()
-                        if outer_checkpoint is not None:
-                            outer_checkpoint()
+                session._analyzer = analyze
 
-                    return online.search_itkc(
-                        request,
-                        client,
-                        settings,
-                        checkpoint=check,
-                        include_records=True,
-                        collections=collections,
-                    )
-
-                outer_checkpoint = checkpoint
-                session._analyzer = analyze_next
-                answer = session.advance(session.generation)
-            assert self._itkc is not None
-            if self._clear_itkc_requested == self._itkc.id:
+            # The ITKC guard owns start/advance until reconciliation. Other
+            # workspace actions remain usable during provider I/O and matching.
+            self._lock.release()
+            try:
+                answer = (
+                    session.start()
+                    if action == "start"
+                    else session.advance(session.generation)
+                )
+            finally:
+                self._lock.acquire()
+            if self._itkc is not session:
+                if prior_session is not None:
+                    prior_session.cancel()
+                return {"id": session.id, "state": "cleared", "cleared": True}
+            with self._clear_worker_lock:
+                clear_requested = self._clear_itkc_requested == self._itkc.id
+                if clear_requested:
+                    self._clear_itkc_requested = ""
+            if clear_requested:
                 id_ = self._itkc.id
                 if prior_session is not None:
                     prior_session.cancel()
                 self._itkc = None
                 self._itkc_bytes = 0
                 self._itkc_generation += 1
-                self._clear_itkc_requested = ""
                 return {"id": id_, "state": "cleared", "cleared": True}
             with self._itkc._snapshot_lock:
-                settings_data = asdict(self._itkc._settings)
-                for key in ("sentence_delimiters", "clause_delimiters"):
-                    settings_data[key] = sorted(settings_data[key])
+                settings_data = self._itkc._settings.to_mapping()
                 # Snapshots in _snapshots are cumulative; sizing only the latest
                 # snapshot prevents counting earlier rows N times across advances.
                 latest_snap = self._itkc._snapshots.get(self._itkc.revision)
@@ -1266,10 +1631,11 @@ class Workspace:
                     "bytes": retained,
                     "limit": limit,
                     "hint": (
-                        "Staged ITKC search rows exceeded the 64 MiB memory limit "
-                        "(usually a broad short query). Narrow the query, filter by "
-                        "specific collections, clear the staged ITKC session, or "
-                        "inspect saved local releases."
+                        f"Staged ITKC search rows exceeded the {format_limit(limit)} "
+                        "memory limit (usually a broad short query). Narrow the "
+                        "query, clear the staged session via "
+                        'itkc_search(action="clear"), '
+                        "or inspect saved local releases."
                     ),
                 }
             if prior_session is not None:
@@ -1288,8 +1654,11 @@ class Workspace:
                         del service._sessions[oldest]
                         service._retire_locked(oldest)
             return answer
+        except InterruptedError:
+            return {"error": "search_cancelled"}
         finally:
             self._lock.release()
+            self._itkc_operation_lock.release()
 
     def close(self) -> None:
         self._closed.set()
@@ -1304,9 +1673,4 @@ class Workspace:
                 ext_job["control"].cancel.set()
         if ext_job and ext_job.get("thread"):
             ext_job["thread"].join(timeout=1)
-        with self.api._release_job_lock:
-            rel_job = self.api._release_job
-            if rel_job and rel_job["result"] is None:
-                rel_job["control"].cancel.set()
-        if rel_job and rel_job.get("thread"):
-            rel_job["thread"].join(timeout=1)
+        self.api._release_jobs.close()

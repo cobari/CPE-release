@@ -7,17 +7,18 @@ references, not grammatical evidence. See docs/research/kyudb-search-window.md.
 
 from __future__ import annotations
 
-import http.client
 import re
 import threading
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
-from html.parser import HTMLParser
+from typing import Any
 
-from cpe.http import content_length
+from cpe.html_tree import HtmlTree
+from cpe.html_tree import Node as _Node
+from cpe.http import NoRedirectHandler, RateLimitedSession, open_url
 
 BASE = "https://kyudb.snu.ac.kr"
 SEARCH_URL = BASE + "/search/search.do"
@@ -45,9 +46,6 @@ _LABELS = {
     "문서종류": "type",
     "문서분류": "classification",
 }
-_VOID = frozenset(
-    "area base br col embed hr img input link meta param source track wbr".split()
-)
 
 
 class KyudbError(RuntimeError):
@@ -65,6 +63,8 @@ class Item:
     snippet: str
     citation: dict[str, str]
     url: str
+    # True when CPE cut the snippet at MAX_SNIPPET; the window labels the cut.
+    truncated: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,65 +83,6 @@ def search_fields(term: str) -> dict[str, str]:
         "dbBookCdRebrowsing": "N",
         "selSortInfo": "sortAlphabetical",
     }
-
-
-class _Node:
-    def __init__(self, tag: str, attrs: dict[str, str]) -> None:
-        self.tag = tag
-        self.attrs = attrs
-        self.parts: list[str | _Node] = []
-
-    def has_class(self, name: str) -> bool:
-        return name in self.attrs.get("class", "").split()
-
-    def walk(self) -> Iterator[_Node]:
-        pending = [self]
-        while pending:
-            node = pending.pop()
-            yield node
-            pending.extend(
-                part for part in reversed(node.parts) if isinstance(part, _Node)
-            )
-
-    def text(self) -> str:
-        pending: list[str | _Node] = [self]
-        output = []
-        while pending:
-            part = pending.pop()
-            if isinstance(part, str):
-                output.append(part)
-            elif part.tag == "br":
-                output.append("\n")
-            elif part.tag not in ("script", "style"):
-                pending.extend(reversed(part.parts))
-        return "".join(output).strip()
-
-
-class _Page(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.root = _Node("root", {})
-        self.stack = [self.root]
-        self.closed = False
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if len(self.stack) >= 128:
-            raise KyudbError("search_layout")
-        node = _Node(tag, {key: value or "" for key, value in attrs})
-        self.stack[-1].parts.append(node)
-        if tag not in _VOID:
-            self.stack.append(node)
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag == "body":
-            self.closed = True
-        for index in range(len(self.stack) - 1, 0, -1):
-            if self.stack[index].tag == tag:
-                del self.stack[index:]
-                break
-
-    def handle_data(self, data: str) -> None:
-        self.stack[-1].parts.append(data)
 
 
 def _action(value: str) -> tuple[int, str]:
@@ -188,12 +129,15 @@ def _item(row: _Node, index: int, term: str) -> Item:
     if len(snippets) > 1 or set(citation) != set(_LABELS.values()):
         raise KyudbError("search_layout")
     snippet = ""
+    truncated = False
     if snippets:
         # A glyph image or an unknown container cannot be silently removed and
         # splice unrelated text. Keep the metadata reference without an excerpt.
         allowed = {"a", "font", "b", "span", "br", "strong", "em", "u", "sup", "sub"}
         if all(node.tag in allowed for node in snippets[0].walk()):
-            snippet = snippets[0].text()[:MAX_SNIPPET]
+            full = snippets[0].text()
+            truncated = len(full) > MAX_SNIPPET
+            snippet = full[:MAX_SNIPPET]
     fields = search_fields(term)
     fields.update(
         recordIndex=str(index),
@@ -209,13 +153,15 @@ def _item(row: _Node, index: int, term: str) -> Item:
         snippet,
         citation,
         BASE + "/book/text.do?" + urllib.parse.urlencode(fields),
+        truncated,
     )
 
 
 def parse(raw: bytes, term: str) -> Fetched:
-    page = _Page()
+    page = HtmlTree(KyudbError)
     try:
         page.feed(raw.decode("utf-8"))
+        page.close()
     except UnicodeError as error:
         raise KyudbError("search_layout") from error
     nodes = list(page.root.walk())
@@ -261,17 +207,7 @@ def parse(raw: bytes, term: str) -> Fetched:
     )
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: object,
-        code: int,
-        msg: str,
-        headers: object,
-        newurl: str,
-    ) -> None:
-        return None
+_NoRedirect = NoRedirectHandler
 
 
 class KyudbClient:
@@ -286,16 +222,56 @@ class KyudbClient:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.transport = transport
-        self.min_interval = max(1.0, min_interval)
+        self._lock = threading.Lock()
+        self._session = RateLimitedSession(
+            user_agent=AGENT,
+            max_bytes=MAX_BYTES,
+            cap_error=KyudbCapReached,
+            transport_error=KyudbError,
+            transport=transport,
+            min_interval=min_interval,
+            max_calls=max_calls,
+            timeout=timeout,
+            clock=clock,
+            sleep=sleep,
+            lock=self._lock,
+        )
+        self.min_interval = self._session.min_interval
         self.max_calls = max_calls
         self.timeout = timeout
         self.clock = clock
         self.sleep = sleep
-        self.calls = 0
-        self._last: float | None = None
-        self._lock = threading.Lock()
-        self._opener = (
-            urllib.request.build_opener(_NoRedirect()) if transport is None else None
+        self._opener: urllib.request.OpenerDirector | None = None
+
+    @property
+    def calls(self) -> int:
+        return self._session.calls
+
+    @calls.setter
+    def calls(self, value: int) -> None:
+        self._session.calls = value
+
+    def _send(
+        self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
+    ) -> bytes:
+        def _open(req: urllib.request.Request, timeout: float) -> Any:
+            if self._opener is not None:
+                return self._opener.open(req, timeout=timeout)
+            return open_url(
+                req,
+                timeout=timeout,
+                allowed_hosts=("kyudb.snu.ac.kr",),
+                require_https=True,
+                max_redirects=0,
+                redirect_handler=_NoRedirect,
+            )
+
+        return self._session.send(
+            request,
+            open_response=_open,
+            checkpoint=checkpoint,
+            lock=self._lock,
+            transport=self.transport,
         )
 
     def search(
@@ -315,41 +291,7 @@ class KyudbClient:
             SEARCH_URL + "?" + urllib.parse.urlencode(search_fields(term)),
             headers={"User-Agent": AGENT},
         )
-        with self._lock:
-            if self.calls >= self.max_calls:
-                raise KyudbCapReached
-            if checkpoint:
-                checkpoint()
-            if self._last is not None:
-                wait = self.min_interval - (self.clock() - self._last)
-                if wait > 0:
-                    self.sleep(wait)
-                    if checkpoint:
-                        checkpoint()
-            self._last = self.clock()
-            self.calls += 1
-            total: int | None = None
-            try:
-                if self.transport is not None:
-                    raw = self.transport(request, self.timeout)
-                else:
-                    assert self._opener is not None
-                    with self._opener.open(request, timeout=self.timeout) as response:
-                        total = content_length(
-                            response.headers.get("Content-Length"), MAX_BYTES
-                        )
-                        raw = response.read(MAX_BYTES + 1)
-            except (
-                OSError,
-                http.client.HTTPException,
-                ValueError,
-                OverflowError,
-            ) as error:
-                raise KyudbError("search_failed") from error
-            if len(raw) > MAX_BYTES:
-                raise KyudbError("search_large")
-            if total is not None and len(raw) != total:
-                raise KyudbError("search_failed")
-            if checkpoint:
-                checkpoint()
-            return parse(raw, term)
+        raw = self._send(request, checkpoint)
+        if checkpoint:
+            checkpoint()
+        return parse(raw, term)

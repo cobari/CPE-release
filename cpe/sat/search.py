@@ -14,7 +14,6 @@ holdings.
 from __future__ import annotations
 
 import html
-import http.client
 import re
 import threading
 import time
@@ -23,7 +22,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from cpe.http import open_url
+from cpe.http import RateLimitedSession, open_url
 
 BASE = "https://21dzk.l.u-tokyo.ac.jp/SAT/"
 SEARCH_URL = BASE + "ddb-sat2.php"
@@ -39,12 +38,10 @@ _IMG = re.compile(r"<img\b[^>]*>", re.I)
 _TOTAL = re.compile(r'name="totalHits"[^>]*>\s*(\d+)\s+hits?')
 _NUMBER = re.compile(r"[0-9A-Za-z]{1,10}\Z")
 _USEID = re.compile(r"[0-9A-Za-z_,]{1,64}\Z")
-_ENTRY = re.compile(
-    r"^(?P<title>.*?)\s*\(No\.\s*(?P<number>[0-9A-Za-z]+)\)\s*"
-    r"(?P<pages>.*?)\s*:\s*(?P<snippet>.*?)\s*"
-    r'<a href="(?P<href>[^"]*mode2=2[^"]*)">\[show\]</a>\s*'
-    r"\((?P<hits>\d+)\s+hits?\)\s*$",
-    re.S,
+_NUMBER_MARKER = re.compile(r"\(No\.\s*([0-9A-Za-z]+)\)")
+_SHOW_LINK = re.compile(
+    r'<a href="(?P<href>[^"]+)">\[show\]</a>\s*'
+    r"\((?P<hits>\d+)\s+hits?\)\s*\Z"
 )
 
 
@@ -74,6 +71,8 @@ class Item:
     url: str
     hits: int
     glyphs: int
+    # True when CPE cut the snippet at MAX_SNIPPET; the window labels the cut.
+    truncated: bool = False
 
 
 @dataclass(frozen=True)
@@ -87,13 +86,14 @@ def _clean(raw: str) -> str:
     return html.unescape(_TAG.sub("", raw)).strip()
 
 
-def _snippet(raw: str) -> tuple[str, int]:
+def _snippet(raw: str) -> tuple[str, int, bool]:
     """Snippet text, with image-only glyphs kept as an explicit placeholder."""
     glyphs = len(_IMG.findall(raw))
     value = _clean(_IMG.sub("□", raw))
-    if len(value) > MAX_SNIPPET:
+    truncated = len(value) > MAX_SNIPPET
+    if truncated:
         value = value[: MAX_SNIPPET - 1] + "…"
-    return value, glyphs
+    return value, glyphs, truncated
 
 
 def _detail_url(raw: str) -> str | None:
@@ -152,12 +152,18 @@ def parse(raw: bytes) -> Fetched:
         if "mode=detail" not in chunk:
             continue
         chunk = re.sub(r"^\s*<td\b[^>]*>", "", chunk)
-        match = _ENTRY.match(chunk)
-        if match is None:
+        # Locate the terminal link once. Retrying every title/page split on
+        # malformed entries makes repeated markers disproportionately expensive.
+        match = _SHOW_LINK.search(chunk)
+        if match is None or "mode2=2" not in match.group("href"):
             raise SatError("search_layout")
-        work = _clean(match.group("title"))
-        number = match.group("number")
-        pages = _clean(match.group("pages"))
+        number_match = _NUMBER_MARKER.search(chunk, 0, match.start())
+        if number_match is None:
+            raise SatError("search_layout")
+        work = _clean(chunk[: number_match.start()])
+        number = number_match.group(1)
+        page_text, _, excerpt = chunk[number_match.end() : match.start()].partition(":")
+        pages = _clean(page_text)
         if not work or not _NUMBER.fullmatch(number) or not pages:
             raise SatError("search_layout")
         url = _detail_url(match.group("href"))
@@ -166,7 +172,7 @@ def parse(raw: bytes) -> Fetched:
         if url in seen:
             raise SatError("search_layout")
         seen.add(url)
-        snippet, glyphs = _snippet(match.group("snippet"))
+        snippet, glyphs, truncated = _snippet(excerpt)
         if not snippet:
             raise SatError("search_layout")
         items.append(
@@ -178,6 +184,7 @@ def parse(raw: bytes) -> Fetched:
                 url,
                 _count(match.group("hits")),
                 glyphs,
+                truncated,
             )
         )
     if len(items) > PAGE_ITEMS or not items or len(items) > total:
@@ -198,48 +205,49 @@ class SatClient:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.transport = transport
-        self.min_interval = min_interval
+        self._lock = threading.Lock()
+        self._session = RateLimitedSession(
+            user_agent=AGENT,
+            max_bytes=MAX_RESPONSE_BYTES,
+            cap_error=SatCapReached,
+            transport_error=SatError,
+            transport=transport,
+            min_interval=min_interval,
+            max_calls=max_calls,
+            timeout=timeout,
+            clock=clock,
+            sleep=sleep,
+            lock=self._lock,
+        )
+        self.min_interval = self._session.min_interval
         self.max_calls = max_calls
         self.timeout = timeout
         self.clock = clock
         self.sleep = sleep
-        self.calls = 0
-        self._last: float | None = None
-        self._lock = threading.Lock()
+
+    @property
+    def calls(self) -> int:
+        return self._session.calls
+
+    @calls.setter
+    def calls(self, value: int) -> None:
+        self._session.calls = value
 
     def _send(
         self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
     ) -> bytes:
-        with self._lock:
-            if self.calls >= self.max_calls:
-                raise SatCapReached
-            if checkpoint is not None:
-                checkpoint()
-            if self._last is not None:
-                wait = self.min_interval - (self.clock() - self._last)
-                if wait > 0:
-                    self.sleep(wait)
-                    if checkpoint is not None:
-                        checkpoint()
-            self._last = self.clock()
-            self.calls += 1
-            request.add_header("User-Agent", AGENT)
-            try:
-                if self.transport is not None:
-                    data = self.transport(request, self.timeout)
-                else:
-                    with open_url(
-                        request,
-                        timeout=self.timeout,
-                        allowed_hosts=("21dzk.l.u-tokyo.ac.jp",),
-                        require_https=True,
-                    ) as answer:
-                        data = answer.read(MAX_RESPONSE_BYTES + 1)
-            except (OSError, http.client.HTTPException, ValueError) as error:
-                raise SatError("search_failed") from error
-            if len(data) > MAX_RESPONSE_BYTES:
-                raise SatError("search_large")
-            return data
+        return self._session.send(
+            request,
+            open_response=lambda req, timeout: open_url(
+                req,
+                timeout=timeout,
+                allowed_hosts=("21dzk.l.u-tokyo.ac.jp",),
+                require_https=True,
+            ),
+            checkpoint=checkpoint,
+            lock=self._lock,
+            transport=self.transport,
+        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None
@@ -248,7 +256,10 @@ class SatClient:
         if (
             not term
             or len(term) > MAX_QUERY
-            or any(char in term for char in "\r\n\x00")
+            or any(
+                ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF or ord(char) == 0x7F
+                for char in term
+            )
         ):
             raise SatError("search_query")
         url = (

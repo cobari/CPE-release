@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import overload
 
 from cpe.match.segment import Segment
 from cpe.normalize.text import SourceSpan
@@ -43,10 +45,33 @@ class Representative:
 
 
 @dataclass(frozen=True)
+class BoundaryRange(Sequence[Boundary]):
+    """Exact consecutive endpoints without retaining a source document."""
+
+    positions: range
+    offset: int
+
+    def __len__(self) -> int:
+        return len(self.positions)
+
+    @overload
+    def __getitem__(self, index: int) -> Boundary: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[Boundary, ...]: ...
+
+    def __getitem__(self, index: int | slice) -> Boundary | tuple[Boundary, ...]:
+        if isinstance(index, slice):
+            return tuple(Boundary(p, p + self.offset) for p in self.positions[index])
+        position = self.positions[index]
+        return Boundary(position, position + self.offset)
+
+
+@dataclass(frozen=True)
 class OpenSlotHit:
     name: str
     b_start: Boundary
-    ends: tuple[Boundary, ...]
+    ends: Sequence[Boundary]
     observed_end: Boundary
     truncated: bool
     representatives: tuple[Representative, ...]

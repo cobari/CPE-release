@@ -10,6 +10,7 @@ import http.client
 import json
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -19,7 +20,12 @@ from pathlib import Path
 from typing import Any
 
 from cpe.cancellation import Checkpoint, pause
-from cpe.http import UnsafeRedirectError, open_url
+from cpe.http import (
+    UnsafeRedirectError,
+    has_unsafe_query_chars,
+    has_xml_dtd_or_entity,
+    open_url,
+)
 
 API_URL = "http://db.itkc.or.kr/openapi/search"
 
@@ -77,8 +83,7 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
 
 
 def parse_response(content: bytes) -> tuple[int, list[dict[str, str]]]:
-    lowered = content.lower()
-    if b"\x00" in content or b"<!doctype" in lowered or b"<!entity" in lowered:
+    if b"\x00" in content or has_xml_dtd_or_entity(content):
         raise ApiError("disallowed XML declaration in ITKC response")
     root = ET.fromstring(content)
     headers = root.findall("header")
@@ -108,6 +113,15 @@ def parse_response(content: bytes) -> tuple[int, list[dict[str, str]]]:
 def _field_text(element: ET.Element) -> str:
     # Drops <em> markup and collapses whitespace, as the original CLI did.
     return " ".join("".join(element.itertext()).split())
+
+
+def _validate_params(params: dict[str, Any]) -> None:
+    """Reject control characters and lone surrogates before logging or encoding."""
+    for key, value in params.items():
+        if not isinstance(key, str) or has_unsafe_query_chars(key):
+            raise ApiError("invalid query")
+        if isinstance(value, str) and has_unsafe_query_chars(value):
+            raise ApiError("invalid query")
 
 
 @dataclass
@@ -146,6 +160,8 @@ class ITKCClient:
             raise ValueError("invalid safeguards")
 
     def params(self, keyword: str, start: int, rows: int) -> dict[str, Any]:
+        if not isinstance(keyword, str) or has_unsafe_query_chars(keyword):
+            raise ApiError("invalid query")
         params: dict[str, Any] = {"secId": self.sec_id, "start": start, "rows": rows}
         if self.op_dir:
             params["q"] = f"query†{keyword}$opDir†{self.op_dir}"
@@ -171,6 +187,7 @@ class ITKCClient:
     def _fetch_params(
         self, params: dict[str, Any], checkpoint: Checkpoint = None
     ) -> tuple[int, list[dict[str, str]]]:
+        _validate_params(params)
         if checkpoint:
             checkpoint()
         last_error: Exception | None = None
@@ -189,9 +206,18 @@ class ITKCClient:
                 total, docs = parse_response(content)
             except InterruptedError:
                 raise
+            except ApiError as error:
+                self._log({"event": "error", "params": params, "error": str(error)})
+                raise
             except (ET.ParseError, UnsafeRedirectError) as error:
                 self._log({"event": "error", "params": params, "error": str(error)})
                 raise ApiError(f"API call failed ({params!r}): {error}") from None
+            except urllib.error.HTTPError as error:
+                self._log({"event": "error", "params": params, "error": str(error)})
+                if 400 <= error.code < 500 and error.code not in (408, 429):
+                    raise ApiError(f"API call failed ({params!r}): {error}") from None
+                last_error = error
+                continue
             except (OSError, http.client.HTTPException) as error:
                 # Only transient transport failures are retried. Malformed XML
                 # and local write errors raise immediately without burning calls.
@@ -233,9 +259,11 @@ class ITKCClient:
     def sample(self, keyword: str) -> list[dict[str, str]]:
         """At most `max_pages` (<= 5) pages: the explicit sampling action."""
         docs: list[dict[str, str]] = []
-        for page in range(self.safeguards.max_pages):
-            total, batch = self.fetch(keyword, page * self.rows, self.rows)
+        start = 0
+        for _ in range(self.safeguards.max_pages):
+            total, batch = self.fetch(keyword, start, self.rows)
             docs.extend(batch)
+            start += len(batch)
             if not batch or len(docs) >= total:
                 break
         return docs
@@ -247,6 +275,7 @@ class ITKCClient:
     def _call_locked(
         self, params: dict[str, Any], checkpoint: Checkpoint = None
     ) -> bytes:
+        _validate_params(params)
         if checkpoint:
             checkpoint()
         if self.stopped or self.calls >= self.safeguards.max_calls:

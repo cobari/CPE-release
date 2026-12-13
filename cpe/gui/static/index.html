@@ -15,7 +15,7 @@
 <a class="skip-link" href="#main" data-i18n="a11y.skip"></a>
 <header class="top">
   <div class="top-inner">
-    <h1><button type="button" class="brand" id="home" data-i18n-aria="home.label" data-i18n-title="home.label"><img class="brand-icon" src="../assets/home-icon.png" alt="" aria-hidden="true"><span data-i18n="app.title"></span></button></h1>
+    <h1><button type="button" class="brand" id="home" data-i18n-title="home.label"><img class="brand-icon" src="../assets/home-icon.png" alt="" aria-hidden="true"><span data-i18n="app.title"></span></button></h1>
     <nav class="top-nav" data-i18n-aria="nav.label">
       <button type="button" class="is-active" data-view="search" data-i18n="nav.search" aria-current="page"></button>
       <button type="button" data-view="sources" data-i18n="nav.sources"></button>
@@ -59,7 +59,8 @@
           </button>
           <span class="field"><label for="second" data-i18n="search.second.label"></label><span class="input-wrap"><input id="second" autocomplete="off" data-i18n-aria="search.second.label" data-i18n-placeholder="search.second.placeholder" data-i18n-title="search.hint.compound" aria-describedby="search-help"><button type="button" class="clear" data-i18n-aria="search.clear">✕</button></span></span>
         </div>
-        <div class="boxes pattern" role="group" data-i18n-aria="search.pattern.label">
+        <div class="boxes pattern" role="group" data-i18n-aria="search.pattern.label" aria-describedby="pattern-file-note">
+          <p class="pattern-file-note" id="pattern-file-note" role="status"></p>
           <div class="pattern-builder-steps" id="pattern-builder-steps">
             <div class="pattern-step" data-step-index="0" data-step-id="step-0">
               <span class="field pattern-term-field"><label for="pattern-term-0" data-i18n="search.pattern.term_label" data-i18n-vars='{"n":1}'></label><span class="input-wrap"><input id="pattern-term-0" class="pattern-term-input" autocomplete="off" data-i18n-aria="search.pattern.term_label" data-i18n-vars='{"n":1}' data-i18n-placeholder="search.pattern.term_placeholder" data-i18n-title="search.hint.pattern" aria-describedby="search-help"><button type="button" class="clear" data-i18n-aria="search.clear">✕</button></span></span>
@@ -87,24 +88,52 @@
         </div>
       </div>
       <div class="pattern-options" id="pattern-options">
-        <div class="pattern-toolbar">
-          <label class="pattern-scope-control">
-            <span data-i18n="search.pattern.scope_label"></span>
-            <select id="pattern-scope">
-              <option value="sentence" selected data-i18n="search.pattern.scope_sentence"></option>
-              <option value="clause" data-i18n="search.pattern.scope_clause"></option>
-              <option value="window" data-i18n="search.pattern.scope_window"></option>
-            </select>
-            <input id="pattern-window" class="pattern-window-input is-hidden" type="number" min="1" step="1" value="20" inputmode="numeric" data-i18n-aria="search.pattern.window_aria">
-          </label>
-          <button type="button" class="open pattern-tool-btn" id="pattern-add-step" data-i18n="search.pattern.add_step"></button>
-          <button type="button" class="open pattern-tool-btn pattern-exclusion-btn" id="pattern-toggle-exclusions" aria-expanded="false" aria-controls="pattern-exclusions"><span data-i18n="search.pattern.exclusions_toggle"></span><span class="pattern-exclusion-count is-hidden" id="pattern-exclusion-count" aria-hidden="true"></span></button>
-          <div class="pattern-file-controls">
-            <button type="button" class="open" id="pattern-file-pick" data-i18n="search.pattern.pick_file"></button>
-            <span class="pattern-file-chip is-hidden" id="pattern-file-chip"><span id="pattern-file-label"></span><button type="button" class="link-button" id="pattern-file-clear" data-i18n="search.pattern.clear_file"></button></span>
-          </div>
+        <div class="reading-row">
+            <button type="button" class="open pattern-tool-btn" id="pattern-add-step" data-i18n="search.pattern.add_step"></button>
+          <button type="button" class="link-button" id="advanced-toggle" aria-controls="pattern-advanced" aria-expanded="false" data-i18n="workspace.advanced"></button>
+          <span id="advanced-active" data-i18n="workspace.active" hidden></span>
         </div>
-        <div class="pattern-exclusions is-hidden" id="pattern-exclusions"></div>
+        <div id="pattern-advanced" hidden>
+          <div class="pattern-toolbar">
+            <div class="pattern-scope-control">
+              <label for="pattern-scope" data-i18n="search.pattern.scope_label"></label>
+              <select id="pattern-scope">
+                <option value="sentence" selected data-i18n="search.pattern.scope_sentence"></option>
+                <option value="clause" data-i18n="search.pattern.scope_clause"></option>
+                <option value="window" data-i18n="search.pattern.scope_window"></option>
+              </select>
+              <input id="pattern-window" class="pattern-window-input is-hidden" type="number" min="1" step="1" value="20" inputmode="numeric" data-i18n-aria="search.pattern.window_aria">
+            </div>
+            <button type="button" class="open pattern-tool-btn pattern-exclusion-btn" id="pattern-toggle-exclusions" aria-expanded="false" aria-controls="pattern-exclusions"><span data-i18n="search.pattern.exclusions_toggle"></span><span class="pattern-exclusion-count is-hidden" id="pattern-exclusion-count" aria-hidden="true"></span></button>
+            <div class="pattern-file-controls">
+              <button type="button" class="open" id="pattern-file-pick" data-i18n="search.pattern.pick_file"></button>
+              <span class="pattern-file-chip is-hidden" id="pattern-file-chip"><span id="pattern-file-label"></span><button type="button" class="link-button" id="pattern-file-clear" data-i18n="search.pattern.clear_file"></button></span>
+            </div>
+          </div>
+          <div class="pattern-presets-bar" id="pattern-presets-bar">
+            <label class="pattern-preset-control">
+              <span data-i18n="search.pattern.presets_label"></span>
+              <select id="pattern-preset-select" data-i18n-aria="search.pattern.presets_label">
+                <option value="" data-i18n="search.pattern.preset_placeholder"></option>
+              </select>
+            </label>
+            <button type="button" class="open pattern-tool-btn" id="pattern-preset-load" data-i18n="search.pattern.preset_load" disabled></button>
+            <button type="button" class="open pattern-tool-btn" id="pattern-preset-save-toggle" aria-expanded="false" aria-controls="pattern-preset-save-row" data-i18n="search.pattern.preset_save"></button>
+            <button type="button" class="open pattern-tool-btn" id="pattern-preset-delete" data-i18n="search.pattern.preset_delete" disabled></button>
+          </div>
+          <div class="pattern-preset-save-row is-hidden" id="pattern-preset-save-row">
+            <input type="text" id="pattern-preset-name" maxlength="80" data-i18n-placeholder="search.pattern.preset_name_placeholder" data-i18n-aria="search.pattern.preset_name_aria">
+            <button type="button" class="open pattern-tool-btn" id="pattern-preset-save-confirm" data-i18n="search.pattern.preset_confirm"></button>
+            <button type="button" class="open pattern-tool-btn" id="pattern-preset-save-cancel" data-i18n="dialog.cancel"></button>
+          </div>
+          <p class="status is-hidden" id="pattern-preset-status" role="status" aria-live="polite"></p>
+          <div id="pattern-preview" class="reading-row" hidden>
+            <input readonly id="expression" data-i18n-aria="reading.expression">
+            <button type="button" class="open" id="copy-pattern" data-i18n="reading.copy"></button>
+            <span role="status" id="copy-status"></span>
+          </div>
+          <div class="pattern-exclusions is-hidden" id="pattern-exclusions"></div>
+        </div>
       </div>
       <div class="search-actions">
         <button type="button" class="source-help mode-help" id="mode-help" data-i18n-aria="search.mode" aria-controls="source-guide" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle class="info-disc" cx="12" cy="12" r="9"/><path class="info-mark" d="M12 9v.01M12 12v5"/></svg></button>
@@ -112,6 +141,7 @@
       </div>
       <div class="search-meta">
         <p class="visually-hidden" id="search-help"></p>
+        <p id="search-validation-detail" hidden></p>
         <div class="search-scope" id="search-scope" role="group" aria-labelledby="search-scope-label">
           <span class="scope-label" id="search-scope-label"></span>
           <ul class="scope-list" id="search-scope-list"></ul>
@@ -123,14 +153,16 @@
 
     <div class="review-entry">
       <button type="button" class="link-button" id="review-open" data-i18n="review.open"></button>
+      <button type="button" class="link-button" id="paste-compare-open" data-i18n="paste.open"></button>
       <span id="review-feedback" role="status"></span>
+    </div>
+    <div id="query-strip" class="reading-row">
+      <span id="submitted-query" lang="und"></span>
+      <button type="button" class="link-button" id="fold-search" aria-controls="search" aria-expanded="true" data-i18n="reading.fold"></button>
     </div>
     <div class="results-bar is-hidden" id="results-bar">
       <button type="button" class="search-stop is-hidden" id="search-stop" aria-controls="panels" data-i18n="search.stop"></button>
-      <button type="button" class="link-button" id="results-clear" aria-controls="panels" data-i18n="search.reset"></button>
-      <button type="button" class="link-button" id="review-save-search" data-i18n="review.save_search" disabled></button>
       <p class="status" id="status" role="status" aria-live="polite"></p>
-      <button type="button" class="link-button batch-details is-hidden" id="batch-details" data-i18n="batch.details"></button>
       <label class="sort"><span data-i18n="sort.label"></span>
         <select id="sort">
           <option value="source" data-i18n="sort.source"></option>
@@ -138,21 +170,55 @@
           <option value="era-desc" data-i18n="sort.era_desc"></option>
         </select>
       </label>
-      <div class="results-export" id="results-export">
-        <label class="export-format"><span data-i18n="export.format.label"></span>
-          <select id="export-format">
-            <option value="csv" data-i18n="export.format.csv"></option>
-            <option value="jsonl" data-i18n="export.format.jsonl"></option>
-          </select>
-        </label>
-        <button type="button" class="open" id="export-results" data-i18n="export.button" aria-describedby="export-status"></button>
+      <div class="result-toggles">
+        <button type="button" class="link-button" id="view-toggle" aria-controls="reading-tools" aria-expanded="false" data-i18n="workspace.view"></button>
+        <button type="button" class="link-button" id="more-toggle" aria-controls="result-actions" aria-expanded="false" data-i18n="workspace.more"></button>
+      </div>
+      <div id="reading-tools" class="reading-row" hidden>
+        <button type="button" class="link-button" id="focus-reading" data-i18n="workspace.focus"></button>
+        <label><input type="checkbox" id="keep-search"><span data-i18n="workspace.keep"></span></label>
+        <select id="reading-view" data-i18n-aria="reading.view">
+          <option value="cards" data-i18n="reading.cards"></option>
+          <option value="compact" data-i18n="reading.compact"></option>
+          <option value="first" data-i18n="reading.first"></option>
+          <option value="second" data-i18n="reading.second"></option>
+        </select>
+        <select id="reading-source" hidden data-i18n-aria="reading.source"><option value="" data-i18n="reading.all"></option></select>
+        <details>
+          <summary data-i18n="reading.settings"></summary>
+          <div class="reading-row">
+            <label><span data-i18n="reading.size"></span><input type="range" id="reading-size" min="16" max="36" value="20"><output for="reading-size">20</output></label>
+            <label><span data-i18n="reading.spacing"></span><input type="range" id="reading-spacing" min="1.4" max="2.6" step=".05" value="1.85"></label>
+            <label><input type="checkbox" id="reading-sans"><span data-i18n="reading.sans"></span></label>
+            <label><input type="checkbox" id="reading-context" checked><span data-i18n="reading.context"></span></label>
+            <label><input type="checkbox" id="reading-slots"><span data-i18n="workspace.expand"></span></label>
+            <label><input type="checkbox" id="reading-color" checked><span data-i18n="reading.color"></span></label>
+            <label><input type="checkbox" id="reading-split"><span data-i18n="reading.split"></span></label>
+          </div>
+        </details>
+      </div>
+      <div id="result-actions" class="reading-row" hidden>
+        <button type="button" class="link-button" id="review-save-search" data-i18n="review.save_search" disabled></button>
+        <button type="button" class="link-button batch-details is-hidden" id="batch-details" data-i18n="batch.details"></button>
+        <div class="results-export" id="results-export">
+          <label class="export-format"><span data-i18n="export.format.label"></span>
+            <select id="export-format">
+              <option value="csv" data-i18n="export.format.csv"></option>
+              <option value="jsonl" data-i18n="export.format.jsonl"></option>
+            </select>
+          </label>
+          <button type="button" class="open" id="export-results" data-i18n="export.button" aria-describedby="export-status"></button>
+      </div>
+      <button type="button" class="link-button" id="results-clear" aria-controls="panels" data-i18n="search.reset"></button>
       </div>
       <p class="status is-hidden" id="export-status" role="status" aria-live="polite"></p>
       <p class="status is-error is-hidden" id="sort-status" role="status" aria-live="polite"></p>
     </div>
     <p id="selection-notice" class="selection-notice is-hidden" role="status" aria-live="polite"></p>
-    <!-- One panel per searched source: two side by side, three in a row, four as 田. -->
-    <div class="panels" id="panels"></div>
+    <button type="button" class="open" hidden id="exit-reading" data-i18n="workspace.exit"></button>
+    <div id="reading-area">
+      <div class="panels" id="panels"></div>
+    </div>
   </section>
 
   <section class="view view-workspace is-hidden" id="view-sources" aria-labelledby="sources-title">
@@ -178,6 +244,59 @@
         </div>
       </div>
       <p class="local-status" id="local-status" role="status" aria-live="polite"></p>
+      <details class="local-norm-panel" id="local-norm-panel">
+        <summary data-i18n="norm.heading"></summary>
+        <p class="local-norm-note" data-i18n="norm.note"></p>
+        <div class="local-norm-grid">
+          <label class="local-norm-field">
+            <span data-i18n="norm.variation_selectors"></span>
+            <select id="norm-variation-selectors">
+              <option value="keep" data-i18n="norm.keep"></option>
+              <option value="delete" data-i18n="norm.delete"></option>
+            </select>
+          </label>
+          <label class="local-norm-field">
+            <span data-i18n="norm.whitespace"></span>
+            <select id="norm-whitespace">
+              <option value="keep" data-i18n="norm.keep"></option>
+              <option value="delete" data-i18n="norm.delete"></option>
+            </select>
+          </label>
+          <label class="local-norm-field">
+            <span data-i18n="norm.line_breaks"></span>
+            <select id="norm-line-breaks">
+              <option value="delete" data-i18n="norm.delete"></option>
+              <option value="keep" data-i18n="norm.keep"></option>
+            </select>
+          </label>
+          <label class="local-norm-field">
+            <span data-i18n="norm.notes"></span>
+            <select id="norm-notes">
+              <option value="barrier" data-i18n="norm.barrier"></option>
+              <option value="join" data-i18n="norm.join"></option>
+            </select>
+          </label>
+          <label class="local-norm-field">
+            <span data-i18n="norm.note_open"></span>
+            <input type="text" id="norm-note-open" maxlength="8" autocomplete="off" data-i18n-placeholder="norm.note_open_placeholder">
+          </label>
+          <label class="local-norm-field">
+            <span data-i18n="norm.note_close"></span>
+            <input type="text" id="norm-note-close" maxlength="8" autocomplete="off" data-i18n-placeholder="norm.note_close_placeholder">
+          </label>
+        </div>
+        <div class="local-norm-variants">
+          <span class="local-norm-variants-label" data-i18n="norm.variants_label"></span>
+          <span class="local-norm-variants-name" id="norm-variants-name" data-i18n="norm.variants_none"></span>
+          <button type="button" class="open" id="norm-variants-pick" data-i18n="norm.variants_pick"></button>
+          <button type="button" class="link-button is-hidden" id="norm-variants-clear" data-i18n="norm.variants_clear"></button>
+        </div>
+        <div class="local-norm-actions">
+          <button type="button" class="go" id="norm-apply" data-i18n="norm.apply"></button>
+          <button type="button" class="open" id="norm-reset" data-i18n="norm.reset"></button>
+        </div>
+        <p class="status is-hidden" id="norm-status" role="status" aria-live="polite"></p>
+      </details>
     </section>
     <section class="view-section">
       <h3 data-i18n="sources.online"></h3>
@@ -197,13 +316,13 @@
       <div class="source-workspace" id="source-workspace">
         <div class="source-guide-layout" id="source-guide-layout">
           <div class="source-chips" id="source-chips"></div>
-          <aside class="source-guide is-hidden" id="source-guide" popover="manual" role="region" aria-labelledby="source-guide-title">
+          <aside class="source-guide is-hidden" id="source-guide" popover="manual" role="region" aria-labelledby="source-guide-title" tabindex="-1">
             <header class="source-guide-head">
               <p data-i18n="source.help"></p>
               <button type="button" class="open source-guide-close" id="source-guide-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button>
             </header>
             <div class="source-guide-scroll">
-              <h4 id="source-guide-title" tabindex="-1"></h4>
+              <div id="source-guide-title" role="heading" aria-level="4" tabindex="-1"></div>
               <div class="source-guide-content">
               <div class="source-guide-body" id="source-guide-body"></div>
               <p class="external-find is-hidden" id="source-guide-official"><a class="link-button" id="source-guide-link" href="#" target="_blank" rel="noopener" data-i18n="source.official_link"></a></p>
@@ -226,6 +345,9 @@
     <div class="import-menu">
       <button type="button" class="import-row" id="import-originals">
         <span class="import-row-text"><strong data-i18n="import.originals"></strong><span data-i18n="import.originals.help"></span></span>
+      </button>
+      <button type="button" class="import-row" id="import-word">
+        <span class="import-row-text"><strong data-i18n="import.word"></strong><span data-i18n="import.word.help"></span></span>
       </button>
       <div class="import-history">
         <h3 class="import-subhead" id="external-history-heading"><button type="button" class="import-row import-row-secondary import-row-history" id="external-history-open" aria-haspopup="dialog" aria-controls="external-history-dialog" disabled><span data-i18n="external.history.title"></span><span class="import-chev" aria-hidden="true">›</span></button></h3>
@@ -319,11 +441,11 @@
   <details class="dialog-help">
     <summary data-i18n="ctp.key.optional"></summary>
     <p data-i18n="ctp.key.help"></p>
-    <label class="ctp-field"><span data-i18n="ctp.key"></span>
+    <div class="ctp-field"><label for="ctp-key" data-i18n="ctp.key"></label>
       <input type="password" id="ctp-key" autocomplete="off" data-i18n-placeholder="ctp.key.placeholder">
       <button type="button" class="open" id="ctp-key-save" data-i18n="ctp.key.save"></button>
-    </label>
-    <p class="ctp-key-state" id="ctp-key-state"></p>
+    </div>
+    <p class="ctp-key-state" id="ctp-key-state" role="status" aria-live="polite" aria-atomic="true"></p>
   </details>
   <p class="ctp-status" id="ctp-status" role="status" aria-live="polite"></p>
   </div>
@@ -356,7 +478,7 @@
     <p class="external-find is-hidden" id="external-find"><a class="link-button" id="external-find-link" href="https://www.gutenberg.org/ebooks/" data-i18n="external.find"></a></p>
     <div class="external-file-field is-hidden" id="external-file-field">
       <button type="button" class="open" id="external-file" data-i18n="external.file"></button>
-      <p class="external-file-name" id="external-file-name"></p>
+      <p class="external-file-name" id="external-file-name" role="status" aria-live="polite" aria-atomic="true"></p>
     </div>
   </div>
   <div class="external-rise-fields is-hidden" id="external-rise-fields">
@@ -367,7 +489,7 @@
       <span class="external-rise-pager-title" aria-hidden="true"></span>
       <div class="external-rise-nav">
         <button type="button" class="open external-pager-btn" id="external-rise-book-prev" data-i18n-aria="external.rise.prev_books" data-i18n-title="external.rise.prev_books"><svg class="arrow-icon is-prev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-arrow"/></svg></button>
-        <span class="step-hint external-pager-label" id="external-rise-book-page"></span>
+        <span class="step-hint external-pager-label" id="external-rise-book-page" role="status" aria-live="polite" aria-atomic="true"></span>
         <button type="button" class="open external-pager-btn" id="external-rise-book-next" data-i18n-aria="external.rise.next_books" data-i18n-title="external.rise.next_books"><svg class="arrow-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-arrow"/></svg></button>
       </div>
     </div>
@@ -378,7 +500,7 @@
       <span class="external-rise-pager-title" data-i18n="external.rise.range"></span>
       <div class="external-rise-nav" id="external-rise-range-nav">
         <button type="button" class="open external-pager-btn" id="external-rise-range-prev" data-i18n-aria="external.rise.prev_range" data-i18n-title="external.rise.prev_range"><svg class="arrow-icon is-prev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-arrow"/></svg></button>
-        <span class="step-hint external-pager-label" id="external-rise-range-label"></span>
+        <span class="step-hint external-pager-label" id="external-rise-range-label" role="status" aria-live="polite" aria-atomic="true"></span>
         <button type="button" class="open external-pager-btn" id="external-rise-range-next" data-i18n-aria="external.rise.next_range" data-i18n-title="external.rise.next_range"><svg class="arrow-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-arrow"/></svg></button>
       </div>
     </div>
@@ -406,7 +528,7 @@
     <label class="ctp-field"><span data-i18n="external.edition"></span><input id="external-edition" autocomplete="off"></label>
     <label class="ctp-field"><span data-i18n="external.unit"></span><select id="external-unit"></select></label>
     <p class="external-include-row"><label><input type="checkbox" id="external-include"> <span data-i18n="external.include"></span></label> <button type="button" class="link-button" id="external-all" data-i18n="external.all"></button></p>
-    <p class="step-hint" id="external-selected"></p>
+    <p class="step-hint" id="external-selected" role="status" aria-live="polite" aria-atomic="true"></p>
     <div id="external-range" class="is-hidden">
       <p class="step-hint" data-i18n="external.range.help"></p>
       <div class="ctp-field"><label for="external-from" data-i18n="external.range.from"></label><input type="number" id="external-from" min="1" step="1"><label for="external-to" data-i18n="external.range.to"></label><input type="number" id="external-to" min="1" step="1"><button type="button" class="open" id="external-range-select" data-i18n="external.range.select"></button></div>
@@ -499,7 +621,7 @@
     <h2 class="dialog-title" id="batch-title" data-i18n="batch.title"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
-  <div class="dialog-scroll">
+  <div class="dialog-scroll" id="batch-report-scroll" tabindex="0" role="region" aria-labelledby="batch-title">
   <p class="dialog-body" id="batch-summary"></p>
   <p class="dialog-body batch-load is-hidden" id="batch-load"></p>
   <ul class="batch-items" id="batch-items"></ul>
@@ -533,14 +655,38 @@
     </div>
     <section aria-labelledby="review-candidates-heading">
       <h3 id="review-candidates-heading" data-i18n="review.candidates"></h3>
-      <p><button type="button" class="open" id="review-compare" data-i18n="review.compare" disabled></button></p>
+      <div class="review-filters" id="review-filters">
+        <input type="search" id="review-filter-query" class="review-filter-query" maxlength="200" data-i18n-placeholder="review.filter_query_placeholder" data-i18n-aria="review.filter_query_aria">
+        <select id="review-filter-source" data-i18n-aria="review.filter_source_aria">
+          <option value="" data-i18n="review.filter_all_sources"></option>
+        </select>
+        <select id="review-filter-status" data-i18n-aria="review.filter_status_aria">
+          <option value="" data-i18n="review.filter_all_statuses"></option>
+          <option value="unreviewed" data-i18n="review.unreviewed"></option>
+          <option value="keep" data-i18n="review.keep"></option>
+          <option value="exclude" data-i18n="review.exclude"></option>
+        </select>
+        <label class="review-filter-check">
+          <input type="checkbox" id="review-filter-notes">
+          <span data-i18n="review.filter_notes_only"></span>
+        </label>
+        <button type="button" class="link-button is-hidden" id="review-filter-clear" data-i18n="review.filter_clear"></button>
+        <span class="review-filter-summary" id="review-filter-summary" role="status" aria-live="polite" aria-atomic="true"></span>
+      </div>
+      <div class="review-selection-actions">
+        <button type="button" class="open" id="review-compare" data-i18n="review.compare" disabled></button>
+        <button type="button" class="open" id="review-export" data-i18n="review.export" disabled></button>
+      </div>
       <div class="review-list" id="review-candidates"></div>
       <div class="review-pager is-hidden" id="review-pager">
         <button type="button" class="open" id="review-prev-page" data-i18n="review.prev_page"></button>
-        <span class="review-page-info" id="review-page-info"></span>
+        <span class="review-page-info" id="review-page-info" role="status" aria-live="polite" aria-atomic="true"></span>
         <button type="button" class="open" id="review-next-page" data-i18n="review.next_page"></button>
       </div>
-      <p><button type="button" class="open" id="review-export" data-i18n="review.export" disabled></button></p>
+      <p class="review-notebook-actions">
+        <button type="button" class="open" id="review-backup-export" data-i18n="review.backup_export"></button>
+        <button type="button" class="open" id="review-backup-import" data-i18n="review.backup_import"></button>
+      </p>
     </section>
     <section aria-labelledby="review-searches-heading">
       <h3 id="review-searches-heading" data-i18n="review.searches"></h3>
@@ -554,7 +700,104 @@
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
   <div class="dialog-scroll">
+    <div class="review-compare-toolbar is-hidden" id="review-compare-toolbar">
+      <div class="review-compare-options" id="review-compare-options">
+        <label class="review-compare-option">
+          <input type="checkbox" id="review-compare-ignore-punct">
+          <span data-i18n="review.compare_ignore_punct"></span>
+        </label>
+        <label class="review-compare-option">
+          <input type="checkbox" id="review-compare-variants" disabled>
+          <span data-i18n="review.compare_group_variants"></span>
+        </label>
+        <span class="review-compare-variant-controls">
+          <button type="button" class="link-button" id="review-compare-pick-variants" data-i18n="review.compare_load_variants"></button>
+          <button type="button" class="link-button is-hidden" id="review-compare-clear-variants" data-i18n="review.compare_clear_variants"></button>
+          <span class="review-compare-variant-name is-hidden" id="review-compare-variant-name"></span>
+        </span>
+        <span class="review-compare-export-controls">
+          <button type="button" class="open" id="review-compare-export-md" data-i18n="review.compare_export_md" disabled></button>
+          <button type="button" class="open" id="review-compare-export-csv" data-i18n="review.compare_export_csv" disabled></button>
+        </span>
+      </div>
+      <p class="review-compare-summary" id="review-compare-summary" role="status"></p>
+      <p class="review-compare-export-status is-hidden" id="review-compare-export-status" role="status" aria-live="polite"></p>
+      <div class="review-compare-legend is-hidden" id="review-compare-legend">
+        <span class="diff-legend-item"><span class="diff-swatch diff-del" aria-hidden="true"></span><span id="review-compare-legend-del-label" data-i18n="review.compare_legend_left"></span></span>
+        <span class="diff-legend-item"><span class="diff-swatch diff-ins" aria-hidden="true"></span><span id="review-compare-legend-ins-label" data-i18n="review.compare_legend_right"></span></span>
+        <span class="diff-legend-item is-hidden" id="review-compare-legend-variant"><span class="diff-swatch diff-var" aria-hidden="true"></span><span id="review-compare-legend-var-label" data-i18n="review.compare_legend_variant"></span></span>
+        <span class="diff-legend-item is-hidden" id="review-compare-legend-ignored"><span class="diff-swatch diff-ign" aria-hidden="true"></span><span id="review-compare-legend-ign-label" data-i18n="review.compare_legend_ignored"></span></span>
+      </div>
+    </div>
     <div class="review-comparison" id="review-comparison"></div>
+    <section class="review-compare-sites is-hidden" id="review-compare-sites" aria-labelledby="review-compare-sites-heading">
+      <h3 class="review-compare-sites-heading" id="review-compare-sites-heading"></h3>
+      <p class="review-compare-sites-note is-hidden" id="review-compare-sites-note"></p>
+      <div class="review-compare-sites-wrap" id="review-compare-sites-wrap" tabindex="0" role="region" aria-labelledby="review-compare-sites-heading"></div>
+    </section>
+  </div>
+</dialog>
+<dialog class="source-dialog" id="paste-compare-dialog" aria-labelledby="paste-compare-heading">
+  <div class="dialog-head">
+    <h2 class="dialog-title" id="paste-compare-heading" data-i18n="paste.open"></h2>
+    <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
+  </div>
+  <div class="dialog-scroll">
+    <p class="paste-compare-intro" data-i18n="paste.intro"></p>
+    <div class="paste-compare-inputs">
+      <label class="paste-compare-slot">
+        <span class="review-compare-badge is-base" data-i18n="review.compare_slot_base" data-i18n-vars='{"n":1}'></span>
+        <textarea class="paste-compare-text" lang="lzh" rows="5" spellcheck="false"></textarea>
+      </label>
+      <label class="paste-compare-slot">
+        <span class="review-compare-badge" data-i18n="review.compare_slot_witness" data-i18n-vars='{"n":2}'></span>
+        <textarea class="paste-compare-text" lang="lzh" rows="5" spellcheck="false"></textarea>
+      </label>
+      <label class="paste-compare-slot">
+        <span class="review-compare-badge" data-i18n="review.compare_slot_witness" data-i18n-vars='{"n":3}'></span>
+        <textarea class="paste-compare-text" lang="lzh" rows="5" spellcheck="false"></textarea>
+      </label>
+      <label class="paste-compare-slot">
+        <span class="review-compare-badge" data-i18n="review.compare_slot_witness" data-i18n-vars='{"n":4}'></span>
+        <textarea class="paste-compare-text" lang="lzh" rows="5" spellcheck="false"></textarea>
+      </label>
+    </div>
+    <div class="review-compare-toolbar">
+      <div class="review-compare-options">
+        <button type="button" class="go" id="paste-compare-run" data-i18n="paste.run"></button>
+        <label class="review-compare-option">
+          <input type="checkbox" id="paste-compare-ignore-punct">
+          <span data-i18n="review.compare_ignore_punct"></span>
+        </label>
+        <label class="review-compare-option">
+          <input type="checkbox" id="paste-compare-variants" disabled>
+          <span data-i18n="review.compare_group_variants"></span>
+        </label>
+        <span class="review-compare-variant-controls">
+          <button type="button" class="link-button" id="paste-compare-pick-variants" data-i18n="review.compare_load_variants"></button>
+          <button type="button" class="link-button is-hidden" id="paste-compare-clear-variants" data-i18n="review.compare_clear_variants"></button>
+          <span class="review-compare-variant-name is-hidden" id="paste-compare-variant-name"></span>
+        </span>
+        <span class="review-compare-export-controls">
+          <button type="button" class="open" id="paste-compare-export-md" data-i18n="review.compare_export_md" disabled></button>
+          <button type="button" class="open" id="paste-compare-export-csv" data-i18n="review.compare_export_csv" disabled></button>
+        </span>
+      </div>
+      <p class="review-compare-summary" id="paste-compare-summary" role="status"></p>
+      <p class="review-compare-export-status is-hidden" id="paste-compare-export-status" role="status" aria-live="polite"></p>
+      <div class="review-compare-legend is-hidden" id="paste-compare-legend">
+        <span class="diff-legend-item"><span class="diff-swatch diff-del" aria-hidden="true"></span><span id="paste-compare-legend-del-label" data-i18n="review.compare_legend_left"></span></span>
+        <span class="diff-legend-item"><span class="diff-swatch diff-ins" aria-hidden="true"></span><span id="paste-compare-legend-ins-label" data-i18n="review.compare_legend_right"></span></span>
+        <span class="diff-legend-item is-hidden" id="paste-compare-legend-variant"><span class="diff-swatch diff-var" aria-hidden="true"></span><span id="paste-compare-legend-var-label" data-i18n="review.compare_legend_variant"></span></span>
+        <span class="diff-legend-item is-hidden" id="paste-compare-legend-ignored"><span class="diff-swatch diff-ign" aria-hidden="true"></span><span id="paste-compare-legend-ign-label" data-i18n="review.compare_legend_ignored"></span></span>
+      </div>
+    </div>
+    <div class="review-comparison" id="paste-comparison"></div>
+    <section class="review-compare-sites is-hidden" id="paste-compare-sites" aria-labelledby="paste-compare-sites-heading">
+      <h3 class="review-compare-sites-heading" id="paste-compare-sites-heading"></h3>
+      <p class="review-compare-sites-note is-hidden" id="paste-compare-sites-note"></p>
+      <div class="review-compare-sites-wrap" id="paste-compare-sites-wrap" tabindex="0" role="region" aria-labelledby="paste-compare-sites-heading"></div>
+    </section>
   </div>
 </dialog>
 <dialog class="source-dialog" id="export-overwrite-dialog" aria-labelledby="export-overwrite-title" aria-describedby="export-overwrite-message">
@@ -576,9 +819,27 @@
   <div class="dialog-head"><h2 id="link-error-title" class="dialog-title" data-i18n="error.open_link"></h2><form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form></div>
   <div class="dialog-scroll"><p data-i18n="link.copy_hint"></p><input id="link-error-address" class="link-error-address" readonly data-i18n-aria="link.address"></div>
 </dialog>
+<dialog class="source-dialog local-context-dialog" id="local-context-dialog" aria-labelledby="local-context-title">
+  <div class="dialog-head">
+    <h2 id="local-context-title" class="dialog-title"></h2>
+    <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
+  </div>
+  <div class="dialog-scroll">
+    <p class="local-context-meta" id="local-context-meta"></p>
+    <p class="local-context-note" data-i18n="context.verbatim_note"></p>
+    <p class="status is-hidden" id="local-context-status" role="status" aria-live="polite"></p>
+    <p class="local-context-expand"><button type="button" class="open is-hidden" id="local-context-more-before" data-i18n="context.more_before"></button></p>
+    <div class="local-context-body" id="local-context-body" tabindex="0" role="region" data-i18n-aria="context.body_label"><span lang="lzh" id="local-context-before"></span><mark lang="lzh" class="local-context-match" id="local-context-match"></mark><span lang="lzh" id="local-context-after"></span></div>
+    <p class="local-context-expand"><button type="button" class="open is-hidden" id="local-context-more-after" data-i18n="context.more_after"></button></p>
+  </div>
+</dialog>
 <template id="panel">
   <section class="panel">
     <header class="panel-head"><h2 class="panel-title"></h2><p class="panel-query is-hidden"><span class="query-mode"></span><span class="query-value" lang="und"></span></p><p class="panel-status" role="status"></p><button type="button" class="link-button source-retry is-hidden" data-i18n="search.retry_source" data-i18n-title="search.retry_source_hint"></button></header>
+    <div class="panel-sort-scope is-hidden">
+      <span class="panel-sort-note" role="status"></span>
+      <button type="button" class="link-button panel-sort-toggle is-hidden"></button>
+    </div>
     <div class="panel-continuation is-hidden">
       <p class="continuation-scope" data-i18n="itkc.scope_hint"></p>
       <div class="continuation-body">
@@ -616,11 +877,15 @@
   <article class="card">
     <header><span class="num"></span><a class="src" href="#"></a><span class="era"></span><span class="pattern-id is-hidden"></span><span class="reasons"></span></header>
     <p class="text" lang="lzh"><span class="ctx before" lang="lzh"></span><span class="seg" lang="lzh"></span><span class="ctx after" lang="lzh"></span></p>
-    <p class="citation is-hidden"></p>
-    <footer><span class="slot a"><span class="slot-label"></span><span class="v" lang="lzh"></span></span><span class="slot b"><span class="slot-label"></span><span class="v" lang="lzh"></span></span></footer>
+    <details class="card-details">
+      <summary data-i18n-title="workspace.details"></summary>
+      <p class="citation is-hidden"></p>
+      <footer><span class="slot a"><span class="slot-label"></span><span class="v" lang="lzh"></span></span><span class="slot b"><span class="slot-label"></span><span class="v" lang="lzh"></span></span></footer>
+    </details>
   </article>
 </template>
 <script src="app.js"></script>
 <script src="review.js"></script>
+<script src="reading.js"></script>
 </body>
 </html>

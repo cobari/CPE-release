@@ -75,15 +75,15 @@
     </nav>
     <section class="sub-hero">
       <h1>AI 앱에서 CPE로 한문 자료 검색하기</h1>
-      <p class="lead">CPE를 AI 앱에 연결하면 대화하면서 내 컴퓨터의 텍스트와 19개 온라인 한문 DB를 검색할 수 있습니다.</p>
+      <p class="lead">CPE를 AI 앱에 연결하면 대화하면서 내 컴퓨터의 텍스트와 21개 온라인 한문 DB를 검색할 수 있습니다.</p>
       <p class="meta-note">기본 설정에서는 출처와 자료 정보만 AI 앱에 전달됩니다. 원문이나 발췌문을 전달하려면 자료원별로 직접 허용해야 합니다.</p>
       <nav class="jump-nav" aria-label="이 페이지의 목차"><a href="#mcp-windows-config">Windows 빠른 연결</a><a href="#mcp-startup-flags">원문 전달 허용 설정</a><a href="#mcp-source-faq">자주 묻는 질문</a><a href="#tools">AI 앱에서 쓸 수 있는 기능 (20가지)</a><a href="#mcp-advanced">고급 안내 (Python·uv)</a><a href="#publication">유의사항</a></nav>
     </section>
     <section>
       <h2 id="mcp-windows-config">Windows 실행 파일로 바로 연결하기</h2>
       <div class="prose-card">
-        <p>Python을 따로 설치하지 않아도 Windows용 실행 파일 <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a>만 다운로드하면 AI 앱에 바로 연결할 수 있습니다.</p>
-        <p><a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>에서는 <code>Developer → Edit Config</code>에서, <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a>에서는 <code>mcp.json</code>에서, <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a>에서는 Cascade MCP 설정에서 설정 파일을 엽니다. 아래 예시에서 파일 경로만 내 컴퓨터 경로로 바꾸어 붙여 넣고 AI 앱을 다시 시작하세요(이미 <code>mcpServers</code>가 있으면 그 안에 <code>cpe</code> 항목만 추가합니다).</p>
+        <p>Python을 따로 설치하지 않아도 Windows용 실행 파일 <a href="https://github.com/cobari/CPE-release/releases/download/v4.0/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v4.0)</a>만 다운로드하면 AI 앱에 바로 연결할 수 있습니다.</p>
+        <p><a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>에서는 <code>Developer → Edit Config</code>에서, <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a>에서는 <code>mcp.json</code>에서, <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a>에서는 Cascade MCP 설정에서 설정 파일을 엽니다. 아래 예시의 실행 파일과 폴더 경로를 실제 경로로 바꾸고, 결과를 저장할 폴더를 미리 만든 뒤 AI 앱을 다시 시작하세요(이미 <code>mcpServers</code>가 있으면 그 안에 <code>cpe</code> 항목만 추가합니다).</p>
         <button type="button" class="copy-code" hidden data-success="복사됨" data-fallback="직접 선택해 복사하세요">코드 복사</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
@@ -106,20 +106,24 @@
         <table class="data-table">
           <thead><tr><th>설정 옵션</th><th>허용되는 동작</th><th>주의할 점</th></tr></thead>
           <tbody>
-            <tr><td><code>--allow-source-text 자료원</code></td><td>지정한 자료원의 원문이나 발췌문을 AI 앱에 전달합니다(여러 번 지정 가능: <code>local</code>–<code>local4</code>, 19개 온라인 DB 이름, <code>docusky:DB명</code>, <code>import:제공처</code>). 전체 일괄 허용(<code>all</code>)은 지원하지 않습니다.</td><td>사용자가 직접 허용한 경우에만 제공되며, 저작권 이용 허가나 AI 서비스의 데이터 미보관을 보증하지 않습니다.</td></tr>
-            <tr><td><code>--enable-online 자료원</code></td><td>선택한 온라인 DB에 검색 요청을 보낼 수 있게 허용합니다(<code>all</code>, <code>docusky:DB명</code> 또는 19개 온라인 DB 이름).</td><td>검색 접속만 허용하며, 발췌 본문까지 전달하려면 <code>--allow-source-text</code>를 함께 지정해야 합니다.</td></tr>
+            <tr><td><code>--allow-source-text 자료원</code></td><td>지정한 자료원의 원문이나 발췌문을 AI 앱에 전달합니다(여러 번 지정 가능: <code>local</code>–<code>local4</code>, 21개 온라인 DB 이름, <code>docusky:DB명</code>, <code>import:제공처</code>). 전체 일괄 허용(<code>all</code>)은 지원하지 않습니다.</td><td>사용자가 직접 허용한 경우에만 제공되며, 저작권 이용 허가나 AI 서비스의 데이터 미보관을 보증하지 않습니다.</td></tr>
+            <tr><td><code>--enable-online 자료원</code></td><td>선택한 온라인 DB에 검색 요청을 보낼 수 있게 허용합니다(<code>all</code>, <code>docusky:DB명</code> 또는 21개 온라인 DB 이름).</td><td>검색 접속만 허용하며, 발췌 본문까지 전달하려면 <code>--allow-source-text</code>를 함께 지정해야 합니다.</td></tr>
             <tr><td><code>--enable-import 제공처</code></td><td>자료 가져오기 기능을 실행하고 진행 상태와 목록 정보를 조회할 수 있게 합니다.</td><td><code>import:제공처</code> 허용 없이는 가져온 원문 본문을 전달하지 않습니다.</td></tr>
             <tr><td><code>--read-root / --write-root</code></td><td>AI 앱이 파일을 읽거나 결과를 저장할 수 있는 폴더 범위를 제한합니다(허용 폴더 밖 링크 접근 차단).</td><td>폴더 읽기 권한만으로 원문 본문이 자동 전달되지는 않습니다.</td></tr>
           </tbody>
         </table>
       </div>
+      <p>ITKC 또는 전체 자료원(all)을 선택하면 요청 기록을 저장할 파일 경로도 지정하세요. <code>"--itkc-log", "itkc-requests.jsonl"</code></p>
     </section>
     <section aria-labelledby="mcp-source-faq">
       <h2 id="mcp-source-faq">AI 앱에서 검색할 때 자주 묻는 질문</h2>
       <div class="faq-list">
         <article class="faq-item">
-          <h3>AI 앱에 출처만 표시되고 원문 발췌가 보이지 않는 이유는 무엇인가요?</h3>
-          <p>CPE는 기본 설정에서 출처와 자료 정보만 전달합니다. 먼저 AI 앱에서 활성화된 자료원과 지원 방식을 확인한 뒤, 예를 들어 CBETA 발췌문을 받으려면 설정의 <code>args</code>에 <code>--enable-online cbeta</code>(온라인 검색 허용)와 <code>--allow-source-text cbeta</code>(발췌 본문 전달 허용)를 함께 넣으세요.</p>
+          <h3 id="cbeta-config">AI 앱에 출처만 표시되고 원문 발췌가 보이지 않는 이유는 무엇인가요?</h3>
+          <p>처음에는 출처와 자료 정보만 표시됩니다. CBETA 검색과 발췌문 전달을 모두 허용하려면 설정 파일의 <code>args</code> 목록에 아래 네 항목을 추가하세요. 기존 항목 뒤에는 쉼표를 넣으세요.</p>
+          <button type="button" class="copy-code" hidden data-success="복사됨" data-fallback="직접 선택해 복사하세요">코드 복사</button>
+          <pre class="code-block" tabindex="0" role="region" aria-labelledby="cbeta-config"><code>"--enable-online", "cbeta",
+"--allow-source-text", "cbeta"</code></pre>
         </article>
         <article class="faq-item">
           <h3>CBETA와 일본 국립국회도서관(NDL) 결과는 어떻게 확인하나요?</h3>
@@ -199,7 +203,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <aside class="cta-band">
       <div>
         <h2>연동 DB와 문형 검색 방법도 함께 확인하세요</h2>
-        <p>일반 프로그램과 AI 앱이 공통으로 사용하는 19개 온라인 DB의 제약과 문형 검색 방법을 살펴볼 수 있습니다.</p>
+        <p>일반 프로그램과 AI 앱이 공통으로 사용하는 21개 온라인 DB의 제약과 문형 검색 방법을 살펴볼 수 있습니다.</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../ko/">다운로드·개요</a>
@@ -209,7 +213,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     </aside>
   </main>
   <footer class="site-foot">
-    <p>버전 3.3(태그 v3.3). MIT 라이선스. 연결하는 기관이나 데이터베이스와 관계없는 개인 프로젝트입니다. 데이터베이스의 원문 묶음, 현대 번역, API 원본 응답은 들어 있지 않습니다.</p>
+    <p>버전 4.0(태그 v4.0). MIT 라이선스. 연결하는 기관이나 데이터베이스와 관계없는 개인 프로젝트입니다. 데이터베이스의 원문 묶음, 현대 번역, API 원본 응답은 들어 있지 않습니다.</p>
     <p>GitHub의 소스와 릴리스 · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">의견과 요청 보내기 (Google Forms)</a></p>
   </footer>

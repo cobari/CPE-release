@@ -12,12 +12,11 @@ from typing import Any
 
 from cpe.cancellation import Checkpoint
 from cpe.export.csv_out import (
+    ContextEdges,
     TextView,
-    context,
-    display,
-    escape,
+    context_with_edges,
     excel_safe,
-    shown,
+    render_marked,
     text_view,
 )
 from cpe.export.run_file import (
@@ -162,6 +161,47 @@ def _collect_regex_leaves(node: Node) -> list[Regex]:
     return found
 
 
+def candidate_terms(node: Node) -> tuple[str, ...]:
+    """Regex failure is observable even when no literal could match."""
+    if _collect_regex_leaves(node):
+        return ()
+    return _required_terms(node) or ()
+
+
+def _required_terms(node: Node) -> tuple[str, ...] | None:
+    """Terms one of which occurs in every segment where `node` is true, or None.
+
+    Follows `evaluate` in cpe/itkc/query.py: a Term is true only with a span in
+    the segment, And only when every child is, Or only when some child is, and
+    NEAR only when both leaves have spans. Not and Regex can be true with no
+    term present, so they give no bound. If `evaluate` changes, a segment it
+    accepts without any of these terms would silently drop out of the search.
+    """
+    if isinstance(node, Term):
+        return (node.text,)
+    if isinstance(node, Near):
+        for leaf in (node.left, node.right):
+            if isinstance(leaf, Term):
+                return (leaf.text,)
+        return None
+    if isinstance(node, And):
+        bounds = [
+            bound
+            for child in node.children
+            if (bound := _required_terms(child)) is not None
+        ]
+        return min(bounds, key=len) if bounds else None
+    if isinstance(node, Or):
+        terms: list[str] = []
+        for child in node.children:
+            bound = _required_terms(child)
+            if bound is None:
+                return None
+            terms.extend(bound)
+        return tuple(dict.fromkeys(terms))
+    return None
+
+
 def _segment_allowed(
     barriers: Sequence[int], offset: int
 ) -> Callable[[int, int], bool] | None:
@@ -236,6 +276,8 @@ def _batch_leaf_into_caches(
     bodies = [text.text[segments[i].start : segments[i].end] for i in indices]
     try:
         batch = regex_worker.spans_batch(leaf.pattern, bodies, checkpoint=checkpoint)
+    except InterruptedError:
+        raise
     except (OSError, EOFError, TimeoutError, ValueError) as error:
         raise QueryError(str(error)) from None
     for idx, raw in zip(indices, batch, strict=True):
@@ -258,6 +300,7 @@ def search_text(
     segments: Sequence[seg.Segment] | None = None,
     *,
     warn_long: bool | None = None,
+    display_only: bool = False,
 ) -> list[dict[str, Any]]:
     """One record per segment of `text` that satisfies the query (spec 14.2).
 
@@ -273,7 +316,7 @@ def search_text(
     leaves = positive_leaves(tree)
     regex_leaves = _collect_regex_leaves(tree)
     use_batch = (
-        len(segments) > 1
+        bool(segments)
         and bool(regex_leaves)
         and regex_worker.spans is regex_worker._ORIG_SPANS
     )
@@ -330,8 +373,18 @@ def search_text(
                         checkpoint,
                     )
 
-    records = []
-    for seg_index, segment in enumerate(segments):
+    # Only a regex-free query skips segments: evaluating a regex can raise (a
+    # worker timeout or failure), and skipping its segments would turn that
+    # error into an empty result.
+    required = None if regex_leaves else _required_terms(tree)
+    visited = (
+        range(len(segments))
+        if required is None
+        else seg.containing(normalized.text, required, segments, checkpoint)
+    )
+    records: list[dict[str, Any]] = []
+    for seg_index in visited:
+        segment = segments[seg_index]
         if checkpoint:
             checkpoint()
         if use_batch:
@@ -368,6 +421,28 @@ def search_text(
                 for start, end in find_spans(leaf)
             }
         )
+        if display_only:
+            # Rendering only needs outer source coordinates, not deletion
+            # provenance, grades or joined notes for each individual hit.
+            records.append(
+                {
+                    "text_id": text.text_id,
+                    "segment": {
+                        "norm": [segment.start, segment.end],
+                        "src": [
+                            normalized.src_start(segment.start),
+                            normalized.src_end(segment.end),
+                        ],
+                        "boundary_start": segment.boundary_start,
+                        "boundary_end": segment.boundary_end,
+                    },
+                    "hits": [
+                        {"src": [normalized.src_start(a), normalized.src_end(b)]}
+                        for a, b in found
+                    ],
+                }
+            )
+            continue
         # Spec 3.5 applies to the grading of word-search records as well.
         graded = seg.effective(segment) if warned else segment
         src = normalized.src_span(segment.start, segment.end)
@@ -559,34 +634,8 @@ def csv_row(
     run_id: str,
     normalization: str,
 ) -> dict[str, str]:
-    view = views[record["text_id"]]
-    reference, gone = view.reference, view.hidden
+    before, text, after, _ = occurrence_display(record, views[record["text_id"]])
     start, end = record["segment"]["src"]
-    marks: list[list[int]] = []
-    for hit in record["hits"]:
-        s, e = hit["src"]
-        # Spec 14.2: touching spans share one bracket, unlike the match CSV (11).
-        if marks and s <= marks[-1][1]:
-            marks[-1][1] = max(marks[-1][1], e)
-        else:
-            marks.append([s, e])
-    parts, cursor = [], start
-    for s, e in marks:
-        parts += [
-            escape(shown(reference, cursor, s, gone)),
-            "【",
-            escape(shown(reference, s, e, gone)),
-            "】",
-        ]
-        cursor = e
-    parts.append(escape(shown(reference, cursor, end, gone)))
-    text = "".join(parts)
-    norm_start, norm_end = record["segment"]["norm"]
-    before, after = context(view, norm_start, norm_end, start, end)
-    if record["segment"]["boundary_start"] == "truncated":
-        text = "…" + text
-    if record["segment"]["boundary_end"] == "truncated":
-        text = text + "…"
     return {
         "result_id": record["result_id"],
         "context_status": record["context_status"],
@@ -597,7 +646,7 @@ def csv_row(
         "text_id": record["text_id"],
         "query": record["query"],
         "context_before": before,
-        "segment": display(text),
+        "segment": text,
         "context_after": after,
         "hit_count": str(len(record["hits"])),
         "offset_start": str(start),
@@ -612,3 +661,29 @@ def csv_row(
         "boundary_end": record["segment"]["boundary_end"],
         "normalization": normalization,
     }
+
+
+def occurrence_display(
+    record: dict[str, Any], view: TextView
+) -> tuple[str, str, str, ContextEdges]:
+    """Render a word hit with the context flags from the same source bounds."""
+    reference, gone = view.reference, view.hidden
+    start, end = record["segment"]["src"]
+    marks: list[tuple[int, int, str, str]] = []
+    for hit in record["hits"]:
+        s, e = hit["src"]
+        # Spec 14.2: touching spans share one bracket, unlike the match CSV (11).
+        if marks and s <= marks[-1][1]:
+            prev_s, prev_e, opening, closing = marks[-1]
+            if e > prev_e:
+                marks[-1] = (prev_s, e, opening, closing)
+        else:
+            marks.append((s, e, "【", "】"))
+    text = render_marked(reference, start, end, marks, gone)
+    norm_start, norm_end = record["segment"]["norm"]
+    before, after, edges = context_with_edges(view, norm_start, norm_end, start, end)
+    if record["segment"]["boundary_start"] == "truncated":
+        text = "…" + text
+    if record["segment"]["boundary_end"] == "truncated":
+        text = text + "…"
+    return before, text, after, edges

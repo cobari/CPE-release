@@ -115,7 +115,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   }
 }</code></pre>
         <h3 id="mcp-windows-config">Windows 単体実行ファイルの設定例</h3>
-        <p>Python 環境を使わない場合は、Windows 版の単体実行ファイル <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> をダウンロードして stdio MCP ホストへ登録できます:</p>
+        <p>Python 環境を使わない場合は、Windows 版の単体実行ファイル <a href="https://github.com/cobari/CPE-release/releases/download/v4.0/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v4.0)</a> をダウンロードして stdio MCP ホストへ登録できます:</p>
         <button type="button" class="copy-code" hidden data-success="コピーしました" data-fallback="選択してコピーしてください">コードをコピー</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
@@ -136,7 +136,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <div class="faq-list">
         <article class="faq-item">
           <h3>ホストに出典だけが表示され、抜粋がないのはなぜですか？</h3>
-          <p>CPE は既定で出典情報とメタデータだけを返します。<code>list_sources</code> で有効な資料源を、<code>get_source_details</code> で利用できる検索方式を確認できます。CBETA の抜粋を受け取るには、<code>--enable-online cbeta</code> でリクエストを、<code>--allow-source-text cbeta</code> でホストへの本文の返却を許可します。</p>
+          <p>CPE は既定で出典情報とメタデータだけを返します。<code>list_sources</code> で有効な資料源を、<code>get_source_details</code> で利用できる検索方式を確認できます。CBETA の抜粋を受け取るには、<code>"--enable-online", "cbeta"</code> でリクエストを、<code>"--allow-source-text", "cbeta"</code> でホストへの本文の返却を許可します。</p>
         </article>
         <article class="faq-item">
           <h3>CBETA や NDL の検索結果はどのように確認しますか？</h3>
@@ -150,13 +150,14 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
         <table class="data-table">
           <thead><tr><th>起動引数</th><th>許可される操作</th><th>許可されない範囲</th></tr></thead>
           <tbody>
-            <tr><td><code>--allow-source-text SOURCE</code></td><td>反復指定可（all は不可）：local–local4、19のオンラインID、docusky:DATABASE、import:PROVIDER。</td><td>提供元の利用許諾、モデル側の非保存保証、ローカル実行の証明にはなりません。</td></tr>
-            <tr><td><code>--enable-online SOURCE</code></td><td>オンライン資料源への問い合わせ許可（all、docusky:DATABASE、19のオンラインID）。</td><td>本文・抜粋の開示権限は含まないため --allow-source-text が別途必要です。</td></tr>
+            <tr><td><code>--allow-source-text SOURCE</code></td><td>反復指定可（all は不可）：local–local4、21のオンラインID、docusky:DATABASE、import:PROVIDER。</td><td>提供元の利用許諾、モデル側の非保存保証、ローカル実行の証明にはなりません。</td></tr>
+            <tr><td><code>--enable-online SOURCE</code></td><td>オンライン資料源への問い合わせ許可（all、docusky:DATABASE、21のオンラインID）。</td><td>本文・抜粋の開示権限は含まないため --allow-source-text が別途必要です。</td></tr>
             <tr><td><code>--enable-import PROVIDER</code></td><td>取込プロバイダーの利用とプレビュー／進捗メタデータの取得。</td><td>import:PROVIDER 指定なしでは単位生テキストを返しません。</td></tr>
             <tr><td><code>--read-root / --write-root</code></td><td>読み書き可能なルートディレクトリの制限（ルート外のシンボリックリンク・ジャンクションを拒否）。</td><td>パス権限だけでは原文テキストは開示されません。</td></tr>
           </tbody>
         </table>
       </div>
+      <p>ITKC または全資料源（all）を指定する場合は、リクエストログの保存先も指定してください。 <code>"--itkc-log", "itkc-requests.jsonl"</code></p>
     </section>
     <section>
       <h2 id="tools">5カテゴリー・20の構造化ツール</h2>
@@ -195,7 +196,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <aside class="cta-band">
       <div>
         <h2>連携資料源と文型検索の詳細も見る</h2>
-        <p>GUI と MCP が共通で扱う19の資料源の制限やパターンDSLの書式を確認できます。</p>
+        <p>GUI と MCP が共通で扱う21の資料源の制限やパターンDSLの書式を確認できます。</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../ja/">ダウンロード・概要</a>
@@ -205,7 +206,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     </aside>
   </main>
   <footer class="site-foot">
-    <p>バージョン 3.3（タグ v3.3）。MIT ライセンス。連携先の機関やデータベースとは関係のない個人の独立プロジェクトです。データベースの本文コーパス、現代語訳、API の生の応答は含まれていません。</p>
+    <p>バージョン 4.0（タグ v4.0）。MIT ライセンス。連携先の機関やデータベースとは関係のない個人の独立プロジェクトです。データベースの本文コーパス、現代語訳、API の生の応答は含まれていません。</p>
     <p>GitHub のソースとリリース · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">ご意見・ご要望を送る（Google フォーム）</a></p>
   </footer>

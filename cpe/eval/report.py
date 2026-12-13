@@ -10,7 +10,12 @@ from pathlib import Path
 from typing import Any
 
 from cpe.eval.metrics import evaluate, parse_entries
-from cpe.export.safe import check_input_collisions, check_outputs, staged
+from cpe.export.safe import (
+    check_input_collisions,
+    check_outputs,
+    check_prefix,
+    staged,
+)
 from cpe.match.api import run as run_matcher
 from cpe.match.dsl import parse as parse_expression
 from cpe.match.pattern_file import loads as load_patterns
@@ -296,6 +301,7 @@ def _error_lines(name: str, item: dict[str, Any]) -> list[str]:
 def write(
     prefix: Path, data: dict[str, Any], *, force: bool = False
 ) -> tuple[Path, Path]:
+    check_prefix(prefix)
     json_path = prefix.with_name(prefix.name + ".json")
     md_path = prefix.with_name(prefix.name + ".md")
     check_input_collisions(

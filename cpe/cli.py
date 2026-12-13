@@ -9,7 +9,12 @@ from pathlib import Path
 from typing import Any
 
 OUTPUT_HELP = "output prefix; writes PREFIX.csv, PREFIX.jsonl and PREFIX.run.json"
-DEFAULT_PATTERNS = Path("patterns") / "mvp.toml"
+# The bundled pattern file sits next to the package in a source checkout. The
+# wheel ships only `cpe`, so in an installed copy this path does not exist and
+# commands that need a pattern file ask for --patterns instead of failing on a
+# path relative to whatever the current directory is.
+DEFAULT_PATTERNS = Path(__file__).resolve().parent.parent / "patterns" / "mvp.toml"
+PATTERNS_HELP = "pattern file (default: patterns/mvp.toml of a source checkout)"
 
 
 def _is_tty(stream: Any) -> bool:
@@ -46,6 +51,19 @@ def _emit(text: str, *, error: bool = False) -> None:
                 (text + "\n").encode(fallback, errors="replace").decode(fallback)
             )
             stream.flush()
+
+
+def _emit_utf8(text: str) -> None:
+    """Write preformatted LF UTF-8 text regardless of console code page."""
+    target = sys.stdout
+    buffer = getattr(target, "buffer", None)
+    if buffer is None:
+        target.write(text)
+        target.flush()
+        return
+    target.flush()
+    buffer.write(text.encode("utf-8"))
+    buffer.flush()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -127,8 +145,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     evaluation.add_argument(
         "--patterns",
         type=Path,
-        default=DEFAULT_PATTERNS,
-        help="pattern file (default: patterns/mvp.toml)",
+        help=PATTERNS_HELP,
     )
     evaluation.add_argument("--out", type=Path, required=True, help="output prefix")
     evaluation.add_argument(
@@ -163,8 +180,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     validation.add_argument(
         "--patterns",
         type=Path,
-        default=DEFAULT_PATTERNS,
-        help="pattern file (default: patterns/mvp.toml)",
+        help=PATTERNS_HELP,
     )
     build = gold_commands.add_parser(
         "build", help="Convert a passage and annotation CSV into evaluation JSONL."
@@ -180,9 +196,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ):
         build.add_argument(f"--{field}", required=True, help=help_text)
     build.add_argument("--out", required=True, type=Path, help="output gold JSONL file")
-    build.add_argument(
-        "--patterns", type=Path, default=DEFAULT_PATTERNS, help="pattern file"
-    )
+    build.add_argument("--patterns", type=Path, help=PATTERNS_HELP)
     build.add_argument(
         "--span",
         type=int,
@@ -230,10 +244,34 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "gold":
         if args.gold_command == "sentences":
             return _gold_sentences(args)
+        if not _choose_patterns(args):
+            return 2
         if args.gold_command == "build":
             return _build_gold(args)
         return _validate_gold(args)
+    if not _choose_patterns(args):
+        return 2
     return _evaluate(args)
+
+
+def _choose_patterns(args: argparse.Namespace) -> bool:
+    """Fill in the default pattern file, or report that --patterns is needed."""
+    if args.patterns is not None:
+        return True
+    if not DEFAULT_PATTERNS.is_file():
+        _emit(
+            f"error: the default pattern file {DEFAULT_PATTERNS} is not available "
+            "(it ships only with a source checkout); pass --patterns PATH",
+            error=True,
+        )
+        return False
+    # Reports record the pattern path as given. Inside the checkout the path is
+    # kept relative so a run record does not carry the local absolute path.
+    try:
+        args.patterns = DEFAULT_PATTERNS.relative_to(Path.cwd().resolve())
+    except ValueError:
+        args.patterns = DEFAULT_PATTERNS
+    return True
 
 
 def _add_inputs(command: argparse.ArgumentParser) -> None:
@@ -243,7 +281,9 @@ def _add_inputs(command: argparse.ArgumentParser) -> None:
         "--force", action="store_true", help="replace existing output files"
     )
     command.add_argument("--run-id", help="run identifier (default: local time)")
-    normalization = command.add_argument_group("normalization (default: identity)")
+    normalization = command.add_argument_group(
+        "normalization (default: keep except line breaks)"
+    )
     normalization.add_argument("--variants", type=Path, help="variant table (TOML)")
     for flag in ("--variation-selectors", "--whitespace"):
         normalization.add_argument(flag, choices=("keep", "delete"), default="keep")
@@ -290,10 +330,9 @@ def _evaluate(args: argparse.Namespace) -> int:
 
 def _gold_sentences(args: argparse.Namespace) -> int:
     from cpe.eval.gold import reading_list
-    from cpe.mcp.onboarding import emit
 
     try:
-        emit(reading_list(args.passage, args.span))
+        _emit_utf8(reading_list(args.passage, args.span))
     except (OSError, ValueError) as error:
         _emit(f"error: {error}", error=True)
         return 1

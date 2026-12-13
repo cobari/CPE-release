@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import tomllib
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from cpe.match.segment import FullStop, Punctuation, Range, TextEdge
 from cpe.normalize.options import NormalizationError, Options
@@ -31,6 +32,24 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
             raise ValueError(f"duplicate JSON key: {key!r}")
         result[key] = value
     return result
+
+
+# Strict UTF-8 decoding refuses encoded surrogates, so a decoded JSON line can
+# carry one only through a \uD800-\uDFFF escape. A line without such an escape
+# (the usual case: bundles are written with ensure_ascii=False) needs no
+# re-encoding. If lines ever reach json.loads by another route than a strict
+# UTF-8 decode, this pre-check would let an unpaired surrogate through.
+_SURROGATE_ESCAPE = re.compile(r"\\u[dD][89a-fA-F]")
+
+
+def _has_unpaired_surrogate(line: str, entry: object) -> bool:
+    if _SURROGATE_ESCAPE.search(line) is None:
+        return False
+    try:
+        json.dumps(entry, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return False
 
 
 class InputError(ValueError):
@@ -110,127 +129,136 @@ def read_inputs(paths: Iterable[Path]) -> list[LocalText]:
     return texts
 
 
-def read_bundle(path: Path) -> list[LocalText]:
+def _decode_and_parse_bundle_line(
+    path: Path, number: int, raw: bytes, decoder: json.JSONDecoder
+) -> tuple[dict[str, Any], str, str] | None:
+    try:
+        line = raw.decode("utf-8-sig" if number == 1 else "utf-8", errors="strict")
+    except UnicodeDecodeError as error:
+        raise InputError(f"{path}: not valid UTF-8 ({error})") from None
+    if not line.strip():
+        return None
+    where = f"{path}:{number}"
+    try:
+        entry = decoder.decode(line)
+    except ValueError as error:
+        raise InputError(f"{where}: not a JSON object ({error})") from None
+    if not isinstance(entry, dict):
+        raise InputError(f"{where}: not a JSON object")
+    if _has_unpaired_surrogate(line, entry):
+        raise InputError(f"{where}: unpaired Unicode surrogate")
+    reference = entry.get("text")
+    if not isinstance(reference, str):
+        raise InputError(f"{where}: text must be a string")
+    if "text_id" not in entry:
+        raise InputError(f"{where}: a bundle entry needs a text_id")
+    return entry, reference, where
+
+
+def read_bundle(
+    path: Path, *, on_bytes: Callable[[bytes], None] | None = None
+) -> list[LocalText]:
     """The texts of a bundle: each line is one text's manifest keys plus `text`.
 
     Every line needs its own text_id; one bad line rejects the whole file, so a
-    bundle is never half read.
+    bundle is never half read. The callback sees the original bytes, including
+    blank lines and line endings, for the incremental file fingerprint.
     """
-    return parse_bundle(path, path.read_bytes())
+    texts: list[LocalText] = []
+    decoder = json.JSONDecoder(object_pairs_hook=_unique_object)
+    with path.open("rb") as stream:
+        for number, raw in enumerate(stream, start=1):
+            if on_bytes is not None:
+                on_bytes(raw)
+            parsed = _decode_and_parse_bundle_line(path, number, raw, decoder)
+            if parsed is None:
+                continue
+            entry, reference, where = parsed
+            digest = hashlib.sha256(reference.encode("utf-8")).hexdigest()
+            texts.append(_local_text(path, reference, digest, False, entry, where))
+    return texts
 
 
 def parse_bundle(path: Path, content: bytes) -> list[LocalText]:
     """Validate a captured bundle snapshot, using its path for diagnostics."""
-    try:
-        # utf-8-sig: a leading byte-order mark (Windows "UTF-8 with BOM") is not
-        # part of the first line's JSON.
-        lines = content.decode("utf-8-sig", errors="strict").split("\n")
-    except UnicodeDecodeError as error:
-        raise InputError(f"{path}: not valid UTF-8 ({error})") from None
+    return parse_bundle_entries(path, content)[0]
+
+
+def parse_bundle_entries(
+    path: Path, content: bytes
+) -> tuple[list[LocalText], list[dict[str, Any]]]:
+    """parse_bundle, plus each line's JSON object as read (`text` included).
+
+    A caller that needs the raw records reads them from this one validated
+    parse instead of decoding the bundle a second time.
+    """
     texts = []
-    for number, line in enumerate(lines, start=1):
-        if not line.strip():
+    entries: list[dict[str, Any]] = []
+    decoder = json.JSONDecoder(object_pairs_hook=_unique_object)
+    for number, raw in enumerate(content.split(b"\n"), start=1):
+        parsed = _decode_and_parse_bundle_line(path, number, raw, decoder)
+        if parsed is None:
             continue
-        where = Path(f"{path}:{number}")
-        try:
-            entry = json.loads(line, object_pairs_hook=_unique_object)
-        except ValueError as error:
-            raise InputError(f"{where}: not a JSON object ({error})") from None
-        if not isinstance(entry, dict):
-            raise InputError(f"{where}: not a JSON object")
-        try:
-            json.dumps(entry, ensure_ascii=False).encode("utf-8")
-        except UnicodeEncodeError:
-            raise InputError(f"{where}: unpaired Unicode surrogate") from None
-        reference = entry.pop("text", None)
-        if not isinstance(reference, str):
-            raise InputError(f"{where}: text must be a string")
-        if "text_id" not in entry:
-            raise InputError(f"{where}: a bundle entry needs a text_id")
+        entry, reference, where = parsed
         digest = hashlib.sha256(reference.encode("utf-8")).hexdigest()
         texts.append(_local_text(path, reference, digest, False, entry, where))
-    return texts
+        entries.append(entry)
+    return texts, entries
 
 
-def iter_bundle_ids(path: Path) -> Iterator[str]:
+def iter_bundle_ids(
+    path: Path, *, on_bytes: Callable[[bytes], None] | None = None
+) -> Iterator[str]:
     """Validate JSONL one line at a time without constructing source-text objects.
 
     Consumers must exhaust this iterator before publication: a later invalid
     line rejects the whole bundle, just as it does in ``parse_bundle``.
     """
+    decoder = json.JSONDecoder(object_pairs_hook=_unique_object)
     with path.open("rb") as stream:
         for number, raw in enumerate(stream, 1):
-            where = Path(f"{path}:{number}")
-            try:
-                line = raw.decode("utf-8-sig" if number == 1 else "utf-8")
-            except UnicodeDecodeError as error:
-                raise InputError(f"{path}: not valid UTF-8 ({error})") from None
-            if not line.strip():
+            if on_bytes is not None:
+                on_bytes(raw)
+            parsed = _decode_and_parse_bundle_line(path, number, raw, decoder)
+            if parsed is None:
                 continue
-            try:
-                entry = json.loads(line, object_pairs_hook=_unique_object)
-            except ValueError as error:
-                raise InputError(f"{where}: not a JSON object ({error})") from None
-            if not isinstance(entry, dict):
-                raise InputError(f"{where}: not a JSON object")
-            try:
-                json.dumps(entry, ensure_ascii=False).encode("utf-8")
-            except UnicodeEncodeError:
-                raise InputError(f"{where}: unpaired Unicode surrogate") from None
-            if not isinstance(entry.pop("text", None), str):
-                raise InputError(f"{where}: text must be a string")
-            if "text_id" not in entry:
-                raise InputError(f"{where}: a bundle entry needs a text_id")
-            for key, allowed, default in (
-                ("range", _RANGES, "excerpt"),
-                ("boundary_start", _TEXT_EDGES, "truncated"),
-                ("boundary_end", _TEXT_EDGES, "truncated"),
-                ("punctuation", _PUNCTUATIONS, "modern"),
-                ("full_stop", _FULL_STOPS, "sentence"),
-            ):
-                _choice(entry, key, allowed, default, where)
-            text_id = _string(entry, "text_id", path.stem, where)
-            if not text_id:
-                raise InputError(f"{where}: manifest text_id must not be empty")
-            for key, default in (
-                ("text_type", "original"),
-                ("title", ""),
-                ("source", ""),
-                ("edition", ""),
-                ("era", ""),
-            ):
-                _string(entry, key, default, where)
-            _year(entry, "year", where)
-            _year(entry, "year_end", where)
-            _marker(entry, "note_open", where)
-            _marker(entry, "note_close", where)
-            _flag(entry, "halfwidth_punctuation", where)
-            yield text_id
+            entry, _, where = parsed
+            yield _validated_manifest(entry, "", where).text_id
 
 
-def _local_text(
-    path: Path,
-    reference: str,
-    sha256: str,
-    bom: bool,
-    manifest: dict[str, object],
-    where: Path | None = None,
-) -> LocalText:
-    """A text with its manifest keys checked; `where` (a bundle line) names it in
-    errors instead of the file."""
-    label = where or path
+@dataclass(frozen=True)
+class _ValidatedManifest:
+    text_id: str
+    range: Range
+    boundary_start: TextEdge
+    boundary_end: TextEdge
+    punctuation: Punctuation
+    full_stop: FullStop
+    text_type: str
+    title: str
+    source: str
+    edition: str
+    era: str
+    year: int | None
+    year_end: int | None
+    note_open: str | None
+    note_close: str | None
+    halfwidth_punctuation: bool
+
+
+def _validated_manifest(
+    manifest: Mapping[str, object], default_id: str, label: Path | str
+) -> _ValidatedManifest:
     range_ = _choice(manifest, "range", _RANGES, "excerpt", label)
     start = _choice(manifest, "boundary_start", _TEXT_EDGES, "truncated", label)
     end = _choice(manifest, "boundary_end", _TEXT_EDGES, "truncated", label)
     punctuation = _choice(manifest, "punctuation", _PUNCTUATIONS, "modern", label)
     full_stop = _choice(manifest, "full_stop", _FULL_STOPS, "sentence", label)
-    text_id = _string(manifest, "text_id", path.stem, label)
+    text_id = _string(manifest, "text_id", default_id, label)
     if not text_id:
         raise InputError(f"{label}: manifest text_id must not be empty")
-    return LocalText(
-        path=path,
+    return _ValidatedManifest(
         text_id=text_id,
-        reference=reference,
         range=range_,
         boundary_start=start,
         boundary_end=end,
@@ -240,19 +268,62 @@ def _local_text(
         title=_string(manifest, "title", "", label),
         source=_string(manifest, "source", "", label),
         edition=_string(manifest, "edition", "", label),
-        sha256=sha256,
-        bom=bom,
         era=_string(manifest, "era", "", label),
         year=_year(manifest, "year", label),
         year_end=_year(manifest, "year_end", label),
         note_open=_marker(manifest, "note_open", label),
         note_close=_marker(manifest, "note_close", label),
         halfwidth_punctuation=_flag(manifest, "halfwidth_punctuation", label),
+    )
+
+
+def validate_bundle_record(record: Mapping[str, object], label: str) -> None:
+    """Apply reader checks before encoding a flat, string-keyed release record."""
+    if not isinstance(record.get("text"), str):
+        raise InputError(f"{label}: text must be a string")
+    _validated_manifest(record, "", label)
+
+
+def _local_text(
+    path: Path,
+    reference: str,
+    sha256: str,
+    bom: bool,
+    manifest: dict[str, object],
+    where: str | None = None,
+) -> LocalText:
+    """A text with its manifest keys checked; `where` (a bundle line) names it in
+    errors instead of the file."""
+    label = where or path
+    fields = _validated_manifest(manifest, path.stem if where is None else "", label)
+    return LocalText(
+        path=path,
+        text_id=fields.text_id,
+        reference=reference,
+        range=fields.range,
+        boundary_start=fields.boundary_start,
+        boundary_end=fields.boundary_end,
+        punctuation=fields.punctuation,
+        full_stop=fields.full_stop,
+        text_type=fields.text_type,
+        title=fields.title,
+        source=fields.source,
+        edition=fields.edition,
+        sha256=sha256,
+        bom=bom,
+        era=fields.era,
+        year=fields.year,
+        year_end=fields.year_end,
+        note_open=fields.note_open,
+        note_close=fields.note_close,
+        halfwidth_punctuation=fields.halfwidth_punctuation,
         id_from_manifest="text_id" in manifest,
     )
 
 
-def _string(manifest: dict[str, object], key: str, default: str, path: Path) -> str:
+def _string(
+    manifest: Mapping[str, object], key: str, default: str, path: Path | str
+) -> str:
     value = manifest.get(key, default)
     # Converting a wrong type with str() would record e.g. "['A', 'B']" as a
     # title: metadata the researcher never wrote.
@@ -261,14 +332,14 @@ def _string(manifest: dict[str, object], key: str, default: str, path: Path) -> 
     return value
 
 
-def _flag(manifest: dict[str, object], key: str, path: Path) -> bool:
+def _flag(manifest: Mapping[str, object], key: str, path: Path | str) -> bool:
     value = manifest.get(key, False)
     if not isinstance(value, bool):
         raise InputError(f"{path}: manifest {key} must be true or false: {value!r}")
     return value
 
 
-def _marker(manifest: dict[str, object], key: str, path: Path) -> str | None:
+def _marker(manifest: Mapping[str, object], key: str, path: Path | str) -> str | None:
     value = manifest.get(key)
     if value is None:
         return None
@@ -291,7 +362,7 @@ def text_options(text: LocalText, options: Options) -> Options:
         raise InputError(f"{text.path}: {error}") from None
 
 
-def _year(manifest: dict[str, object], key: str, path: Path) -> int | None:
+def _year(manifest: Mapping[str, object], key: str, path: Path | str) -> int | None:
     value = manifest.get(key)
     if value is None:
         return None
@@ -302,11 +373,11 @@ def _year(manifest: dict[str, object], key: str, path: Path) -> int | None:
 
 
 def _choice(
-    manifest: dict[str, object],
+    manifest: Mapping[str, object],
     key: str,
     allowed: tuple[T, ...],
     default: T,
-    path: Path,
+    path: Path | str,
 ) -> T:
     value = manifest.get(key, default)
     for option in allowed:

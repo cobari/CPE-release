@@ -115,7 +115,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   }
 }</code></pre>
         <h3 id="mcp-windows-config">Mẫu cấu hình tệp thực thi Windows</h3>
-        <p>Trên Windows không cần cài Python, bạn có thể tải tệp thực thi độc lập <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> và cấu hình trực tiếp trong máy khách stdio MCP:</p>
+        <p>Trên Windows không cần cài Python, bạn có thể tải tệp thực thi độc lập <a href="https://github.com/cobari/CPE-release/releases/download/v4.0/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v4.0)</a> và cấu hình trực tiếp trong máy khách stdio MCP:</p>
         <button type="button" class="copy-code" hidden data-success="Đã sao chép" data-fallback="Hãy chọn và sao chép thủ công">Sao chép mã</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
@@ -136,7 +136,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <div class="faq-list">
         <article class="faq-item">
           <h3>Vì sao ứng dụng khách chỉ hiển thị tham chiếu mà không có đoạn trích?</h3>
-          <p>Theo mặc định, CPE chỉ trả về tham chiếu và siêu dữ liệu. Dùng <code>list_sources</code> để xem nguồn đã bật và <code>get_source_details</code> để xem chế độ tìm kiếm của từng nguồn. Để nhận đoạn trích CBETA, dùng <code>--enable-online cbeta</code> để cho phép gửi yêu cầu và <code>--allow-source-text cbeta</code> để cho phép trả văn bản về ứng dụng khách.</p>
+          <p>Theo mặc định, CPE chỉ trả về tham chiếu và siêu dữ liệu. Dùng <code>list_sources</code> để xem nguồn đã bật và <code>get_source_details</code> để xem chế độ tìm kiếm của từng nguồn. Để nhận đoạn trích CBETA, dùng <code>"--enable-online", "cbeta"</code> để cho phép gửi yêu cầu và <code>"--allow-source-text", "cbeta"</code> để cho phép trả văn bản về ứng dụng khách.</p>
         </article>
         <article class="faq-item">
           <h3>Kiểm tra kết quả từ CBETA hoặc NDL như thế nào?</h3>
@@ -150,13 +150,14 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
         <table class="data-table">
           <thead><tr><th>Tham số</th><th>Phạm vi cho phép</th><th>Điều không được cấp</th></tr></thead>
           <tbody>
-            <tr><td><code>--allow-source-text SOURCE</code></td><td>Có thể lặp lại (không có giá trị all): local–local4, 19 mã nguồn trực tuyến, docusky:DATABASE, import:PROVIDER.</td><td>Không phải giấy phép bản quyền, cam kết không lưu dữ liệu hay chứng nhận chạy mô hình cục bộ.</td></tr>
-            <tr><td><code>--enable-online SOURCE</code></td><td>Cho phép kết nối nguồn trực tuyến (all, docusky:DATABASE hoặc 19 mã trực tuyến).</td><td>Không cho phép trả về đoạn trích nếu thiếu --allow-source-text tương ứng.</td></tr>
+            <tr><td><code>--allow-source-text SOURCE</code></td><td>Có thể lặp lại (không có giá trị all): local–local4, 21 mã nguồn trực tuyến, docusky:DATABASE, import:PROVIDER.</td><td>Không phải giấy phép bản quyền, cam kết không lưu dữ liệu hay chứng nhận chạy mô hình cục bộ.</td></tr>
+            <tr><td><code>--enable-online SOURCE</code></td><td>Cho phép kết nối nguồn trực tuyến (all, docusky:DATABASE hoặc 21 mã trực tuyến).</td><td>Không cho phép trả về đoạn trích nếu thiếu --allow-source-text tương ứng.</td></tr>
             <tr><td><code>--enable-import PROVIDER</code></td><td>Cho phép dùng trình nhập và xem siêu dữ liệu xem trước/tiến độ.</td><td>Không trả về văn bản đơn vị thô nếu thiếu import:PROVIDER.</td></tr>
             <tr><td><code>--read-root / --write-root</code></td><td>Giới hạn thư mục đọc/ghi hợp lệ (từ chối symlink và junction vượt ra ngoài gốc).</td><td>Quyền truy cập đường dẫn không đồng nghĩa quyền tiết lộ văn bản gốc.</td></tr>
           </tbody>
         </table>
       </div>
+      <p>Khi chọn ITKC hoặc tất cả các nguồn (all), hãy chỉ định thêm đường dẫn đến tệp nhật ký yêu cầu. <code>"--itkc-log", "itkc-requests.jsonl"</code></p>
     </section>
     <section>
       <h2 id="tools">20 công cụ có cấu trúc thuộc 5 nhóm</h2>
@@ -195,7 +196,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <aside class="cta-band">
       <div>
         <h2>Khám phá đầy đủ hệ sinh thái CPE</h2>
-        <p>Xem giới hạn của 19 nguồn trực tuyến và quy tắc tìm mẫu câu dùng chung cho cả GUI và MCP.</p>
+        <p>Xem giới hạn của 21 nguồn trực tuyến và quy tắc tìm mẫu câu dùng chung cho cả GUI và MCP.</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../vi/">Tải xuống &amp; tổng quan</a>
@@ -205,7 +206,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     </aside>
   </main>
   <footer class="site-foot">
-    <p>Phiên bản 3.3 (tag v3.3). Giấy phép MIT. Dự án cá nhân độc lập, không liên kết với các cơ quan hoặc cơ sở dữ liệu được kết nối. Không đính kèm kho ngữ liệu, bản dịch hiện đại hoặc phản hồi API gốc.</p>
+    <p>Phiên bản 4.0 (tag v4.0). Giấy phép MIT. Dự án cá nhân độc lập, không liên kết với các cơ quan hoặc cơ sở dữ liệu được kết nối. Không đính kèm kho ngữ liệu, bản dịch hiện đại hoặc phản hồi API gốc.</p>
     <p>Mã nguồn và các bản phát hành trên GitHub · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">Gửi góp ý và đề xuất (Google Biểu mẫu)</a></p>
   </footer>

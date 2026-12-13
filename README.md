@@ -1,4 +1,4 @@
-# Classic Pattern Explorer 3.3
+# Classic Pattern Explorer 4.0
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Tiếng Việt](README.vi.md)
 
@@ -8,14 +8,16 @@ Classic Pattern Explorer is a desktop application and command-line tool for find
 
 It is a digital humanities research aid, not a grammar oracle or syntactic parser. It collects candidates, and in compound search it sorts them by structural cues into likely and less likely results; the reading stays with the researcher.
 
+Compare two to four saved candidates or paste texts for comparison.
+
 ## What It Searches
 
-Version 3.3 organizes online connections into five regions covering 19 online sources, alongside local text folders. Online sources return bounded excerpts or catalogue references according to provider query limits.
+Version 4.0 organizes online connections into five regions covering 21 online sources, alongside local text folders. Online sources return bounded excerpts or catalogue references according to provider query limits.
 
 | | Where the text is | What you get |
 |---|---|---|
 | **Your own texts** | A folder on your computer: UTF-8 `.txt` and `.md` files, works imported from the Chinese Text Project (CTP/CText, ctext.org) with your own API key (saved as `.txt`), and the `.texts.jsonl` bundles the program writes when it converts institute originals downloaded from Korea's public data portal (National Institute of Korean History, Institute for the Translation of Korean Classics, Academy of Korean Studies, etc.) | The text of each file is searched in full; the search covers what the files contain |
-| **Online excerpt and catalogue search** | 19 online sources across five browsing regions (Korea 8, Japan 5, China 1, Taiwan 4, Vietnam 1); an Internet connection is needed | Passages or catalogue records returned by each source around a hit, often cut at both ends, within provider query limits |
+| **Online excerpt and catalogue search** | 21 online sources across five browsing regions (Korea 8, Japan 6, China 1, Taiwan 5, Vietnam 1); an Internet connection is needed | Passages or catalogue records returned by each source around a hit, often cut at both ends, within provider query limits |
 
 Online results are passages or records returned by provider endpoints within query limits. An empty result does not show that a pattern never occurs in that historical corpus. Before citing an example, open its source link and check the full passage.
 
@@ -23,7 +25,7 @@ Online results are passages or records returned by provider endpoints within que
 
 ### Windows (Executable)
 
-1. Go to the [v3.3 Release Page](https://github.com/cobari/CPE-release/releases/tag/v3.3) and download the Windows x64 executable [cpe-gui.exe](https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-gui.exe).
+1. Go to the [v4.0 Release Page](https://github.com/cobari/CPE-release/releases/tag/v4.0) and download the Windows x64 executable [cpe-gui.exe](https://github.com/cobari/CPE-release/releases/download/v4.0/cpe-gui.exe).
 2. Double-click `cpe-gui.exe` to open the search window. Neither Python nor uv is required.
 3. The executable uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). If the application does not start, install the WebView2 Runtime from the link.
 
@@ -33,7 +35,7 @@ Online results are passages or records returned by provider endpoints within que
 
 The Windows executable does not run on macOS or Linux. Please use the full distribution package:
 
-1. Download the source package (`Source code .zip` or `.tar.gz`) from the [v3.3 Release Page](https://github.com/cobari/CPE-release/releases/tag/v3.3) and unpack it.
+1. Download the source package (`Source code .zip` or `.tar.gz`) from the [v4.0 Release Page](https://github.com/cobari/CPE-release/releases/tag/v4.0) and unpack it.
 2. Keep the entire unzipped folder intact and run the appropriate launcher:
    - **macOS**: Double-click `cpe-gui.command`. (Finder opens it in a Terminal window. On the first launch, if prompted with a security warning, right-click the file and choose "Open".)
    - **Linux**: Run `cpe-gui.sh`. (Select "Run in terminal" in your file manager or run it from a shell.)
@@ -74,7 +76,7 @@ The Windows executable does not run on macOS or Linux. Please use the full distr
 
 ### Search Sources (Up to 4 Concurrently)
 
-You can select up to four sources at once from your local text folders and 19 online sources grouped into five browsing regions. In **Sources**, **Find where a work or collection is held** maps major classical works and collections to their connected online databases, bundled `data.go.kr` download presets, and external import tools, with direct actions to select a database, open its scope guide, or jump to the corresponding download/import workflow:
+You can select up to four sources at once from your local text folders and 21 online sources grouped into five browsing regions. In **Sources**, **Find where a work or collection is held** maps major classical works and collections to their connected online databases, bundled `data.go.kr` download presets, and external import tools, with direct actions to select a database, open its scope guide, or jump to the corresponding download/import workflow:
 
 - **Text folders**: Reads the .txt and .md files (UTF-8 text) and .texts.jsonl text bundles in the chosen folder and all its subfolders. A file NAME.txt.manifest.toml next to a text can give its title, punctuation conventions and date (era = "唐", year = 618, year_end = 907); otherwise the file name is the title. Other formats, such as Excel, are not read.
 - **Korea (8)**:
@@ -86,16 +88,18 @@ You can select up to four sources at once from your local text folders and 19 on
   - **NRICH · Wooden-tablet transcriptions**: Loads up to 600 public wooden-tablet records and searches their supplied transcriptions, including Idu. This loaded set is not the full database and is reused in later searches. Results are candidate references whose characters match your input; transcription notation is kept as supplied. Confirm pattern suitability from the original material; it is not judged automatically. The first load may take a little while. Personal non-commercial research only. Loaded material is not automatically saved to files.
   - **AKS Korean Historical Manuscript Archive**: Searches the Academy of Korean Studies manuscript archive at archive.aks.ac.kr, one word or phrase at a time. Only the first page of the original-text group, up to 20 rows, is read; each result shows the manuscript title, a highlighted transcription excerpt, a date if supplied, and a link to the archive's record page. The excerpt is cut at both ends and keeps the source notation; image viewers and record bodies are not fetched. The sample inspected overlaps zero titles with the 561 local Wikisource manifests, but overlap with the connected institute holdings is unmeasured. Nothing is stored. Content rights: the archive footer carries a CC BY-NC-ND 2.0 KR badge and an All Rights Reserved notice; use is personal non-commercial and no excerpt should be redistributed. Record pages offer a citation-copy control.
   - **Kyujanggak historical documents · originals**: Searches Seoul National University's Kyujanggak historical-document database (GMS), one keyword without spaces, up to 80 characters. Reads only the first 20 references from one native response. Shows titles, document numbers, parties, source dates, types and available inline original-text excerpts, at most 600 characters. Some results supply metadata only; lazy content is not requested. Transcriptions can contain Idu, uncertainty and editorial notation; language and sentence boundaries are not determined. No grammatical match or grade is assigned. Titles open the official original-text viewer. Old books, chronicle collections, royal protocols and modern-government groups are outside this route. Overlap with other institutional document holdings is unmeasured. No next page, additional article text, image or translation is fetched or stored. Personal non-commercial research only; retain Kyujanggak and document attribution, with no redistribution.
-- **Japan (5)**:
+- **Japan (6)**:
   - **National Diet Library, Japan (NDL)**: Searches OCR text from NDL's classical books (NDL Lab). NDL requires a phrase of at least two characters. CPE sends the longer element or longest term and checks the remaining conditions in the supplied excerpts. OCR may contain recognition errors; excerpts have no punctuation and may be cut at both ends. Check the page image through the title link before citing. Only the first 50 books are checked. Nothing is stored.
   - **SAT Daizōkyō Text Database**: Searches the University of Tokyo SAT Daizōkyō Text Database with one word or phrase. Only the first group of up to 30 line hits is read; each result shows the Taishō page and line range, a keyword-in-context excerpt and a detail link. The excerpt is cut at both ends, and image-only glyphs are kept as □. SAT's Taishō text overlaps the connected CBETA canon, so this route adds line references rather than new holdings. Terms distinguish scholarly or nonprofit text use; image collections are separate. No pagination, detail-page fetch or storage.
   - **University of Tokyo SHIPS · official search**: Opens the selected database in the University of Tokyo Historiographical Institute's SHIPS full-text search in your browser. Choose one of 7 full-text databases: Old Japanese diaries (古記録フルテキストデータベース), Dai Nihon Shiryō (大日本史料), premodern documents (古文書), Nara-period documents (奈良時代古文書), Heian ibun (平安遺文), Kamakura ibun (鎌倉遺文), or Nanbokuchō ibun (南北朝遺文). Use one keyword without spaces. The official page provides excerpts, source dates, document or volume/page references, and available image links. Editorial notes and uncertain characters remain as supplied. This connection does not fetch, store, or verify results inside CPE. Scholarly use only; retain attribution and follow the Institute's restrictions on redistribution.
   - **CanD Chinese and Japanese poetry · references**: Searches the body field of Hankeidou's privately edited CanD poetry database across its collections, including Japanese anthologies. Uses one keyword of up to 10 characters without spaces or wildcards, with provider variant expansion OFF. Reads one native response and displays its first 20 bibliographic headings, retaining titles, authors and native source locators. The response also contains poems and Japanese readings; CPE discards those bodies and commentary. No sentence, literal occurrence or grammatical match is verified. Titles open the provider's edition overview, not an individual poem. Returned characters remain unchanged; the provider edits glyphs and punctuation. Chinese works partly overlap existing sources; institution-wide overlap is unmeasured. No pagination, separate text request or storage. Personal non-commercial research only; retain CanD and edition attribution and respect the provider's copying restrictions.
+  - **Nabunken Mokkanko** — Search wooden tablet transcriptions. The first page shows up to 16 records.
   - **Digital Engishiki (National Museum of Japanese History) · official search**: Opens the National Museum of Japanese History's public Digital Engishiki (延喜式) search in your browser. It searches the original kanbun text and the separate modern Japanese and English translations using one keyword without spaces. The provider page performs client-side filtering in the browser; CPE prepares the URL and does not fetch, store, or match results. Text and images are CC BY 4.0; retain attribution (`"Digital Engishiki (National Museum of Japanese History, khirin t)"`).
 - **China (1)**:
   - **Zhejiang University Chinese Stone Inscription Database · transcription search**: Searches the transcription field of Zhejiang University's Chinese Stone Inscription Database across its seven default collections. Uses the provider's public HTTP search, one keyword without spaces, and reads only the first 15 references. The list supplies titles, dynasties, source dates, object types and catalog numbers, without transcription excerpts. CPE does not verify a character, sentence or grammatical match. Open a title to inspect the official record. Returned duplicate references remain visible. The site requests traditional characters; CPE sends your characters unchanged. Holdings include later material and are not all established as Literary Sinitic. No next page, article body or image is fetched or stored. Personal non-commercial research only; retain Zhejiang University and record attribution.
-- **Taiwan (4)**:
+- **Taiwan (5)**:
   - **CBETA Chinese Buddhist Canon**: Searches the CBETA Buddhist canon online (CBData API). CPE sends the longer element or longest term. CBETA supplies about 40 characters on each side of each hit; CPE checks the remaining conditions in those excerpts. Interlinear notes are excluded. Only the first 50 juan are checked; titles open the corresponding juan in CBETA Online. Texts: CBETA Chinese Electronic Tripitaka Collection, CC BY-NC-SA 4.0 (non-commercial use, attribution, share alike). Nothing is stored.
+  - **Academia Sinica Juyan Han Slips** — Search Han slip transcriptions. Up to 10 records are shown.
   - **DocuSky · 佛寺志靈應故事**: Searches the 佛寺志靈應故事 public database on DocuSky: selected stories from 普陀洛迦新志 and 清涼山志, not the complete books. One element or word is sent; the first 50 returned records are checked here. Only isolated source paragraphs are searched; research tags and unsupported body text are excluded. Titles open the project page. Compiler: 曹德啓; data: 中華佛學研究所; platform: 臺灣大學數位人文研究中心. Personal, non-commercial research use under the provider's terms. Nothing is stored. The catalog also lists duplicate entries, metadata databases, and modern-language or translated databases. Only the reviewed database's body text has been inspected; every other entry is marked unreviewed.
   - **Academia Sinica ITH Taiwan Full-text Database**: Searches the Institute of Taiwan History's public Taiwan Full-text Database with one word or phrase. The first result page is read; candidate titles, excerpts, and provider links are shown. This is a candidate search, not a full-text pattern match. No pagination, article-page requests, or storage; cite the provider.
   - **Taiwan History Digital Library · Old Deeds**: Searches THDL's Old Deeds collection with one keyword without spaces, across document text and metadata. Reads only the first ten results, keeping returned characters, excerpts and source references. Excerpts can contain separated contexts, uncertain characters and editorial material; these are candidate references, not verified sentences or grammatical matches. A single-result page may supply more text; CPE displays at most 600 characters. Source titles open the official document. No pagination, separate article request or text storage. Ming/Qing administrative archives and Tan-Hsin files are outside this connection. Cite THDL and each document's original source; personal non-commercial research only, with no redistribution.
@@ -115,7 +119,7 @@ Each candidate appears in a card displaying the matched sentence alongside conte
   - In Compound search, the tool groups results into **Likely by structure** and **Less likely by structure** based on structural heuristics (e.g. elements are adjacent with no A, a nearer second element was skipped, or A crosses clause punctuation). In Single search, all matched items appear in a single **Results** group. In Pattern DSL, results appear under neutral **Matched** and **Needs review** headings (`classification_unreviewed` marks patterns outside the simple two-element pair shape whose automatic grouping has not been reviewed, without judging them less likely).
   - **This categorization is not a grammatical verdict.** Direct critical reading of context by the researcher remains essential.
 - **Exporting snapshots (**Export…**)**: Use **Export…** in the results bar to write the displayed panel snapshots across all ready panels in the active sort order as `CSV` or `JSONL`, accompanied by a `.meta.json` provenance sidecar (using atomic sibling staging and a confirmation prompt before replacing existing files).
-- **Review notebook**: Click **Save candidate** on a result card to store it across launches with a review status and note, and export selected entries as JSONL with a provenance sidecar. Select two saved candidates to **Compare two candidates** side by side: local candidates compare saved excerpts, sources, editions, source offsets, and recorded evidence, whereas online candidates store only bibliographic references, citations, and source links (no excerpts or source offsets; unrecorded metadata appears as not recorded). Use **Save search setup** and **Restore setup** to save and restore search configurations, choosing between reopening saved inputs or applying the setup to current inputs when local files have changed or another folder is open.
+- **Review notebook**: Click **Save candidate** on a result card to store it across launches with a review status and note, and export selected entries as JSONL with a provenance sidecar. Select two to four saved candidates to **Compare selected (2–4)** side by side: local candidates compare saved excerpts, sources, editions, source offsets, and recorded evidence, whereas online candidates store only bibliographic references, citations, and source links (no excerpts or source offsets; unrecorded metadata appears as not recorded). Use **Save search setup** and **Restore setup** to save and restore search configurations, choosing between reopening saved inputs or applying the setup to current inputs when local files have changed or another folder is open.
 
 ---
 
@@ -156,7 +160,7 @@ uv run --locked python itkc_search.py --help
 
 ### Local MCP Server (AI Integration)
 
-Version 3.3 includes an optional local stdio MCP (Model Context Protocol) server based on the official Python SDK v2. It exposes 20 structured tools covering the 4 local library slots, all 19 online adapters, provider catalogues, staged ITKC collection sessions, full Literary Sinitic pattern DSL search, safe corpus imports, and direct CSV/JSONL exports.
+Version 4.0 includes an optional local stdio MCP (Model Context Protocol) server based on the official Python SDK v2. It exposes 20 structured tools covering the 4 local library slots, all 21 online adapters, provider catalogues, staged ITKC collection sessions, full Literary Sinitic pattern DSL search, safe corpus imports, and direct CSV/JSONL exports.
 
 ```sh
 # Start the MCP server on stdio and grant local source text
@@ -198,7 +202,7 @@ A. The distributed `cpe-gui.exe` is built for 64-bit Windows (x64). If double-cl
 
 - This repository contains the runtime package, translation catalogs, web assets, launchers, runtime dependency lock, and license.
 - The `docs/` folder holds the project's web pages, one for each interface language, and `discoverability.md` records how the repository and its pages are described.
-- Package version: `3.3`; Git tag: `v3.3`. Exact source snapshot recorded in `release.json`.
+- Package version: `4.0`; Git tag: `v4.0`. Exact source snapshot recorded in `release.json`.
 - Released under the MIT License (`LICENSE`).
 - An independent personal project unaffiliated with ITKC. To respect copyright and terms of use, no proprietary database corpus, modern translation, or raw API response is bundled.
 

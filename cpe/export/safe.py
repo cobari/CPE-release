@@ -6,8 +6,10 @@ import hashlib
 import os
 import tempfile
 import time
-from collections.abc import Iterator, Sequence
+import unicodedata
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from cpe.local.file_lock import exclusive
@@ -19,11 +21,71 @@ def check_prefix(prefix: Path) -> None:
         raise IsADirectoryError(f"{prefix}: --out needs a file name prefix")
 
 
-def check_input_collisions(outputs: Sequence[Path], inputs: Sequence[Path]) -> None:
+def _file_identity(path: Path) -> tuple[int, int] | None:
+    """The (device, inode) of an existing file, or None when it cannot be told.
+
+    Spelling comparison alone misses aliases: os.path.normcase folds case only on
+    Windows, so on a case-insensitive macOS volume ``Out.csv`` and ``out.csv``
+    name one file, and a hard link names it under any spelling. Some filesystems
+    report inode 0 for every file; that value would make unrelated files equal.
+    """
+    try:
+        status = path.stat()
+    except OSError:
+        return None
+    if status.st_ino == 0:
+        return None
+    return status.st_dev, status.st_ino
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedInputs:
+    """Deduplicated input paths and file identities for repeated collision checks."""
+
+    sources: frozenset[str]
+    identities: frozenset[tuple[int, int]]
+
+
+def prepare_input_collisions(
+    inputs: Iterable[Path] | PreparedInputs,
+) -> PreparedInputs:
+    """Resolve and stat each distinct input path once for collision checks."""
+    if isinstance(inputs, PreparedInputs):
+        return inputs
+    seen_inputs: set[str] = set()
+    seen_resolved: set[str] = set()
+    sources: set[str] = set()
+    identities: set[tuple[int, int]] = set()
+    for path in inputs:
+        raw = str(path)
+        if raw in seen_inputs:
+            continue
+        seen_inputs.add(raw)
+        resolved = str(path.resolve())
+        if resolved in seen_resolved:
+            continue
+        seen_resolved.add(resolved)
+        sources.add(os.path.normcase(resolved))
+        identity = _file_identity(path)
+        if identity is not None:
+            identities.add(identity)
+    return PreparedInputs(
+        sources=frozenset(sources),
+        identities=frozenset(identities),
+    )
+
+
+def check_input_collisions(
+    outputs: Sequence[Path], inputs: Iterable[Path] | PreparedInputs
+) -> None:
     """Keep an output replacement from destroying one of its input files."""
-    sources = {os.path.normcase(str(path.resolve())) for path in inputs}
+    prepared = prepare_input_collisions(inputs)
+    if not prepared.sources and not prepared.identities:
+        return
     for path in outputs:
-        if os.path.normcase(str(path.resolve())) in sources:
+        if os.path.normcase(str(path.resolve())) in prepared.sources or (
+            prepared.identities and _file_identity(path) in prepared.identities
+        ):
             raise OSError(f"{path}: output path overlaps an input file")
 
 
@@ -40,43 +102,63 @@ def check_outputs(paths: Sequence[Path], *, force: bool) -> None:
             raise FileExistsError(f"{path} already exists; use --force to replace it")
 
 
-def _lock_path(path: Path) -> tuple[str, Path]:
-    """Lock the directory entry being replaced, including a final symlink."""
-    resolved = path.parent.resolve() / path.name
-    key = os.path.normcase(str(resolved))
-    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
-    return key, resolved.parent / f".cpe-output-{digest}.lock"
+def _lock_path(path: Path) -> tuple[tuple[str, str], Path]:
+    """Lock the directory entry being replaced, including a final symlink.
+
+    The parent directory must already exist. The lock file sits in that real
+    directory and is named after the folded entry name only, so every spelling
+    that reaches one entry (a symlinked, case-variant or differently normalized
+    directory, or a case or normalization variant of the name on a Windows or
+    default macOS volume) reaches one lock file. The returned key identifies the
+    directory by device and inode for the same reason. On a case-sensitive volume
+    the folding only makes case-variant names exclude each other; AGENTS.md
+    "Portability (Linux, macOS, Windows)" already forbids creating such names.
+    """
+    directory = path.parent.resolve()
+    name = unicodedata.normalize("NFC", path.name).casefold()
+    identity = _file_identity(directory)
+    place = (
+        f"{identity[0]}:{identity[1]}"
+        if identity is not None
+        else os.path.normcase(str(directory))
+    )
+    digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:16]
+    return (place, name), directory / f".cpe-output-{digest}.lock"
 
 
 @contextmanager
 def staged(paths: Sequence[Path], *, force: bool = True) -> Iterator[list[Path]]:
-    """Paths to write first; each target is replaced only after its write returns.
+    """Paths to write first; targets are replaced only after every writer returns.
 
-    Writers build their whole content before opening a file, but a failure between
-    two files would still leave a new file beside an old one. Keep the previous
-    files under temporary names while the new set is published, and put them back
-    if any replacement fails. Cleanup failures are not part of the result.
-    Every output's restoration is attempted; failed restores report backup paths.
+    Existing outputs stay at their paths, untouched, while the writers run, so a
+    writer that fails or a process killed mid-write leaves the researcher's files
+    where they were. Only after the block returns is each previous file moved to
+    a temporary backup name and replaced at once; if any backup or replacement
+    fails, every output already handled is put back, so the set is published
+    whole or not at all. Cleanup failures are not part of the result. Every
+    output's restoration is attempted; failed restores report backup paths.
 
-    ``force=False`` is checked again inside the output lock. The earlier
-    ``check_outputs`` call remains an early failure, but another process could
-    create the file while the caller computes its results; the inner check closes
-    that window. Per-path locks also exclude publishers whose output sets only
-    partially overlap.
+    ``force=False`` is checked again inside the output lock, both before the
+    writers run and just before publishing. The earlier ``check_outputs`` call
+    remains an early failure, but a process that does not take these locks could
+    create the file while the caller computes or writes its results; the inner
+    checks close that window. Per-path locks also exclude publishers whose output
+    sets only partially overlap.
 
-    A process killed after some replacements can leave a ``.backup-`` file; it is
-    never deleted by a later run, so the previous set can be restored by hand.
+    A process killed while publishing can leave a ``.backup-`` file; it is never
+    deleted by a later run, so the previous set can be restored by hand.
     """
     paths = tuple(paths)
     if not paths:
         yield []
         return
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
     locks = sorted(_lock_path(path) for path in paths)
     if len({key for key, _ in locks}) != len(paths):
         raise ValueError("output paths must be distinct")
     with ExitStack() as stack:
         for _, lock_path in locks:
-            lock_path.parent.mkdir(parents=True, exist_ok=True)
             stack.enter_context(exclusive(lock_path))
         check_outputs(paths, force=force)
         temporary: list[Path] = []
@@ -84,21 +166,24 @@ def staged(paths: Sequence[Path], *, force: bool = True) -> Iterator[list[Path]]
         stamp = f"{os.getpid()}-{time.time_ns()}"
         try:
             for path in paths:
-                path.parent.mkdir(parents=True, exist_ok=True)
                 handle, created = tempfile.mkstemp(
                     dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
                 )
                 os.close(handle)
                 temporary.append(Path(created))
-            for path in paths:
+            yield temporary
+            check_outputs(paths, force=force)
+            # A previous file leaves its path only right before its replacement.
+            # Moving it aside before the writers ran would leave the output
+            # absent, and only under a hidden backup name, for the whole write
+            # if the process were killed.
+            for temporary_path, path in zip(temporary, paths, strict=True):
                 if path.exists() or path.is_symlink():
                     backup_path = path.with_name(f".{path.name}.backup-{stamp}")
                     path.rename(backup_path)
                     backups.append((backup_path, path))
                 else:
                     backups.append((None, path))
-            yield temporary
-            for temporary_path, path in zip(temporary, paths, strict=True):
                 os.replace(temporary_path, path)
         except BaseException as failure:
             restore_errors = []
@@ -107,9 +192,7 @@ def staged(paths: Sequence[Path], *, force: bool = True) -> Iterator[list[Path]]
                     if backup is None:
                         path.unlink(missing_ok=True)
                     else:
-                        if path.exists() or path.is_symlink():
-                            path.unlink()
-                        backup.rename(path)
+                        os.replace(backup, path)
                 except OSError as error:
                     detail = f"{path}: {error}"
                     if backup is not None:

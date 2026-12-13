@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import bisect
 import re
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from functools import cache
+from functools import lru_cache
 from typing import Literal
+
+from cpe.cancellation import Checkpoint
 
 Provenance = Literal["verified", "editorial", "inferred", "truncated"]
 Range = Literal["whole_work", "volume", "excerpt"]
@@ -39,7 +43,11 @@ IDEOGRAPHIC_COMMA = chr(0x3001)
 FULL_STOP = chr(0x3002)
 
 
-@cache
+# Bounded: wire and MCP callers choose delimiter sets freely, and an unbounded
+# cache would keep a compiled pattern for every distinct set for the life of the
+# process. A run uses a handful of sets (sentence and clause, per punctuation
+# convention), well under the bound, so eviction only costs a recompile.
+@lru_cache(maxsize=64)
 def _boundary_pattern(delimiters: frozenset[str]) -> re.Pattern[str]:
     delim_chars = "".join(re.escape(c) for c in sorted(delimiters))
     trail_chars = "".join(re.escape(c) for c in sorted(delimiters | CLOSING_QUOTES))
@@ -86,6 +94,62 @@ def split(
             )
         )
     return segments
+
+
+def containing(
+    text: str,
+    literals: Sequence[str],
+    segments: Sequence[Segment],
+    checkpoint: Checkpoint = None,
+) -> Iterator[int]:
+    """Indices, ascending, of the segments holding a whole occurrence of a literal.
+
+    `segments` must be sorted and non-overlapping, as `split` returns them.
+    Every index left out belongs to a segment where `text.find(literal,
+    segment.start, segment.end)` is -1 for each literal. Callers rely on that
+    equivalence to skip segments without changing results; a segment holding
+    only part of an occurrence, cut by its end, is rightly left out.
+    `checkpoint` runs before each jump over segments, so the wait for
+    cancellation is bounded by one search per literal, not by a segment count.
+    """
+    # Each literal's first occurrence at or after the start of an earlier
+    # segment (-1: none). Segment starts only grow, so an entry not behind the
+    # current start is still the first occurrence at or after it.
+    upcoming = [text.find(literal) for literal in literals]
+    index = 0
+    while index < len(segments):
+        segment = segments[index]
+        nearest = -1
+        for slot, literal in enumerate(literals):
+            position = upcoming[slot]
+            if 0 <= position < segment.start:
+                position = upcoming[slot] = text.find(literal, segment.start)
+            if position < 0:
+                continue
+            # Later occurrences end later, so if the first one is cut by the
+            # segment end, none of this literal fits in the segment.
+            if position + len(literal) <= segment.end:
+                break
+            if nearest < 0 or position < nearest:
+                nearest = position
+        else:
+            if nearest < 0:
+                return
+            if checkpoint:
+                checkpoint()
+            # No literal starts in [segment.start, nearest), so no segment that
+            # ends at or before `nearest` holds one; resume at the segment
+            # starting at or before it, or the next one if that is this one.
+            index = max(
+                index + 1, bisect.bisect_right(segments, nearest, key=_start) - 1
+            )
+            continue
+        yield index
+        index += 1
+
+
+def _start(segment: Segment) -> int:
+    return segment.start
 
 
 def window(

@@ -283,22 +283,34 @@ def evaluate(
     A supplied `find_spans` must apply the same `allowed` filter to leaf hits.
     """
 
-    def default_spans(leaf: Leaf) -> list[tuple[int, int]]:
-        return leaf_spans(leaf, text, allowed)
+    if find_spans is None:
 
-    lookup = default_spans if find_spans is None else find_spans
-    if isinstance(node, Term | Regex):
+        def default_spans(leaf: Leaf) -> list[tuple[int, int]]:
+            return leaf_spans(leaf, text, allowed)
+
+        find_spans = default_spans
+    return _evaluate(node, find_spans, allowed)
+
+
+def _evaluate(
+    node: Node,
+    lookup: Callable[[Leaf], list[tuple[int, int]]],
+    allowed: Callable[[int, int], bool] | None,
+) -> bool:
+    if isinstance(node, (Term, Regex)):
         return bool(lookup(node))
     if isinstance(node, Not):
-        return not evaluate(node.child, text, allowed, find_spans=lookup)
+        return not _evaluate(node.child, lookup, allowed)
     if isinstance(node, And):
-        return all(
-            evaluate(child, text, allowed, find_spans=lookup) for child in node.children
-        )
+        for child in node.children:
+            if not _evaluate(child, lookup, allowed):
+                return False
+        return True
     if isinstance(node, Or):
-        return any(
-            evaluate(child, text, allowed, find_spans=lookup) for child in node.children
-        )
+        for child in node.children:
+            if _evaluate(child, lookup, allowed):
+                return True
+        return False
     left = lookup(node.left)
     if not left:
         return False

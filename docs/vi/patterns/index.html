@@ -77,7 +77,7 @@
     <section class="sub-hero">
       <h1>Quy trình tìm mẫu câu Hán văn <span class="pattern-group"><span class="pattern-unit">(<span class="pattern" lang="lzh">以…爲</span>, </span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>)</span></span> &amp; FAQ</h1>
       <p class="lead">Khi khảo sát mẫu câu trong cổ văn, hãy phân biệt toàn văn lưu trên máy với đoạn trích do nguồn trực tuyến trả về. Dùng các ô A/B và dấu hiệu cấu trúc để tìm đoạn cần kiểm tra, rồi đối chiếu với nguyên văn.</p>
-      <p class="meta-note">Trình tạo Mẫu DSL trực quan, Sổ rà soát và So sánh ứng viên được tích hợp trong bản v3.3 cùng với Tìm kiếm đơn và Tìm kiếm cặp.</p>
+      <p class="meta-note">Trình tạo Mẫu DSL trực quan, Sổ rà soát và So sánh ứng viên được tích hợp trong bản v4.0 cùng với Tìm kiếm đơn và Tìm kiếm cặp.</p>
       <nav class="jump-nav" aria-label="Mục lục trang"><a href="#search-modes">Ba chế độ tìm kiếm</a><a href="#dsl-example">Ví dụ cú pháp Mẫu DSL (.toml &amp; trình tạo trực quan)</a><a href="#evidence">Đối chiếu bằng chứng và bảo toàn nguyên văn</a><a href="#attested-examples">Ba ví dụ mẫu câu có dẫn nguồn</a><a href="#questions">Câu hỏi thường gặp (FAQ)</a></nav>
     </section>
     <section>
@@ -93,7 +93,7 @@
         </article>
         <article class="step-item">
           <h3>3. Mẫu DSL (cục bộ)</h3>
-          <p>Bản v3.3 cho phép ghép nhiều bước trực quan trên giao diện (nhiều phương án <code>|</code>, khoảng cách min/max, ký tự loại trừ và ranh giới câu/mệnh đề/cửa sổ) hoặc nạp tệp <code>.toml</code> UTF-8.</p>
+          <p>Bản v4.0 cho phép ghép nhiều bước trực quan trên giao diện (nhiều phương án <code>|</code>, khoảng cách min/max, ký tự loại trừ và ranh giới câu/mệnh đề/cửa sổ) hoặc nạp tệp <code>.toml</code> UTF-8.</p>
         </article>
       </div>
     </section>
@@ -132,7 +132,8 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         </article>
         <article class="method-item">
           <h3>Sổ rà soát &amp; so sánh</h3>
-          <p>Lưu các thẻ kết quả cục bộ hoặc trực tuyến vào Sổ rà soát để gắn trạng thái, ghi chú nghiên cứu và so sánh song song hai ứng viên đã lưu (kết quả trực tuyến chỉ lưu thông tin nguồn, không lưu đoạn trích); xem thêm <a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">quy trình so sánh dị thể</a>.</p>
+          <p>Lưu các thẻ kết quả cục bộ hoặc trực tuyến vào Sổ rà soát để gắn trạng thái, ghi chú nghiên cứu và so sánh song song từ 2 đến 4 ứng viên đã lưu (kết quả trực tuyến chỉ lưu thông tin nguồn, không lưu đoạn trích); xem thêm <a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">quy trình so sánh dị thể</a>.</p>
+      <p>Chọn từ 2 đến 4 ứng viên đã lưu hoặc dán văn bản để so sánh.</p>
         </article>
         <article class="method-item">
           <h3>Dấu lược trích (…) ở ranh giới</h3>
@@ -187,7 +188,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
     <aside class="cta-band">
       <div>
         <h2>Áp dụng vào tìm kiếm thực tế</h2>
-        <p>Kiểm tra giới hạn của 19 nguồn trực tuyến hoặc kết nối máy chủ MCP cục bộ với quy trình nghiên cứu của bạn.</p>
+        <p>Kiểm tra giới hạn của 21 nguồn trực tuyến hoặc kết nối máy chủ MCP cục bộ với quy trình nghiên cứu của bạn.</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../vi/">Tải xuống &amp; tổng quan</a>
@@ -197,7 +198,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
     </aside>
   </main>
   <footer class="site-foot">
-    <p>Phiên bản 3.3 (tag v3.3). Giấy phép MIT. Dự án cá nhân độc lập, không liên kết với các cơ quan hoặc cơ sở dữ liệu được kết nối. Không đính kèm kho ngữ liệu, bản dịch hiện đại hoặc phản hồi API gốc.</p>
+    <p>Phiên bản 4.0 (tag v4.0). Giấy phép MIT. Dự án cá nhân độc lập, không liên kết với các cơ quan hoặc cơ sở dữ liệu được kết nối. Không đính kèm kho ngữ liệu, bản dịch hiện đại hoặc phản hồi API gốc.</p>
     <p>Mã nguồn và các bản phát hành trên GitHub · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">Gửi góp ý và đề xuất (Google Biểu mẫu)</a></p>
   </footer>

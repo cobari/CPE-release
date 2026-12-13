@@ -33,6 +33,7 @@ import csv
 import html
 import math
 import re
+import urllib.parse
 from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
@@ -85,20 +86,20 @@ def split_doc(doc: dict[str, str]) -> tuple[str, str]:
     raw = source_text(doc.get(FIELD_SEARCH, ""))
     title, separator, body = raw.partition("|")
     if not separator:
-        title, body = doc.get(FIELD_ARTICLE, ""), raw
-    return source_text(title).strip(), body.strip()
+        title, body = source_text(doc.get(FIELD_ARTICLE, "")), raw
+    return title.strip(), body.strip()
 
 
 def make_link(doc: dict[str, str]) -> str:
     # The URL form is inferred from the site's structure; if it does not open,
     # search for the data id directly. Recorded as unverified (plan 9).
     data_id = doc.get(FIELD_DATA_ID, "")
-    match = re.match(r"ITKC_([A-Z]{2})_", data_id)
+    match = re.fullmatch(r"ITKC_([A-Z]{2})_[A-Za-z0-9_.-]+", data_id)
     if not match:
         return ""
     return (
         f"https://db.itkc.or.kr/dir/item?itemId={match.group(1)}"
-        f"#/dir/node?dataId={data_id}"
+        f"#/dir/node?dataId={urllib.parse.quote(data_id, safe='')}"
     )
 
 
@@ -155,7 +156,13 @@ def main(
     )
     parser.add_argument("--log", type=Path, help="JSONL request log")
     parser.add_argument(
-        "--dry-run", action="store_true", help="show the plan and counts only"
+        "--dry-run",
+        action="store_true",
+        help=(
+            "show the plan and per-keyword counts without collecting results; "
+            "the counts are live API requests (unlike the default dry run of "
+            "`cpe probe`, which sends none)"
+        ),
     )
     args = parser.parse_args(argv)
     if args.rows < 1:

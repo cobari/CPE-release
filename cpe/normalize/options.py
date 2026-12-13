@@ -5,8 +5,11 @@ from __future__ import annotations
 import re
 import tomllib
 from array import array
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal
 
 from cpe.normalize.text import NormalizedText, _IdentitySpans, _UnitSpans, identity
@@ -37,9 +40,13 @@ def deletable(char: str) -> bool:
 class VariantTable:
     id: str
     version: str
-    map: dict[str, str] = field(default_factory=dict)
+    map: Mapping[str, str] = field(default_factory=dict, hash=False)
+    _items: tuple[tuple[str, str], ...] = field(
+        init=False, repr=False, compare=False, hash=True
+    )
 
     def __post_init__(self) -> None:
+        frozen: dict[str, str] = {}
         for key, value in self.map.items():
             if not isinstance(key, str) or len(key) != 1:
                 raise NormalizationError(f"variant key must be one code point: {key!r}")
@@ -51,10 +58,27 @@ class VariantTable:
                 raise NormalizationError(
                     f"variant value for {key!r} contains a deletable code point"
                 )
+            frozen[key] = value
+        object.__setattr__(self, "map", MappingProxyType(frozen))
+        object.__setattr__(self, "_items", tuple(sorted(frozen.items())))
+
+    def to_mapping(self) -> dict[str, Any]:
+        """Serialize without internal fields or read-only MappingProxyType."""
+        return {"id": self.id, "version": self.version, "map": dict(self.map)}
+
+    def __getstate__(self) -> dict[str, Any]:
+        return {"id": self.id, "version": self.version, "map": dict(self.map)}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        frozen = dict(state["map"])
+        object.__setattr__(self, "id", state["id"])
+        object.__setattr__(self, "version", state["version"])
+        object.__setattr__(self, "map", MappingProxyType(frozen))
+        object.__setattr__(self, "_items", tuple(sorted(frozen.items())))
 
 
 def variant_table(
-    id_: object, version: object, mapping: dict[str, Any]
+    id_: object, version: object, mapping: Mapping[str, Any]
 ) -> VariantTable:
     if (
         not isinstance(id_, str)
@@ -156,6 +180,22 @@ class Options:
     def literal(self, literal: str) -> str:
         return "".join(self.code_point(char) for char in literal)
 
+    def to_mapping(self) -> dict[str, Any]:
+        """Serialize options to the mapping schema accepted by options_from_mapping."""
+        return {
+            "variation_selectors": self.variation_selectors,
+            "whitespace": self.whitespace,
+            "line_breaks": self.line_breaks,
+            "notes": self.notes,
+            "note_open": self.note_open,
+            "note_close": self.note_close,
+            "variants": (
+                self.variants.to_mapping() if self.variants is not None else None
+            ),
+            "annotation_open": self.annotation_open,
+            "annotation_close": self.annotation_close,
+        }
+
 
 def options_from_mapping(raw: dict[str, Any]) -> Options:
     """The `settings.normalization` wire object (spec 12.5)."""
@@ -219,11 +259,19 @@ def note_spans(reference: str, options: Options) -> list[tuple[int, int, str]]:
         return []
     spans: list[tuple[int, int, str]] = []
     markers = tuple(m for _, o, c in kinds for m in (o, c))
+    # Each marker's first occurrence at or after an earlier `index` (-1: none).
+    # `index` never decreases, so a cached position not behind it is still the
+    # first at or after it, and only stale entries are searched again. Searching
+    # every marker at every step instead rescans the rest of the text for a
+    # marker that never occurs, which is quadratic in the number of notes.
+    upcoming = [reference.find(marker) for marker in markers]
     index = 0
     while index < len(reference):
         nearest = -1
-        for marker in markers:
-            pos = reference.find(marker, index)
+        for slot, marker in enumerate(markers):
+            pos = upcoming[slot]
+            if 0 <= pos < index:
+                pos = upcoming[slot] = reference.find(marker, index)
             if pos != -1 and (nearest == -1 or pos < nearest):
                 nearest = pos
                 if nearest == index:
@@ -287,15 +335,15 @@ def _append_unit_starts(
         starts.extend(range(base_offset + s, base_offset + e))
 
 
-def _fast_translation(
-    options: Options,
+@lru_cache(maxsize=64)
+def _cached_fast_translation(
+    table: VariantTable | None,
+    delete_lb: bool,
+    delete_ws: bool,
+    delete_vs: bool,
 ) -> tuple[dict[int, int | None], re.Pattern[str] | None] | None:
-    table = options.variants
     if table is not None and any(len(value) != 1 for value in table.map.values()):
         return None
-    delete_lb = options.line_breaks == "delete"
-    delete_ws = options.whitespace == "delete"
-    delete_vs = options.variation_selectors == "delete"
     trans: dict[int, int | None] = {}
     if table is not None:
         for key, value in table.map.items():
@@ -322,12 +370,34 @@ def _fast_translation(
     return trans, kept_re
 
 
+def _fast_translation(
+    options: Options,
+) -> tuple[dict[int, int | None], re.Pattern[str] | None] | None:
+    return _cached_fast_translation(
+        options.variants,
+        options.line_breaks == "delete",
+        options.whitespace == "delete",
+        options.variation_selectors == "delete",
+    )
+
+
+def _translate(text: str, trans: dict[int, int | None], options: Options) -> str:
+    if not trans:
+        return text
+    if options.variants is None and options.variation_selectors == "keep":
+        # Only a handful of deletions remain. Avoid a dict lookup per CJK character.
+        for code in trans:
+            text = text.replace(chr(code), "")
+        return text
+    return text.translate(trans)
+
+
 def _fast_normalize_no_notes(reference: str, options: Options) -> NormalizedText | None:
     fast = _fast_translation(options)
     if fast is None:
         return None
     trans, kept_re = fast
-    text = reference.translate(trans) if trans else reference
+    text = _translate(reference, trans, options)
     if len(text) == len(reference):
         return NormalizedText(
             reference=reference,
@@ -341,7 +411,7 @@ def _fast_normalize_no_notes(reference: str, options: Options) -> NormalizedText
     return NormalizedText(
         reference=reference,
         text=text,
-        spans=_UnitSpans(starts),
+        spans=_UnitSpans(starts, strict=True),
         _contiguous=False,
     )
 
@@ -377,7 +447,7 @@ def normalize(reference: str, options: Options) -> NormalizedText:
         for start, end, kind in notes:
             if position < start:
                 segment = reference[position:start]
-                translated = segment.translate(trans) if trans else segment
+                translated = _translate(segment, trans, options)
                 chunks.append(translated)
                 if len(translated) == len(segment):
                     starts.extend(range(position, start))
@@ -389,7 +459,7 @@ def normalize(reference: str, options: Options) -> NormalizedText:
             position = end
         if position < len(reference):
             segment = reference[position:]
-            translated = segment.translate(trans) if trans else segment
+            translated = _translate(segment, trans, options)
             chunks.append(translated)
             if len(translated) == len(segment):
                 starts.extend(range(position, len(reference)))
@@ -424,7 +494,7 @@ def normalize(reference: str, options: Options) -> NormalizedText:
     return NormalizedText(
         reference=reference,
         text=joined,
-        spans=_UnitSpans(starts),
+        spans=_UnitSpans(starts, strict=spec_trans is not None),
         barriers=barriers,
         notes=tuple(removed),
         annotations=tuple(attached),

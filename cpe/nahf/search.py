@@ -9,7 +9,6 @@ the user to choose one collection and then sends one article query for the first
 from __future__ import annotations
 
 import html
-import http.client
 import json
 import re
 import threading
@@ -19,6 +18,9 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+
+from cpe.http import RateLimitedSession, UnsafeRedirectError, open_url
+from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
 
 BASE = "https://contents.nahf.or.kr/"
 SEARCH_URL = BASE + "search/article/list.do"
@@ -67,12 +69,15 @@ class NahfCapReached(RuntimeError):
     """The session reached its request cap."""
 
 
-class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+class SafeRedirectHandler(_HttpSafeRedirectHandler):
     """Follow only same-host HTTPS redirects; refuse everything else.
 
     A redirect to another host or to plain HTTP would turn the one official
     query into a request the source address check never approved.
     """
+
+    def __init__(self) -> None:
+        super().__init__(allowed_hosts=(_BASE_PARTS.netloc,), require_https=True)
 
     def redirect_request(
         self,
@@ -84,19 +89,9 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         newurl: str,
     ) -> urllib.request.Request | None:
         try:
-            parts = urllib.parse.urlsplit(newurl)
-            port = parts.port
-        except ValueError:
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+        except UnsafeRedirectError:
             return None
-        if (
-            parts.scheme != "https"
-            or (parts.hostname or "").lower() != _BASE_PARTS.netloc
-            or parts.username
-            or parts.password
-            or port not in (None, 443)
-        ):
-            return None
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 @dataclass(frozen=True)
@@ -107,6 +102,8 @@ class Item:
     url: str
     item_id: str
     item_name: str
+    # True when CPE cut the snippet at MAX_SNIPPET; the window labels the cut.
+    truncated: bool = False
 
 
 @dataclass(frozen=True)
@@ -144,7 +141,7 @@ def parse(raw: bytes) -> Fetched:
         rows = data["list"]
         if not isinstance(data, dict) or not isinstance(rows, list):
             raise TypeError
-        count = data.get("totalCnt", 0)
+        count = data["totalCnt"]
         if isinstance(count, str):
             count = count.strip()
             if not count.isdecimal() or len(count) > 1000:
@@ -159,7 +156,7 @@ def parse(raw: bytes) -> Fetched:
     items: list[Item] = []
     for row in rows:
         if not isinstance(row, dict):
-            continue
+            raise NahfError("search_layout")
         level_id = _text_field(row, "level_id").strip()
         if not level_id:
             continue
@@ -171,7 +168,8 @@ def parse(raw: bytes) -> Fetched:
         snippet = clean(_text_field(row, "level_text"))
         if not snippet:
             continue
-        if len(snippet) > MAX_SNIPPET:
+        truncated = len(snippet) > MAX_SNIPPET
+        if truncated:
             snippet = snippet[: MAX_SNIPPET - 1] + "…"
         items.append(
             Item(
@@ -181,11 +179,12 @@ def parse(raw: bytes) -> Fetched:
                 article_url(level_id),
                 _text_field(row, "item_id"),
                 _text_field(row, "item_name"),
+                truncated,
             )
         )
         if len(items) >= MAX_ITEMS:
             break
-    if total and not items:
+    if (total and not items) or len(items) > total:
         raise NahfError("search_layout")
     return Fetched(total, tuple(items))
 
@@ -203,44 +202,50 @@ class NahfClient:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.transport = transport
-        self.min_interval = min_interval
+        self._lock = threading.Lock()
+        self._session = RateLimitedSession(
+            user_agent=AGENT,
+            max_bytes=MAX_RESPONSE_BYTES,
+            cap_error=NahfCapReached,
+            transport_error=NahfError,
+            transport=transport,
+            min_interval=min_interval,
+            max_calls=max_calls,
+            timeout=timeout,
+            clock=clock,
+            sleep=sleep,
+            lock=self._lock,
+        )
+        self.min_interval = self._session.min_interval
         self.max_calls = max_calls
         self.timeout = timeout
         self.clock = clock
         self.sleep = sleep
-        self.calls = 0
-        self._last: float | None = None
-        self._lock = threading.Lock()
+
+    @property
+    def calls(self) -> int:
+        return self._session.calls
+
+    @calls.setter
+    def calls(self, value: int) -> None:
+        self._session.calls = value
 
     def _send(
         self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
     ) -> bytes:
-        with self._lock:
-            if self.calls >= self.max_calls:
-                raise NahfCapReached
-            if checkpoint is not None:
-                checkpoint()
-            if self._last is not None:
-                wait = self.min_interval - (self.clock() - self._last)
-                if wait > 0:
-                    self.sleep(wait)
-                    if checkpoint is not None:
-                        checkpoint()
-            self._last = self.clock()
-            self.calls += 1
-            request.add_header("User-Agent", AGENT)
-            try:
-                if self.transport is not None:
-                    data = self.transport(request, self.timeout)
-                else:
-                    opener = urllib.request.build_opener(SafeRedirectHandler())
-                    with opener.open(request, timeout=self.timeout) as answer:
-                        data = answer.read(MAX_RESPONSE_BYTES + 1)
-            except (OSError, http.client.HTTPException, ValueError) as error:
-                raise NahfError("search_failed") from error
-            if len(data) > MAX_RESPONSE_BYTES:
-                raise NahfError("search_large")
-            return data
+        return self._session.send(
+            request,
+            open_response=lambda req, timeout: open_url(
+                req,
+                timeout=timeout,
+                allowed_hosts=(_BASE_PARTS.netloc,),
+                require_https=True,
+                redirect_handler=SafeRedirectHandler,
+            ),
+            checkpoint=checkpoint,
+            lock=self._lock,
+            transport=self.transport,
+        )
 
     def search(
         self,
@@ -250,7 +255,14 @@ class NahfClient:
     ) -> Fetched:
         if item_id not in ITEM_IDS:
             raise NahfError("search_item")
-        if not term or len(term) > _MAX_QUERY or any(char in term for char in "\r\n"):
+        if (
+            not term
+            or len(term) > _MAX_QUERY
+            or any(
+                ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF or ord(char) == 0x7F
+                for char in term
+            )
+        ):
             raise NahfError("search_query")
         fields = {
             "srchMode": "article",

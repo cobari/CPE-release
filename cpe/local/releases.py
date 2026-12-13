@@ -7,6 +7,7 @@ so sharing an XML shape does not grant another release the same interpretation.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -15,12 +16,13 @@ import stat
 import tempfile
 import threading
 import time
-import tomllib
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
-from collections.abc import Callable, Generator, Iterable, Mapping
-from contextlib import closing
+from collections import OrderedDict
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
+from contextlib import ExitStack, closing, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
@@ -29,7 +31,14 @@ from typing import Any
 from cpe.cancellation import Checkpoint
 from cpe.local.file_lock import FileBusyError, exclusive
 from cpe.local.paths import is_directory_link
-from cpe.local.txt import BUNDLE_SUFFIX, MANIFEST_SUFFIX, InputError, iter_bundle_ids
+from cpe.local.txt import (
+    BUNDLE_SUFFIX,
+    MANIFEST_SUFFIX,
+    InputError,
+    iter_bundle_ids,
+    parse_manifest_bytes,
+    validate_bundle_record,
+)
 
 _SAVE_LOCK = threading.Lock()
 
@@ -45,6 +54,52 @@ MAX_ARCHIVE_ENTRIES = 10_000
 MAX_COMPRESSION_RATIO = 100
 _READ_CHUNK = 64 * 1024
 
+# ZIP opening and decompression errors only, never publication errors.
+ZIP_READ_ERRORS = (
+    OSError,
+    zipfile.BadZipFile,
+    zipfile.LargeZipFile,
+    NotImplementedError,
+    RuntimeError,
+    EOFError,
+    zlib.error,
+)
+
+
+_FileStamp = tuple[int, int, int, int, int]
+
+
+@dataclass(frozen=True)
+class _BundleReceipt:
+    stamp: _FileStamp
+    ids: set[str]
+
+
+_receipts: ContextVar[dict[Path, _BundleReceipt] | None] = ContextVar(
+    "bundle_receipts", default=None
+)
+
+
+@contextmanager
+def _capture_bundle_receipts() -> Iterator[dict[Path, _BundleReceipt]]:
+    """Use receipts only within the batch operation that created its staging files."""
+    receipts: dict[Path, _BundleReceipt] = {}
+    token = _receipts.set(receipts)
+    try:
+        yield receipts
+    finally:
+        _receipts.reset(token)
+
+
+def _bundle_stamp(path: Path) -> _FileStamp | None:
+    try:
+        info = path.stat(follow_symlinks=False)
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or not info.st_ino:
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
 
 def is_release_member(name: str) -> bool:
     """A ZIP member that can hold a release XML document.
@@ -56,9 +111,10 @@ def is_release_member(name: str) -> bool:
     normalized = name.replace("\\", "/")
     if normalized.endswith("/") or not normalized.lower().endswith(".xml"):
         return False
-    if normalized.startswith("__MACOSX/"):
+    parts = normalized.split("/")
+    if "__MACOSX" in parts:
         return False
-    return not normalized.rsplit("/", 1)[-1].startswith("._")
+    return not parts[-1].startswith("._")
 
 
 class ReleaseError(ValueError):
@@ -225,15 +281,18 @@ def documents(
             checkpoint()
     except InterruptedError:
         raise
-    except (
-        OSError,
-        zipfile.BadZipFile,
-        NotImplementedError,
-        RuntimeError,
-        EOFError,
-        zlib.error,
-    ):
+    except ZIP_READ_ERRORS:
         raise ReleaseError("release_unreadable") from None
+
+
+ReleaseDocument = bytes | tuple[bytes, ET.Element]
+
+
+def unpack_document(document: ReleaseDocument) -> tuple[bytes, ET.Element]:
+    """Keep original bytes for provenance and reuse the routing parse when present."""
+    if isinstance(document, bytes):
+        return document, parse(document)
+    return document
 
 
 def parse(document: bytes) -> ET.Element:
@@ -300,11 +359,15 @@ def save_bundles(
     contents: dict[str, str] = {}
     ids: set[str] = set()
     group_ids: dict[str, set[str]] = {}
+    flat = True
     for group, records in groups.items():
         name = bundle_name(group)
         if name in contents:
             raise ReleaseError("release_existing_conflict")
-        for record in records:
+        lines = []
+        group_ids[name] = set()
+        for original in records:
+            record = dict(original)
             text_id = record.get("text_id")
             if (
                 not isinstance(text_id, str)
@@ -313,25 +376,26 @@ def save_bundles(
             ):
                 raise ReleaseError("release_existing_conflict")
             ids.add(text_id)
-        group_ids[name] = {record["text_id"] for record in records}
-        contents[name] = "".join(
-            json.dumps(record, ensure_ascii=False) + "\n" for record in records
-        )
+            group_ids[name].add(text_id)
+            # Only native scalar fields round-trip without coercing keys or
+            # containers. Reparse any more complex JSON via the ordinary reader.
+            if all(
+                type(k) is str and type(v) in (str, int, bool, type(None))
+                for k, v in record.items()
+            ):
+                try:
+                    validate_bundle_record(record, name)
+                except InputError:
+                    raise ReleaseError("release_unreadable") from None
+            else:
+                flat = False
+            lines.append(json.dumps(record, ensure_ascii=False) + "\n")
+        contents[name] = "".join(lines)
     if report is not None:
         contents["import-report.json"] = report
-    # The lock file lives beside the target, so its parent must exist first;
-    # nothing inside the target is read or written before the lock is held.
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with _SAVE_LOCK:
-        try:
-            with exclusive(target.with_name(f".{target.name}.lock")):
-                if not keep_existing or not _current(target, contents):
-                    _install_bundles(target, contents, ids, group_ids)
-        except FileBusyError:
-            # Another window or process is installing into this folder; its
-            # half-written state stays untouched and the page can say so with
-            # the same catalog entry it uses while an import is running.
-            raise ReleaseError("local_busy") from None
+    _save_prepared_bundles(
+        target, contents, id_prefix, group_ids, keep_existing, None, flat_records=flat
+    )
 
 
 def save_streamed_bundles(
@@ -346,42 +410,124 @@ def save_streamed_bundles(
 ) -> None:
     """Install pre-staged volume files under the existing release transaction."""
     contents: dict[str, str | Path] = {}
-    ids: set[str] = set()
-    groups: dict[str, set[str]] = {}
+    expected: dict[str, set[str]] | None = {} if volume_ids is not None else None
     for volume, source in volume_files.items():
         if checkpoint:
             checkpoint()
         name = bundle_name(volume)
         if name in contents or is_directory_link(source) or not source.is_file():
             raise ReleaseError("release_existing_conflict")
-        found: set[str] = set()
-        try:
-            for text_id in iter_bundle_ids(source):
-                if checkpoint:
-                    checkpoint()
-                if not text_id.startswith(id_prefix) or text_id in ids:
-                    raise ReleaseError("release_existing_conflict")
-                ids.add(text_id)
-                found.add(text_id)
-        except InputError:
-            raise ReleaseError("release_unreadable") from None
-        if volume_ids is not None and volume_ids.get(volume) != found:
-            raise ReleaseError("release_existing_conflict")
-        groups[name] = found
+        if volume_ids is not None and expected is not None and volume in volume_ids:
+            expected[name] = volume_ids[volume]
         contents[name] = source
     if report is not None:
         contents["import-report.json"] = report
+    _save_prepared_bundles(
+        target, contents, id_prefix, expected, keep_existing, checkpoint
+    )
+
+
+def _save_prepared_bundles(
+    target: Path,
+    contents: Mapping[str, str | Path],
+    id_prefix: str,
+    expected: Mapping[str, set[str]] | None,
+    keep_existing: bool,
+    checkpoint: Checkpoint,
+    *,
+    flat_records: bool = False,
+) -> None:
+    """Copy and validate new bytes before taking the publication lock."""
     if checkpoint:
         checkpoint()
+    # The verified bytes and final staged work must be on the same volume to
+    # move files directly. A caller-owned input can change after validation.
     target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix=".release-input-", dir=target.parent
+    ) as tmp:
+        source_dir = Path(tmp)
+        staged: dict[str, Path] = {}
+        groups: dict[str, set[str]] = {}
+        ids: set[str] = set()
+        for name, content in contents.items():
+            path = source_dir / name
+            if isinstance(content, Path):
+                _copy_content(content, path, checkpoint)
+            else:
+                path.write_text(content, encoding="utf-8", newline="")
+            staged[name] = path
+            if name.endswith(BUNDLE_SUFFIX):
+                if flat_records and isinstance(content, str) and expected is not None:
+                    if not _same_content(path, content, checkpoint):
+                        raise ReleaseError("release_unreadable")
+                    groups[name] = expected[name]
+                    ids.update(expected[name])
+                    continue
+                found: set[str] = set()
+                try:
+                    for text_id in _bundle_ids(path, checkpoint):
+                        if not text_id.startswith(id_prefix) or text_id in ids:
+                            raise ReleaseError("release_existing_conflict")
+                        ids.add(text_id)
+                        found.add(text_id)
+                except InputError:
+                    raise ReleaseError("release_unreadable") from None
+                if expected is not None and expected.get(name) != found:
+                    raise ReleaseError("release_existing_conflict")
+                groups[name] = found
+        with _SAVE_LOCK:
+            try:
+                with exclusive(target.with_name(f".{target.name}.lock")):
+                    current = keep_existing and _current(target, staged, checkpoint)
+                    if checkpoint:
+                        checkpoint()
+                    if not current:
+                        _install_bundles(target, staged, ids, groups, checkpoint)
+            except FileBusyError:
+                raise ReleaseError("local_busy") from None
+
+
+def publish_works(staged: Iterable[Path], folder: Path) -> None:
+    """Move staged work folders into folder together, or leave folder unchanged.
+
+    Each staged folder was written by save_bundles with keep_existing, so the
+    same rule applies to its destination: one that already holds exactly the
+    staged files stays as it is, and any other existing destination is a
+    conflict. Every destination lock is held, in name order as in
+    cpe.local.batch `_destination_locks`, and every destination is checked before
+    the first move; a failed move moves the earlier ones back. Checking one
+    destination after another's move would leave the earlier works published
+    when a later one conflicts, which is the partial import this prevents.
+    """
+    pairs = [(work, folder / work.name) for work in staged]
     with _SAVE_LOCK:
         try:
-            with exclusive(target.with_name(f".{target.name}.lock")):
-                current = keep_existing and _current(target, contents, checkpoint)
-                if checkpoint:
-                    checkpoint()
-                if not current:
-                    _install_bundles(target, contents, ids, groups, checkpoint)
+            with ExitStack() as stack:
+                for _, target in sorted(pairs, key=lambda pair: pair[1].name):
+                    stack.enter_context(
+                        exclusive(target.with_name(f".{target.name}.lock"))
+                    )
+                moves = [
+                    (work, target)
+                    for work, target in pairs
+                    if not _current(
+                        target, {path.name: path for path in work.iterdir()}
+                    )
+                ]
+                moved: list[tuple[Path, Path]] = []
+                try:
+                    for work, target in moves:
+                        work.rename(target)
+                        moved.append((work, target))
+                except OSError:
+                    for work, target in reversed(moved):
+                        try:
+                            target.rename(work)
+                        except OSError:
+                            # The original failure is what the caller reports.
+                            pass
+                    raise
         except FileBusyError:
             raise ReleaseError("local_busy") from None
 
@@ -422,6 +568,19 @@ def _copy_content(source: Path, target: Path, checkpoint: Checkpoint) -> None:
             output.write(chunk)
 
 
+def _check_directory_slot(path: Path) -> None:
+    """Require an existing target or .previous slot to be a real directory.
+
+    A symlink, junction, or regular file at target or .previous would cause
+    backup retirement or shutil.copytree to raise unexpected OS errors or
+    disturb unrelated files instead of raising release_existing_conflict.
+    """
+    if is_directory_link(path) or path.is_symlink():
+        raise ReleaseError("release_existing_conflict")
+    if path.exists() and not path.is_dir():
+        raise ReleaseError("release_existing_conflict")
+
+
 def _current(
     target: Path, contents: Mapping[str, str | Path], checkpoint: Checkpoint = None
 ) -> bool:
@@ -432,12 +591,15 @@ def _current(
     name without the lock could move a folder still being published.
     """
     backup = target.with_name(f".{target.name}.previous")
-    if is_directory_link(target) or is_directory_link(backup):
-        raise ReleaseError("release_existing_conflict")
+    _check_directory_slot(target)
+    _check_directory_slot(backup)
     if backup.exists():
         if target.exists():
-            raise ReleaseError("release_existing_conflict")
-        backup.rename(target)
+            _retire_backup(backup)
+            if backup.exists():
+                raise ReleaseError("release_existing_conflict")
+        else:
+            backup.rename(target)
     if not target.exists():
         return False
     if (
@@ -454,16 +616,25 @@ def _current(
     return True
 
 
+def _require_regular_bundle(path: Path) -> None:
+    try:
+        if stat.S_ISREG(path.lstat().st_mode):
+            return
+    except OSError:
+        pass
+    raise ReleaseError("release_existing_conflict")
+
+
 def _install_bundles(
     target: Path,
-    contents: Mapping[str, str | Path],
+    contents: Mapping[str, Path],
     ids: set[str],
     group_ids: dict[str, set[str]],
     checkpoint: Checkpoint = None,
 ) -> None:
     backup = target.with_name(f".{target.name}.previous")
-    if is_directory_link(target) or is_directory_link(backup):
-        raise ReleaseError("release_existing_conflict")
+    _check_directory_slot(target)
+    _check_directory_slot(backup)
     if backup.exists():
         if target.exists():
             # A published target plus a leftover backup means only the old copy's
@@ -477,7 +648,10 @@ def _install_bundles(
             # new one. Restore it before starting another import.
             backup.rename(target)
     if target.is_dir():
-        for parent, directories, _ in os.walk(target, followlinks=False):
+        for parent, directories, files in os.walk(target, followlinks=False):
+            for name in (*directories, *files):
+                if name.endswith(BUNDLE_SUFFIX):
+                    _require_regular_bundle(Path(parent) / name)
             if any(is_directory_link(Path(parent) / name) for name in directories):
                 raise ReleaseError("release_existing_conflict")
     _check_article_files(target, ids)
@@ -489,7 +663,7 @@ def _install_bundles(
             staged.mkdir()
         for name, content in contents.items():
             path = staged / name
-            if is_directory_link(path):
+            if is_directory_link(path) or path.is_symlink() or path.is_dir():
                 raise ReleaseError("release_existing_conflict")
             if path.exists() and name.endswith(BUNDLE_SUFFIX):
                 try:
@@ -504,29 +678,31 @@ def _install_bundles(
                     raise ReleaseError("release_existing_conflict")
             if checkpoint:
                 checkpoint()
-            if isinstance(content, Path):
-                _copy_content(content, path, checkpoint)
-            else:
-                with path.open("w", encoding="utf-8", newline="") as stream:
-                    stream.write(content)
-        seen: set[str] = set()
+            content.replace(path)
+        seen = set(ids)
         for bundle in staged.glob("*" + BUNDLE_SUFFIX):
+            _require_regular_bundle(bundle)
+            if bundle.name in contents:
+                continue  # Already validated in the private input directory.
             try:
-                bundle_ids = list(_bundle_ids(bundle, checkpoint))
+                bundle_ids = _retained_ids(bundle, checkpoint)
             except InputError:
-                if bundle.name in contents:
-                    raise ReleaseError("release_unreadable") from None
                 continue
             for text_id in bundle_ids:
                 if text_id in seen:
                     raise ReleaseError("release_existing_conflict")
                 seen.add(text_id)
-        if not ids <= seen:
-            raise ReleaseError("release_unreadable")
+        receipts = _receipts.get()
+        prepared_receipts = {}
+        if receipts is not None:
+            for name, verified in group_ids.items():
+                stamp = _bundle_stamp(staged / name)
+                if stamp is not None:
+                    prepared_receipts[target / name] = _BundleReceipt(stamp, verified)
         if checkpoint:
             checkpoint()
-        if is_directory_link(target) or is_directory_link(backup):
-            raise ReleaseError("release_existing_conflict")
+        _check_directory_slot(target)
+        _check_directory_slot(backup)
         if target.exists():
             target.rename(backup)
         try:
@@ -535,8 +711,44 @@ def _install_bundles(
             if backup.exists():
                 backup.rename(target)
             raise
+        if receipts is not None:
+            receipts.update(prepared_receipts)
         if backup.exists():
             _retire_backup(backup)
+
+
+# Accessed only under _SAVE_LOCK. Retain IDs in order, including duplicates,
+# never article text or paths. Timestamps alone cannot detect same-size edits.
+_RETAINED_IDS: OrderedDict[bytes, tuple[str, ...]] = OrderedDict()
+
+
+def _retained_ids(path: Path, checkpoint: Checkpoint) -> tuple[str, ...]:
+    """Reuse fully validated IDs only for identical existing volume bytes."""
+    if _RETAINED_IDS:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            while chunk := stream.read(_READ_CHUNK):
+                if checkpoint:
+                    checkpoint()
+                digest.update(chunk)
+        key = digest.digest()
+        if key in _RETAINED_IDS:
+            _RETAINED_IDS.move_to_end(key)
+            return _RETAINED_IDS[key]
+
+    # Hash the actual validation stream, independent of the lookup read.
+    digest = hashlib.sha256()
+    found = []
+    for text_id in iter_bundle_ids(path, on_bytes=digest.update):
+        if checkpoint:
+            checkpoint()
+        found.append(text_id)
+    result = tuple(found)
+    if len(result) <= 4096 and sum(map(len, result)) <= 65536:
+        _RETAINED_IDS[digest.digest()] = result
+        if len(_RETAINED_IDS) > 64:
+            _RETAINED_IDS.popitem(last=False)
+    return result
 
 
 def _bundle_ids(path: Path, checkpoint: Checkpoint) -> Generator[str, None, None]:
@@ -573,13 +785,19 @@ def bundle_name(group: str) -> str:
 
 
 def _check_article_files(target: Path, ids: set[str]) -> None:
-    """A matching ID is a conflict, not proof that the importer owns the file."""
+    """A matching ID is a conflict, not proof that the importer owns the file.
+
+    Manifests are parsed by cpe.local.txt `parse_manifest_bytes`, the reader the
+    library loads them with; a stricter reader here would miss an ID the library
+    accepts (a manifest saved with a UTF-8 BOM) and let the import duplicate it.
+    A manifest that reader refuses is skipped: the library skips its text too,
+    so its ID never reaches the search.
+    """
     for manifest in target.rglob("*" + MANIFEST_SUFFIX):
         text = manifest.with_name(manifest.name.removesuffix(MANIFEST_SUFFIX))
         try:
-            with manifest.open("rb") as stream:
-                content = tomllib.load(stream)
-        except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+            content = parse_manifest_bytes(manifest, manifest.read_bytes())
+        except (OSError, InputError):
             continue
         text_id = content.get("text_id")
         if isinstance(text_id, str) and text_id in ids and text.is_file():
@@ -604,14 +822,7 @@ def import_release(
             with zipfile.ZipFile(path) as archive:
                 _check_duplicate_members(archive.infolist())
                 names = archive.namelist()
-        except (
-            OSError,
-            zipfile.BadZipFile,
-            NotImplementedError,
-            RuntimeError,
-            EOFError,
-            zlib.error,
-        ):
+        except ZIP_READ_ERRORS:
             # is_zipfile() only reads the end record; a damaged archive that still
             # passes it must reach the caller as an unreadable release, not as a
             # raw ZIP exception the page does not translate.
@@ -628,35 +839,55 @@ def import_release(
         ):
             from cpe.local.titled_releases import import_nahf_zip
 
-            return import_nahf_zip(path, folder)
+            return import_nahf_zip(
+                path, folder, checkpoint=checkpoint, progress=progress
+            )
     with closing(documents(path, checkpoint=checkpoint, progress=progress)) as reader:
         first = next(reader, None)
         if first is None:
             raise ReleaseError("release_empty")
         root = parse(first)
-        found: Iterable[bytes] = chain((first,), reader)
-        if root.tag == "금위영등록":
+        tag = root.tag
+        book_name = root.get("name")
+        identity = (
+            (root.findtext("기사/AA20_NO") or "").strip()
+            if tag == "자료"
+            else root.get("id", "")
+        )
+        found: Iterable[ReleaseDocument] = chain(((first, root),), reader)
+        del first, root
+        if tag == "금위영등록":
             from cpe.aks import importer as aks
 
             return aks.import_documents(found, folder)
-        if root.tag == "자료":
-            # Both inspected AKS releases share the escaped-article wrapper; the
-            # source identity prefix selects the reader. An unlisted prefix reaches
-            # the Jangyongyeong reader, which refuses it instead of reinterpreting it.
-            identity = (root.findtext("기사/AA20_NO") or "").strip()
+        if tag in ("어영청등록", "훈국등록"):
+            from cpe.aks import register as aks_register
+
+            return aks_register.import_register(
+                found, folder, aks_register.DIRECT_PROFILES[tag]
+            )
+        if tag == "자료":
+            # Inspected AKS escaped-article releases share the outer wrapper;
+            # the explicit AA20_NO prefix selects the reader. Any unlisted
+            # prefix falls through to the Jangyongyeong reader, which refuses it
+            # with release_unknown rather than reinterpreting it.
             if identity.startswith("23335_"):
                 from cpe.aks import sunmuyeong
 
                 return sunmuyeong.import_documents(found, folder)
+            from cpe.aks import register as aks_register
+
+            for prefix, profile in aks_register.ESCAPED_PREFIX_PROFILES.items():
+                if identity.startswith(prefix):
+                    return aks_register.import_register(found, folder, profile)
             from cpe.aks import jangyongyeong
 
             return jangyongyeong.import_documents(found, folder)
-        if root.tag == "아이템":
+        if tag == "아이템":
             from cpe.itkc import release as itkc
 
             return itkc.import_documents(found, folder)
-        if root.tag == "item" or re.match(r"level\d+$", root.tag):
-            identity = root.get("id", "")
+        if tag == "item" or re.match(r"level\d+$", tag):
             if identity == "muds" or identity.startswith(
                 (
                     "muds_",
@@ -673,8 +904,10 @@ def import_release(
                 return titled_releases.import_documents(found, folder)
             from cpe.nikh import importer as nikh
 
-            saryo = root.get("name") == "한국사료총서" or identity.startswith("sa_")
-            del root
+            saryo = book_name in (
+                "한국사료총서",
+                "法令集",
+            ) or identity.startswith(("sa_", "jlawb_"))
             return nikh.import_documents_streamed(
                 found, folder, saryo=saryo, checkpoint=checkpoint
             )

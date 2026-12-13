@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import json
 import os
@@ -13,7 +14,7 @@ from typing import Any
 from cpe.local.external import Download, ExternalError
 from cpe.local.file_lock import FileBusyError, exclusive
 from cpe.local.paths import is_directory_link, is_within
-from cpe.local.txt import InputError, parse_bundle
+from cpe.local.txt import InputError, parse_bundle_entries
 
 BOOK_NAME = (
     r"(?:(?:gutenberg|ndl)-[1-9][0-9]{0,11}"
@@ -32,6 +33,11 @@ def _text_id(provider: str, book_id: str, unit_id: str) -> str:
     return namespace + unit_id
 
 
+def _file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def _check_directory(root: Path, path: Path) -> None:
     # Directory junctions are not symlinks on Windows; either form can redirect
     # history reads or publication outside the selected import folder.
@@ -43,7 +49,39 @@ def _check_directory(root: Path, path: Path) -> None:
         raise ExternalError("external_history_conflict")
 
 
-def _read_part(part: Path, root: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def saved_edition(target: Path) -> str | None:
+    """Return the saved book's edition from its receipt without hashing parts."""
+    if not re.fullmatch(BOOK_NAME, target.name):
+        return None
+    try:
+        if not target.is_dir():
+            return None
+        _check_directory(target.parent, target)
+        receipt_path = target / "import-receipt.json"
+        if receipt_path.is_symlink() or not receipt_path.is_file():
+            return None
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        if (
+            not isinstance(receipt, dict)
+            or receipt.get("original_reviewed") is not True
+            or f"{receipt.get('provider')}-{receipt.get('id')}" != target.name
+        ):
+            return None
+        edition = receipt.get("edition")
+        if not isinstance(edition, str) or not edition.strip():
+            return None
+        return edition
+    except (OSError, ValueError, KeyError, TypeError, ExternalError):
+        return None
+
+
+def _read_part(
+    part: Path,
+    root: Path,
+    *,
+    verified_inodes: dict[tuple[int, int, int, int], str] | None = None,
+    verified_downloads: dict[str, Path] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     _check_directory(root, part)
     try:
         bundle = part / "originals.texts.jsonl"
@@ -61,12 +99,12 @@ def _read_part(part: Path, root: Path) -> tuple[list[dict[str, Any]], dict[str, 
             and receipt["bundle_sha256"] != hashlib.sha256(bundle_content).hexdigest()
         ):
             raise ValueError
-        parse_bundle(bundle, bundle_content)
-        records = [
-            json.loads(line)
-            for line in bundle_content.decode("utf-8").split("\n")
-            if line.strip()
-        ]
+        # Parts are written by this program without a byte-order mark. One that
+        # carries a BOM was rewritten elsewhere and is refused, although
+        # parse_bundle_entries itself would accept the BOM.
+        if bundle_content.startswith(codecs.BOM_UTF8):
+            raise ValueError
+        _, records = parse_bundle_entries(bundle, bundle_content)
         provider, id_ = receipt["provider"], receipt["id"]
         if not re.fullmatch(BOOK_NAME, f"{provider}-{id_}"):
             raise ValueError
@@ -88,7 +126,12 @@ def _read_part(part: Path, root: Path) -> tuple[list[dict[str, Any]], dict[str, 
             or not receipt["edition"].strip()
         ):
             raise ValueError
-        if any(record.get("edition") != receipt["edition"] for record in records):
+        if any(
+            record.get("edition") != receipt["edition"]
+            or not isinstance(record.get("title"), str)
+            or not isinstance(record.get("source"), str)
+            for record in records
+        ):
             raise ValueError
         downloads = receipt["downloads"]
         if not isinstance(downloads, list) or not downloads:
@@ -97,24 +140,51 @@ def _read_part(part: Path, root: Path) -> tuple[list[dict[str, Any]], dict[str, 
             if not isinstance(entry, dict) or not isinstance(entry.get("url"), str):
                 raise ValueError
             raw = part / f"download-{number}.source"
-            if (
-                raw.is_symlink()
-                or hashlib.sha256(raw.read_bytes()).hexdigest() != entry["sha256"]
-            ):
+            if raw.is_symlink():
                 raise ValueError
+            info = raw.lstat()
+            inode_key = (
+                (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+                if info.st_ino != 0
+                else None
+            )
+            if (
+                inode_key is not None
+                and verified_inodes is not None
+                and inode_key in verified_inodes
+            ):
+                digest = verified_inodes[inode_key]
+            else:
+                digest = _file_sha256(raw)
+                if inode_key is not None and verified_inodes is not None:
+                    verified_inodes[inode_key] = digest
+            if digest != entry["sha256"]:
+                raise ValueError
+            if verified_downloads is not None:
+                verified_downloads.setdefault(digest, raw)
         return records, receipt
     except (OSError, ValueError, KeyError, TypeError, InputError):
         raise ExternalError("external_history_conflict") from None
 
 
-def _book(target: Path) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+def _book(
+    target: Path,
+    *,
+    verified_downloads: dict[str, Path] | None = None,
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
     paths = [target]
     _check_directory(target.parent, target)
     paths += sorted(target.glob("part-*"))
     records: dict[str, dict[str, Any]] = {}
     receipts: list[dict[str, Any]] = []
+    verified_inodes: dict[tuple[int, int, int, int], str] = {}
     for part in paths:
-        found, receipt = _read_part(part, target)
+        found, receipt = _read_part(
+            part,
+            target,
+            verified_inodes=verified_inodes,
+            verified_downloads=verified_downloads,
+        )
         if f"{receipt['provider']}-{receipt['id']}" != target.name:
             raise ExternalError("external_history_conflict")
         if receipts and any(
@@ -253,10 +323,11 @@ def _save_locked(
 ) -> dict[str, Any]:
     _check_directory(target.parent, target)
     previous: dict[str, dict[str, Any]] = {}
+    verified_downloads: dict[str, Path] = {}
     if target.exists() or target.is_symlink():
         if not (target / "import-receipt.json").is_file():
             raise ExternalError("external_exists")
-        previous, receipts = _book(target)
+        previous, receipts = _book(target, verified_downloads=verified_downloads)
         if any(
             receipts[0][key] != value
             for key, value in (
@@ -324,6 +395,9 @@ def _save_locked(
             "folder": str(target),
         }
     saved_ids = {record["text_id"] for record in records}
+    payload_digests = [
+        (url, raw, hashlib.sha256(raw).hexdigest()) for url, raw in download.payloads
+    ]
     receipt = {
         "provider": download.provider,
         "id": download.id,
@@ -337,8 +411,7 @@ def _save_locked(
         "ocr": download.provider == "ndl",
         "details": download.details,
         "downloads": [
-            {"url": url, "sha256": hashlib.sha256(raw).hexdigest()}
-            for url, raw in download.payloads
+            {"url": url, "sha256": digest} for url, _, digest in payload_digests
         ],
     }
     content = "".join(
@@ -369,8 +442,21 @@ def _save_locked(
                     "utf-8"
                 )
             )
-        for number, (_, raw) in enumerate(download.payloads, 1):
-            (stage / f"download-{number}.source").write_bytes(raw)
+        for number, (_, raw, payload_sha) in enumerate(payload_digests, 1):
+            target_raw = stage / f"download-{number}.source"
+            existing = verified_downloads.get(payload_sha)
+            linked = False
+            if existing is not None:
+                try:
+                    if not existing.is_symlink() and existing.lstat().st_size == len(
+                        raw
+                    ):
+                        os.link(existing, target_raw)
+                        linked = True
+                except OSError:
+                    linked = False
+            if not linked:
+                target_raw.write_bytes(raw)
         _check_directory(target.parent, target)
         _check_directory(target if previous else target.parent, destination)
         if destination.exists() or destination.is_symlink():

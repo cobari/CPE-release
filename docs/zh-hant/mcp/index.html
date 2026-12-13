@@ -115,7 +115,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   }
 }</code></pre>
         <h3 id="mcp-windows-config">Windows 獨立執行檔設定範例</h3>
-        <p>若無需安裝 Python 環境，可直接下載 Windows 獨立執行檔 <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> 並於 stdio MCP 用戶端中如下設定：</p>
+        <p>若無需安裝 Python 環境，可直接下載 Windows 獨立執行檔 <a href="https://github.com/cobari/CPE-release/releases/download/v4.0/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v4.0)</a> 並於 stdio MCP 用戶端中如下設定：</p>
         <button type="button" class="copy-code" hidden data-success="已複製" data-fallback="請手動選取並複製">複製程式碼</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
@@ -136,7 +136,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <div class="faq-list">
         <article class="faq-item">
           <h3>為什麼 MCP 主機只顯示出處資訊，沒有摘錄？</h3>
-          <p>CPE 預設只傳回出處資訊和中繼資料。用 <code>list_sources</code> 查看已啟用的來源，用 <code>get_source_details</code> 查看支援的檢索方式。若要取得 CBETA 摘錄，使用 <code>--enable-online cbeta</code> 允許發出請求，再用 <code>--allow-source-text cbeta</code> 允許傳回正文給 MCP 主機。</p>
+          <p>CPE 預設只傳回出處資訊和中繼資料。用 <code>list_sources</code> 查看已啟用的來源，用 <code>get_source_details</code> 查看支援的檢索方式。若要取得 CBETA 摘錄，使用 <code>"--enable-online", "cbeta"</code> 允許發出請求，再用 <code>"--allow-source-text", "cbeta"</code> 允許傳回正文給 MCP 主機。</p>
         </article>
         <article class="faq-item">
           <h3>如何核對 CBETA 或 NDL 的檢索結果？</h3>
@@ -150,13 +150,14 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
         <table class="data-table">
           <thead><tr><th>啟動參數</th><th>授予的能力</th><th>未授予的範圍</th></tr></thead>
           <tbody>
-            <tr><td><code>--allow-source-text SOURCE</code></td><td>可重複指定（無 all 值）：local–local4、19 個線上 ID、docusky:DATABASE、import:PROVIDER。</td><td>不構成出版方授權許可、零留存保證或本機模型執行證明。</td></tr>
-            <tr><td><code>--enable-online SOURCE</code></td><td>允許向指定線上來源發送查詢（all、docusky:DATABASE 或 19 個線上 ID）。</td><td>不包含傳回原文摘錄的權限，仍須配對 --allow-source-text。</td></tr>
+            <tr><td><code>--allow-source-text SOURCE</code></td><td>可重複指定（無 all 值）：local–local4、21 個線上 ID、docusky:DATABASE、import:PROVIDER。</td><td>不構成出版方授權許可、零留存保證或本機模型執行證明。</td></tr>
+            <tr><td><code>--enable-online SOURCE</code></td><td>允許向指定線上來源發送查詢（all、docusky:DATABASE 或 21 個線上 ID）。</td><td>不包含傳回原文摘錄的權限，仍須配對 --allow-source-text。</td></tr>
             <tr><td><code>--enable-import PROVIDER</code></td><td>允許呼叫匯入提供方並檢視預覽與進度中繼資料。</td><td>未授予 import:PROVIDER 時不傳回原始單元文本。</td></tr>
             <tr><td><code>--read-root / --write-root</code></td><td>限定工具可讀寫的檔案系統根目錄（拒絕越界符號連結與目錄聯接）。</td><td>路徑讀寫權不等於原文文本揭露授權。</td></tr>
           </tbody>
         </table>
       </div>
+      <p>選擇 ITKC 或全部來源（all）時，還需指定請求紀錄檔的路徑。 <code>"--itkc-log", "itkc-requests.jsonl"</code></p>
     </section>
     <section>
       <h2 id="tools">5 大類共 20 項結構化工具</h2>
@@ -195,7 +196,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <aside class="cta-band">
       <div>
         <h2>繼續了解資料來源與句式檢索</h2>
-        <p>查看 GUI 與 MCP 工具共同遵循的 19 個來源限制與模式 DSL 語法。</p>
+        <p>查看 GUI 與 MCP 工具共同遵循的 21 個來源限制與模式 DSL 語法。</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../zh-hant/">下載與概覽</a>
@@ -205,7 +206,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     </aside>
   </main>
   <footer class="site-foot">
-    <p>版本 3.3（標籤 v3.3）。MIT 授權條款。本專案為獨立個人專案，與所連線的各學術機構或資料庫均無隸屬關係。各資料庫原文語料、現代譯文及 API 原始回應均不隨軟體套件散布。</p>
+    <p>版本 4.0（標籤 v4.0）。MIT 授權條款。本專案為獨立個人專案，與所連線的各學術機構或資料庫均無隸屬關係。各資料庫原文語料、現代譯文及 API 原始回應均不隨軟體套件散布。</p>
     <p>GitHub 上的原始碼與發布 · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">提供意見與建議（Google 表單）</a></p>
   </footer>

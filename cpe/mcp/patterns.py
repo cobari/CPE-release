@@ -15,6 +15,7 @@ def search(
     expression: str = "",
     pattern_content: bytes | None = None,
     checkpoint: Checkpoint = None,
+    include_records: bool = True,
 ) -> dict[str, Any]:
     answer = shared_search(
         library,
@@ -22,6 +23,7 @@ def search(
         pattern_content=pattern_content,
         checkpoint=checkpoint,
         inline_id="mcp-pattern",
+        include_records=include_records,
     )
     answer.pop("patterns", None)
     # MCP presentation predates these GUI labels; its existing row shape and

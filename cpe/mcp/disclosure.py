@@ -6,6 +6,8 @@ import copy
 from collections.abc import Iterable
 from typing import Any, cast
 
+from cpe.export.evidence import annotate_row, evidence_labels
+from cpe.export.evidence import copy_json_value as _copy_value
 from cpe.mcp.sources import LOCAL_SOURCE_IDS, valid_source
 
 IMPORT_SCOPES = frozenset(
@@ -30,9 +32,12 @@ _REFERENCE_FIELDS = frozenset(
         "matched_field",
     }
 )
+_IMMUTABLE_SCALARS = (str, int, float, bool, type(None))
+
+
 _TERMS = {
     "itkc": "https://www.itkc.or.kr/content/contents.do?menuId=112",
-    "ndl": "https://lab.ndl.go.jp/service/tsugidigi/tsugidigi_en/",
+    "ndl": "https://lab.ndl.go.jp/service/tsugidigi/tsugidigi_en/#terms-of-use",
     "cbeta": "https://cbeta.org/copyright",
     "cyberseodang": "https://db.cyberseodang.or.kr/front/about/AboutCopyright.do",
     "docusky": "https://hackmd.io/@DocuSky/rJqemuiFQ",
@@ -50,6 +55,8 @@ _TERMS = {
     "csid": "https://libweb.zju.edu.cn/2016/1014/c55987a2245977/page.htm",
     "cand": "https://tool.hankeidou.jp/privacy_policy/",
     "kyudb": "https://kyudb.snu.ac.kr/brd/dbHelp.do",
+    "woodslip": "https://wcd-ihp.ascdc.sinica.edu.tw/woodslip/terms.html",
+    "mokkanko": "https://mokkanko.nabunken.go.jp/ja/?c=help",
 }
 
 
@@ -97,7 +104,15 @@ class DisclosurePolicy:
                 "reference_kind": (
                     "Provider policy or public guidance; not blanket authorization"
                 ),
-                "reviewed_on": "2026-11-11" if base in _TERMS else None,
+                "reviewed_on": (
+                    "2026-12-11"
+                    if base == "woodslip"
+                    else (
+                        "2026-11-17"
+                        if base == "engishiki"
+                        else ("2026-11-11" if base in _TERMS else None)
+                    )
+                ),
             },
             "client_processing": (
                 "Tool results may be forwarded, retained or shared by the host. "
@@ -106,11 +121,20 @@ class DisclosurePolicy:
             ),
         }
 
-    def row(self, row: dict[str, Any], scope: str) -> dict[str, Any]:
+    def row(
+        self, row: dict[str, Any], scope: str, *, owned: bool = False
+    ) -> dict[str, Any]:
+        """Project one result row for ``scope``.
+
+        ``owned`` means no one else holds ``row``: the result may then reuse it
+        and its values instead of copying them, and later redaction may change
+        them in place. Passing it for a row that a snapshot or session still
+        holds lets a client response rewrite the stored evidence.
+        """
         if self.allows(scope):
-            return copy.deepcopy(row)
+            return row if owned else copy.deepcopy(row)
         result = {
-            key: copy.deepcopy(value)
+            key: value if owned else _copy_value(value)
             for key, value in row.items()
             if key in _REFERENCE_FIELDS
         }
@@ -119,38 +143,49 @@ class DisclosurePolicy:
         result["text_views"] = {"display": "withheld", "canonical_record": "withheld"}
         return result
 
-    def search(self, payload: dict[str, Any], scope: str = "") -> dict[str, Any]:
+    def search_row(
+        self,
+        row: dict[str, Any],
+        scope: str,
+        group: str,
+        *,
+        matcher_scope: str = "",
+    ) -> dict[str, Any]:
+        """Label a newly matched row without copying fields the host withholds."""
+        if self.allows(scope):
+            return annotate_row(row, group)
+        projected = self.row(row, scope)
+        projected.update(evidence_labels(row, group, matcher_scope=matcher_scope))
+        if matcher_scope:
+            projected["record_withheld"] = True
+        return projected
+
+    def search(
+        self, payload: dict[str, Any], scope: str = "", *, owned_rows: bool = False
+    ) -> dict[str, Any]:
         """Project collected rows, including nested panels, without new I/O."""
-        result = copy.deepcopy(payload)
-        query = result.get("query")
-        source = result.get("source")
-        if not scope and isinstance(query, dict):
-            scope = query.get("source_id", "")
-        if not scope and isinstance(source, dict):
-            candidate = source.get("name", "")
-            scope = (
-                candidate
-                if isinstance(candidate, str) and self.valid(candidate)
-                else ""
-            )
-        if not scope and isinstance(result.get("disclosure"), dict):
-            scope = result["disclosure"].get("source_id", "")
-        for field in ("rows", "likely", "less"):
-            if isinstance(result.get(field), (list, tuple)):
-                result[field] = [self.row(row, scope) for row in result[field]]
-        if isinstance(result.get("results"), list):
-            result["results"] = [
-                self.search(panel, panel.get("source_id", ""))
-                for panel in result["results"]
-            ]
+        scope = self._scope(payload, scope)
+        result: dict[str, Any] = {}
+        for key, value in payload.items():
+            if key in ("rows", "likely", "less") and isinstance(value, (list, tuple)):
+                result[key] = [self.row(row, scope, owned=owned_rows) for row in value]
+            elif key == "results" and isinstance(value, list):
+                result[key] = [
+                    self.search(panel, panel.get("source_id", "")) for panel in value
+                ]
+            else:
+                result[key] = _copy_value(value)
         if any(field in result for field in ("rows", "likely", "less", "search_id")):
             result["disclosure"] = self.describe(scope)
         return result
 
     def source(self, payload: dict[str, Any]) -> dict[str, Any]:
-        result = copy.deepcopy(payload)
-        if isinstance(result.get("sources"), list):
-            result["sources"] = [self.source(source) for source in result["sources"]]
+        result: dict[str, Any] = {}
+        for key, value in payload.items():
+            if key == "sources" and isinstance(value, list):
+                result[key] = [self.source(source) for source in value]
+            else:
+                result[key] = _copy_value(value)
         if isinstance(result.get("id"), str) and self.valid(result["id"]):
             result["disclosure"] = self.describe(result["id"])
         return result
@@ -162,17 +197,7 @@ class DisclosurePolicy:
         Receipts preserve those details, so filtering only search rows or the
         current preview leaves a second source-text channel through history.
         """
-
-        def project(value: Any) -> Any:
-            if isinstance(value, list):
-                return [project(item) for item in value]
-            if not isinstance(value, dict):
-                return copy.deepcopy(value)
-            result = {key: project(item) for key, item in value.items()}
-            self._redact_details(result)
-            return result
-
-        return cast(dict[str, Any], project(payload))
+        return cast(dict[str, Any], self._project_value(payload))
 
     def _redact_details(self, mapping: dict[str, Any]) -> None:
         details = mapping.get("details")
@@ -187,45 +212,66 @@ class DisclosurePolicy:
                 details["source_slices_count"] = len(slices)
             details["source_text_scope"] = "import:rise"
 
-    def _project_value(self, value: Any) -> Any:
-        if isinstance(value, list):
-            return [self._project_value(item) for item in value]
-        if not isinstance(value, dict):
-            return copy.deepcopy(value)
-        result = {key: self._project_value(item) for key, item in value.items()}
-        self._redact_details(result)
-        return result
+    def _scope(self, payload: dict[str, Any], scope: str) -> str:
+        """The disclosure scope of a search payload when the caller names none.
 
-    def present(self, payload: dict[str, Any], scope: str = "") -> dict[str, Any]:
-        """Project search rows, source disclosure and import metadata in one pass."""
+        Falls back, in order, to the query's source_id, a provider name that is
+        itself a valid scope (display names are not), and the scope an earlier
+        projection recorded. ``search`` and ``present`` must agree here, or the
+        same snapshot is withheld by one and disclosed by the other.
+        """
         query = payload.get("query")
         source = payload.get("source")
-        effective_scope = scope
-        if not effective_scope and isinstance(query, dict):
-            effective_scope = query.get("source_id", "")
-        if not effective_scope and isinstance(source, dict):
+        if not scope and isinstance(query, dict):
+            scope = query.get("source_id", "")
+        if not scope and isinstance(source, dict):
             candidate = source.get("name", "")
-            effective_scope = (
+            scope = (
                 candidate
                 if isinstance(candidate, str) and self.valid(candidate)
                 else ""
             )
-        if not effective_scope and isinstance(payload.get("disclosure"), dict):
-            effective_scope = payload["disclosure"].get("source_id", "")
+        if not scope and isinstance(payload.get("disclosure"), dict):
+            scope = payload["disclosure"].get("source_id", "")
+        return scope
 
+    def _project_value(self, value: Any) -> Any:
+        """Copy ``value``; at every depth, RISE slices are withheld without a grant."""
+        if isinstance(value, _IMMUTABLE_SCALARS):
+            return value
+        if isinstance(value, list):
+            return [self._project_value(item) for item in value]
+        if not isinstance(value, dict):
+            return _copy_value(value)
+        result = {key: self._project_value(item) for key, item in value.items()}
+        self._redact_details(result)
+        return result
+
+    def present(
+        self, payload: dict[str, Any], scope: str = "", *, owned_rows: bool = False
+    ) -> dict[str, Any]:
+        """Project search rows, source disclosure and import metadata in one pass.
+
+        ``owned_rows`` passes ``owned`` to ``row`` for the rows of ``payload`` and
+        of its ``results`` panels; everything else is still copied.
+        """
+        effective_scope = self._scope(payload, scope)
         result: dict[str, Any] = {}
         for key, value in payload.items():
             if key in ("rows", "likely", "less") and isinstance(value, (list, tuple)):
                 rows = []
                 for row in value:
-                    projected_row = self.row(row, effective_scope)
+                    projected_row = self.row(row, effective_scope, owned=owned_rows)
                     if "details" in projected_row:
                         self._redact_details(projected_row)
                     rows.append(projected_row)
                 result[key] = rows
             elif key == "results" and isinstance(value, list):
                 result[key] = [
-                    self.present(panel, panel.get("source_id", "")) for panel in value
+                    self.present(
+                        panel, panel.get("source_id", ""), owned_rows=owned_rows
+                    )
+                    for panel in value
                 ]
             elif key == "sources" and isinstance(value, list):
                 result[key] = [self.present(item) for item in value]

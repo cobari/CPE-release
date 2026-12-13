@@ -16,13 +16,13 @@ from cpe.export.safe import (
 )
 from cpe.local.txt import InputError, LocalText, read_inputs, text_options
 from cpe.match.engine import (
+    PreparedPattern,
     Settings,
     TextInput,
-    assign_ids,
     check_variants,
     clause_delimiters,
     long_segment_warning,
-    match_text,
+    match_batches,
     normalized_pattern,
     prepare_pattern,
     sentence_delimiters,
@@ -52,6 +52,8 @@ def delimiter_literal_warnings(
     specs: Sequence[PatternSpec],
     inputs: Sequence[TextInput],
     settings: Settings,
+    *,
+    prepared: Sequence[PreparedPattern] | None = None,
 ) -> list[str]:
     """Return CLI warnings for literals containing active delimiters (spec 4.9)."""
     warnings: list[str] = []
@@ -67,12 +69,16 @@ def delimiter_literal_warnings(
     else:
         sentence_sets = {sentence_delimiters(settings, "sentence", False)}
         clause_sets = {clause_delimiters(settings, "modern", False)}
-    for spec in specs:
-        mode = spec.pattern.scope.mode
+    patterns = (
+        [item.pattern for item in prepared]
+        if prepared is not None
+        else [normalized_pattern(spec, options) for spec in specs]
+    )
+    for spec, norm_pat in zip(specs, patterns, strict=True):
+        mode = norm_pat.scope.mode
         if mode == "window":
             continue
         active_sets = sentence_sets if mode == "sentence" else clause_sets
-        norm_pat = normalized_pattern(spec, options)
         for element in norm_pat.fixed:
             for literal in element.options:
                 if all(
@@ -158,17 +164,15 @@ def match_specs(
         ],
     )
     prepared = [prepare_pattern(spec, options) for spec in specs] if inputs_ else []
-    found = [
-        (text_index, pattern_index, result)
-        for text_index, text_input in enumerate(inputs_)
-        for pattern_index, (spec, prepared_spec) in enumerate(
-            zip(specs, prepared, strict=True)
-        )
-        for result in match_text(spec, text_input, settings, prepared=prepared_spec)
+    results = [
+        result
+        for _, batch in match_batches(inputs_, specs, prepared, settings)
+        for result in batch
     ]
-    results = assign_ids(found)
     if on_warning is not None:
-        for message in delimiter_literal_warnings(specs, inputs_, settings):
+        for message in delimiter_literal_warnings(
+            specs, inputs_, settings, prepared=prepared if inputs_ else None
+        ):
             on_warning(message)
     warnings = [
         (text_input.text_id, spec.id)

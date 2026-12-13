@@ -7,7 +7,6 @@ never sentence-level or grammatical matches. See docs/research/thdl-search-windo
 
 from __future__ import annotations
 
-import http.client
 import http.cookiejar
 import re
 import ssl
@@ -15,11 +14,18 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
-from html.parser import HTMLParser
+from typing import Any
 
-from cpe.http import content_length
+from cpe.html_tree import HtmlTree
+from cpe.html_tree import Node as _Element
+from cpe.http import (
+    NoRedirectHandler,
+    RateLimitedSession,
+    build_safe_opener,
+    relaxed_tls_context,
+)
 
 SEARCH_URL = "https://thdl.ntu.edu.tw/THDL/RetrieveDocs.php"
 CORPUS = "OldDeeds"
@@ -30,24 +36,6 @@ AGENT = "classic-pattern-explorer (personal non-commercial research)"
 Transport = Callable[[urllib.request.Request, float], bytes]
 _FILE = re.compile(r"[A-Za-z0-9_.-]{1,200}\Z")
 _TOTAL = re.compile(r"找到筆數\s*:\s*([0-9,]+)")
-_VOID = frozenset(
-    {
-        "area",
-        "base",
-        "br",
-        "col",
-        "embed",
-        "hr",
-        "img",
-        "input",
-        "link",
-        "meta",
-        "param",
-        "source",
-        "track",
-        "wbr",
-    }
-)
 
 
 class ThdlError(RuntimeError):
@@ -65,6 +53,8 @@ class Item:
     snippet: str
     reference: str
     url: str
+    # True when CPE cut the snippet at MAX_SNIPPET; the window labels the cut.
+    truncated: bool = False
 
 
 @dataclass(frozen=True)
@@ -73,67 +63,12 @@ class Fetched:
     items: tuple[Item, ...]
 
 
-class _Element:
-    def __init__(self, tag: str, attrs: dict[str, str]) -> None:
-        self.tag = tag
-        self.attrs = attrs
-        self.parts: list[str | _Element] = []
-
-    def walk(self) -> Iterator[_Element]:
-        yield self
-        for part in self.parts:
-            if isinstance(part, _Element):
-                yield from part.walk()
-
-    def text(self) -> str:
-        # The provider's single-result HTML can leave its Content cell open.
-        # A following row is metadata or a related-document list, never body.
-        text = []
-        for part in self.parts:
-            if isinstance(part, str):
-                text.append(part)
-            elif part.tag == "br":
-                text.append("\n")
-            elif part.tag == "img":
-                text.append("□")
-            elif part.tag not in ("tr", "script", "style"):
-                text.append(part.text())
-        return "".join(text)
-
-
 MAX_DEPTH = 256
 
 
-class _Page(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.root = _Element("root", {})
-        self.stack = [self.root]
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        # walk() and text() recurse once per open element; a result page is far
-        # shallower, so deeper (unclosed) markup is an unexpected layout rather
-        # than a RecursionError reported as an internal error.
-        if len(self.stack) > MAX_DEPTH:
-            raise ThdlError("search_layout")
-        node = _Element(tag, {key: value or "" for key, value in attrs})
-        self.stack[-1].parts.append(node)
-        if tag not in _VOID:
-            self.stack.append(node)
-
-    def handle_endtag(self, tag: str) -> None:
-        for index in range(len(self.stack) - 1, 0, -1):
-            if self.stack[index].tag == tag:
-                del self.stack[index:]
-                break
-
-    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self.handle_starttag(tag, attrs)
-        if tag not in _VOID:
-            self.handle_endtag(tag)
-
-    def handle_data(self, data: str) -> None:
-        self.stack[-1].parts.append(data)
+def _cell_text(node: _Element) -> str:
+    # An unclosed Content cell may include following metadata rows.
+    return node.raw_text(skip=("tr", "script", "style"), image="□")
 
 
 def _record_url(file_id: str) -> str:
@@ -160,8 +95,9 @@ def parse(raw: bytes, term: str | None = None) -> Fetched:
         html = raw.decode("utf-8")
     except UnicodeError as error:
         raise ThdlError("search_layout") from error
-    page = _Page()
+    page = HtmlTree(ThdlError, max_depth=MAX_DEPTH)
     page.feed(html)
+    page.close()
     nodes = list(page.root.walk())
     if term is not None:
         echoed = {
@@ -179,6 +115,7 @@ def parse(raw: bytes, term: str | None = None) -> Fetched:
     ):
         raise ThdlError("search_layout")
     items: list[Item] = []
+    seen_files: set[str] = set()
     for record in nodes:
         if record.tag != "table" or not re.fullmatch(
             r"doc1_x_[0-9]+", record.attrs.get("id", "")
@@ -190,11 +127,16 @@ def parse(raw: bytes, term: str | None = None) -> Fetched:
             for node in children
             if node.tag == "input" and node.attrs.get("name") == "UserAssess[]"
         ]
-        if len(file_ids) != 1 or not _FILE.fullmatch(file_ids[0]):
+        if (
+            len(file_ids) != 1
+            or not _FILE.fullmatch(file_ids[0])
+            or file_ids[0] in seen_files
+        ):
             raise ThdlError("search_layout")
+        seen_files.add(file_ids[0])
         title = next(
             (
-                node.text().strip()
+                _cell_text(node).strip()
                 for node in children
                 if node.tag == "a" and node.attrs.get("class") == "ViewDocExtractFormat"
             ),
@@ -203,7 +145,7 @@ def parse(raw: bytes, term: str | None = None) -> Fetched:
         if not title:
             title = next(
                 (
-                    node.text().strip()
+                    _cell_text(node).strip()
                     for node in children
                     if node.tag == "td"
                     and node.attrs.get("class") == "ViewDocSourceFormat"
@@ -213,12 +155,12 @@ def parse(raw: bytes, term: str | None = None) -> Fetched:
                 "",
             )
         snippets = [
-            node.text().strip()
+            _cell_text(node).strip()
             for node in children
             if node.tag == "td" and node.attrs.get("class") == "Content"
         ]
         references = [
-            node.text().strip()
+            _cell_text(node).strip()
             for node in children
             if node.tag == "td"
             and node.attrs.get("class") == "Aux"
@@ -233,6 +175,7 @@ def parse(raw: bytes, term: str | None = None) -> Fetched:
                 snippets[0][:MAX_SNIPPET],
                 " · ".join(filter(None, references)),
                 _record_url(file_ids[0]),
+                len(snippets[0]) > MAX_SNIPPET,
             )
         )
         if len(items) >= PAGE_ITEMS:
@@ -242,11 +185,18 @@ def parse(raw: bytes, term: str | None = None) -> Fetched:
     counts = set()
     for node in nodes:
         if node.attrs.get("class") == "PagingRowHead":
-            for match in _TOTAL.finditer(node.text()):
+            for match in _TOTAL.finditer(_cell_text(node)):
                 number = match.group(1).replace(",", "")
-                if len(number) > 12:
+                if (
+                    not number
+                    or len(number) > 12
+                    or not (number.isascii() and number.isdecimal())
+                ):
                     raise ThdlError("search_layout")
-                counts.add(int(number))
+                try:
+                    counts.add(int(number))
+                except ValueError:
+                    raise ThdlError("search_layout") from None
     if len(counts) != 1:
         raise ThdlError("search_layout")
     total = counts.pop()
@@ -255,30 +205,24 @@ def parse(raw: bytes, term: str | None = None) -> Fetched:
     return Fetched(total, tuple(items))
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: object,
-        code: int,
-        msg: str,
-        headers: object,
-        newurl: str,
-    ) -> None:
-        # An unexpected redirect must not add uncounted requests or move the
-        # anonymous session to a login service or another host.
-        return None
+# Unexpected redirects must not add uncounted requests or move the
+# anonymous session to a login service or another host.
+_NoRedirect = NoRedirectHandler
 
 
 def _opener() -> urllib.request.OpenerDirector:
-    context = ssl.create_default_context()
     # THDL's chain omits Subject Key Identifier, like the existing ITH route.
     # Match Python 3.11's X.509 policy while retaining CA and hostname checks.
-    context.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
-    return urllib.request.build_opener(
-        _NoRedirect(),
-        urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
-        urllib.request.HTTPSHandler(context=context),
+    context = relaxed_tls_context(strict_flag=getattr(ssl, "VERIFY_X509_STRICT", 0))
+    return build_safe_opener(
+        allowed_hosts=("thdl.ntu.edu.tw",),
+        require_https=True,
+        context=context,
+        extra_handlers=(
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+        ),
+        redirect_handler=_NoRedirect,
+        isolated_pool=True,
     )
 
 
@@ -294,50 +238,49 @@ class ThdlClient:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.transport = transport
-        self.min_interval = max(1.0, min_interval)
+        self._lock = threading.RLock()
+        self._session = RateLimitedSession(
+            user_agent=AGENT,
+            max_bytes=MAX_BYTES,
+            cap_error=ThdlCapReached,
+            transport_error=ThdlError,
+            transport=transport,
+            min_interval=min_interval,
+            max_calls=max_calls,
+            timeout=timeout,
+            clock=clock,
+            sleep=sleep,
+            lock=self._lock,
+        )
+        self.min_interval = self._session.min_interval
         self.max_calls = max_calls
         self.timeout = timeout
         self.clock = clock
         self.sleep = sleep
-        self.calls = 0
-        self._last: float | None = None
-        self._lock = threading.Lock()
         self._opener = _opener() if transport is None else None
+
+    @property
+    def calls(self) -> int:
+        return self._session.calls
+
+    @calls.setter
+    def calls(self, value: int) -> None:
+        self._session.calls = value
 
     def _send(
         self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
     ) -> bytes:
-        if self.calls >= self.max_calls:
-            raise ThdlCapReached
-        if checkpoint:
-            checkpoint()
-        if self._last is not None:
-            wait = self.min_interval - (self.clock() - self._last)
-            if wait > 0:
-                self.sleep(wait)
-                if checkpoint:
-                    checkpoint()
-        self._last = self.clock()
-        self.calls += 1
-        request.add_header("User-Agent", AGENT)
-        total: int | None = None
-        try:
-            if self.transport is not None:
-                data = self.transport(request, self.timeout)
-            else:
-                assert self._opener is not None
-                with self._opener.open(request, timeout=self.timeout) as response:
-                    total = content_length(
-                        response.headers.get("Content-Length"), MAX_BYTES
-                    )
-                    data = response.read(MAX_BYTES + 1)
-        except (OSError, http.client.HTTPException, ValueError, OverflowError) as error:
-            raise ThdlError("search_failed") from error
-        if len(data) > MAX_BYTES:
-            raise ThdlError("search_large")
-        if total is not None and len(data) != total:
-            raise ThdlError("search_failed")
-        return data
+        def _open(req: urllib.request.Request, timeout: float) -> Any:
+            assert self._opener is not None
+            return self._opener.open(req, timeout=timeout)
+
+        return self._session.send(
+            request,
+            open_response=_open,
+            checkpoint=checkpoint,
+            lock=self._lock,
+            transport=self.transport,
+        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None
@@ -355,8 +298,7 @@ class ThdlClient:
         # Anonymous entry can contain the account's previous results. Only the
         # subsequent POST response, with its query echo checked, is a result.
         with self._lock:
-            if self.max_calls - self.calls < 2:
-                raise ThdlCapReached
+            self._session.ensure_capacity(2)
             self._send(
                 urllib.request.Request(SEARCH_URL + "?username=*anonymous*"), checkpoint
             )

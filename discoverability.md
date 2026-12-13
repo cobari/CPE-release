@@ -10,9 +10,9 @@ to confirm deployment. Search Console ownership verification is a separate step.
 
 ## GitHub About box
 
-The public repository lists these settings for v3.3.
+Proposed settings for the v4.0 release.
 
-- **Description**: `Classic Pattern Explorer (CPE): Desktop, CLI, and MCP pattern search for Literary Sinitic (Classical Chinese), with 19 online source connections and local text imports.`
+- **Description**: `Classic Pattern Explorer (CPE): Desktop, CLI, and MCP pattern search for Literary Sinitic (Classical Chinese), with 21 online source connections and local text imports.`
 - **Topics** (10): `literary-sinitic`, `classical-chinese`, `digital-humanities`,
   `itkc`, `cbeta`, `korean-studies`, `sinology`, `corpus-linguistics`, `hanja`,
   `python`.
@@ -35,8 +35,8 @@ The public repository lists these settings for v3.3.
   If the repository is renamed or a custom domain is added, every page and the
   sitemap must be changed together, or search engines are pointed at missing pages.
 - **What the pages say**:
-  - The 24 static pages, `SoftwareApplication` JSON-LD, and `CITATION.cff` describe `v3.3` (six interface languages, 19 online sources including Digital Engishiki, SHIPS 7-database selector, Pattern DSL visual builder, and Review Notebook). [The published GitHub Release](https://github.com/cobari/CPE-release/releases/tag/v3.3) is recorded in [`release.json`](release.json) with the release date, source snapshot, and binary SHA-256 hashes.
-  - The landing-page titles, meta descriptions, and topic guides highlight flagship database coverage (ITKC, Sillok, Kyujanggak, NDL OCR, SAT, CBETA, DocuSky, Việt Điển) and `v3.3` capabilities (Digital Engishiki as the 19th online source, SHIPS 7-database selector, Pattern DSL builder, and Review Notebook) while preserving provider limits and non-affiliation notices.
+  - The 24 static pages, `SoftwareApplication` JSON-LD, and `CITATION.cff` describe `v4.0` (six interface languages, 21 online sources including Digital Engishiki, SHIPS 7-database selector, Pattern DSL visual builder, and Review Notebook). [The published GitHub Release](https://github.com/cobari/CPE-release/releases/tag/v4.0) is recorded in [`release.json`](release.json) with the release date, source snapshot, and binary SHA-256 hashes.
+  - The landing-page titles, meta descriptions, and topic guides highlight flagship database coverage (ITKC, Sillok, Kyujanggak, NDL OCR, SAT, CBETA, DocuSky, Việt Điển) and `v4.0` capabilities (Mokkanko and Juyan Han Slips, SHIPS 7-database selector, Pattern DSL builder, and Review Notebook) while preserving provider limits and non-affiliation notices.
   - Local full texts, provider-returned excerpts and source-linked references remain distinct; a source connection is not complete corpus coverage. Indexing of a page is requested only after that page answers 200.
 - **Page assets** use system fonts and local styles and images.
   Links point to downloads, documentation, host setup guides, and source providers.
@@ -92,7 +92,7 @@ The public repository lists these settings for v3.3.
 
 ## Release updates and Zenodo DOI checklist
 
-`release.json` records v3.3 as published on 2026-11-28 with 19 online sources.
+`release.json` records v4.0 as an unpublished candidate with 21 online sources.
 Use this checklist when preparing a subsequent release.
 
 1. Update `pyproject.toml` and `release.json` with the new version, tag, binary SHA-256 hashes and source snapshot.

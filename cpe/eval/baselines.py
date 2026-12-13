@@ -14,16 +14,6 @@ from typing import Any
 from cpe.eval.reference._dsl import Expression, Slot, parse
 from cpe.eval.reference._text import Options, Text, normalize, options
 
-ERROR_TYPES = (
-    "boundary",
-    "adjacent_fixed",
-    "variant_spelling",
-    "length_limit",
-    "note_barrier",
-    "multiple_placement",
-    "other",
-)
-
 
 @dataclass(frozen=True)
 class Candidate:

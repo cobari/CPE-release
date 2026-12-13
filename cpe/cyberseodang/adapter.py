@@ -6,11 +6,11 @@ record metadata: <id>, <title>, an undocumented <content> element (which may con
 author/work metadata or article titles with hyeonto, not guaranteed full body text
 or sentence-bounded excerpts), <url>, and <page>.
 
-Results expose the returned title, description, and validated links to the original
-articles on the Cyber Seodang portal. When user search conditions are found within
-the returned text, matches are highlighted; records whose conditions were not verified
-in the returned text are preserved as unverified native candidates rather than being
-discarded or promoted to grammatical matches.
+Results expose the returned title, the returned <content> text, and validated links
+to the original articles on the Cyber Seodang portal. When user search conditions are
+found within the returned text, matches are highlighted; records whose conditions were
+not verified in the returned text are preserved as unverified native candidates rather
+than being discarded or promoted to grammatical matches.
 
 Session safeguards enforce a 1 s interval between requests and a 200-call session cap,
 with serialized thread locking. No fetched text is persisted.
@@ -29,6 +29,15 @@ import xml.etree.ElementTree as ET
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+from cpe.cancellation import pause
+from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
+from cpe.http import (
+    UnsafeRedirectError,
+    has_xml_dtd_or_entity,
+    open_url,
+    read_bounded_response,
+)
 
 API_URL = "https://db.cyberseodang.or.kr/front/openapi/sabu.do"
 PAGE_SIZE = 50
@@ -135,8 +144,11 @@ class Fetched:
     items: list[CyberseodangItem]
 
 
-class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+class SafeRedirectHandler(_HttpSafeRedirectHandler):
     """Ensure HTTP redirects stay within the official HTTPS endpoint."""
+
+    def __init__(self) -> None:
+        super().__init__(allowed_hosts=("db.cyberseodang.or.kr",), require_https=True)
 
     def redirect_request(
         self,
@@ -148,12 +160,14 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         newurl: str,
     ) -> urllib.request.Request | None:
         try:
-            scheme = urllib.parse.urlsplit(newurl).scheme
-        except ValueError:
-            raise CyberseodangError(f"malformed redirect URL: {newurl}") from None
-        if scheme != "https" or safe_link(newurl) != newurl:
+            redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        except UnsafeRedirectError as error:
+            if str(error).startswith("malformed redirect URL"):
+                raise CyberseodangError(f"malformed redirect URL: {newurl}") from None
+            raise CyberseodangError(f"rejected unsafe redirect: {newurl}") from None
+        if safe_link(newurl) != newurl:
             raise CyberseodangError(f"rejected unsafe redirect: {newurl}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        return redirected
 
 
 def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
@@ -165,15 +179,22 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
     request = urllib.request.Request(
         f"{url}?{query_string}", headers={"User-Agent": AGENT}
     )
-    opener = urllib.request.build_opener(SafeRedirectHandler())
-    with opener.open(request, timeout=timeout) as response:
-        data: bytes = response.read(MAX_RESPONSE_BYTES + 1)
-        if len(data) > MAX_RESPONSE_BYTES:
-            raise CyberseodangError("response exceeded size limit")
-        return data
+    with open_url(
+        request,
+        timeout=timeout,
+        allowed_hosts=("db.cyberseodang.or.kr",),
+        require_https=True,
+        redirect_handler=SafeRedirectHandler,
+    ) as response:
+        try:
+            return read_bounded_response(response, MAX_RESPONSE_BYTES)
+        except OverflowError:
+            raise CyberseodangError("response exceeded size limit") from None
+        except (http.client.HTTPException, ValueError) as error:
+            raise CyberseodangError(str(error)) from None
 
 
-def parse_response(raw: bytes) -> dict[str, Any]:
+def parse_response(raw: bytes, page: int = 1) -> dict[str, Any]:
     if len(raw) > MAX_RESPONSE_BYTES:
         raise CyberseodangError("response exceeded size limit")
     try:
@@ -184,8 +205,7 @@ def parse_response(raw: bytes) -> dict[str, Any]:
     if "\x00" in text:
         raise CyberseodangError("malformed XML: NUL bytes are forbidden")
 
-    upper_text = text.upper()
-    if "<!DOCTYPE" in upper_text or "<!ENTITY" in upper_text:
+    if has_xml_dtd_or_entity(text):
         raise CyberseodangError(
             "DOCTYPE and entity declarations are forbidden in API response"
         )
@@ -215,25 +235,24 @@ def parse_response(raw: bytes) -> dict[str, Any]:
         for item_el in items_el.findall("item"):
             if len(items) >= PAGE_SIZE:
                 break
-            try:
-                raw_id = clean_text(item_el.findtext("id"))
-                raw_title = clean_text(item_el.findtext("title"))
-                raw_content = clean_text(item_el.findtext("content"))
-                raw_url = (item_el.findtext("url") or "").strip()
-                page_text = (item_el.findtext("page") or "").strip()
-                page_num = (
-                    int(page_text) if re.fullmatch(r"[0-9]{1,9}", page_text) else 1
-                )
-            except (ValueError, AttributeError):
-                continue
+            raw_id = clean_text(item_el.findtext("id"))
+            raw_title = clean_text(item_el.findtext("title"))
+            raw_content = clean_text(item_el.findtext("content"))
+            raw_url = (item_el.findtext("url") or "").strip()
+            page_text = (item_el.findtext("page") or "").strip()
+            page_num = int(page_text) if re.fullmatch(r"[0-9]{1,9}", page_text) else 1
 
             if not raw_id and not raw_title and not raw_content:
                 continue
 
+            # Only an id or a link identifies a record. Rows carrying neither
+            # are distinct returned records; keying them as ("", "") would
+            # collapse every such row on the page into the first one.
             item_key = (raw_id, raw_url)
-            if item_key in seen_keys:
-                continue
-            seen_keys.add(item_key)
+            if raw_id or raw_url:
+                if item_key in seen_keys:
+                    continue
+                seen_keys.add(item_key)
 
             items.append(
                 CyberseodangItem(
@@ -245,6 +264,17 @@ def parse_response(raw: bytes) -> dict[str, Any]:
                 )
             )
 
+    # A requested page that lies inside the reported total must carry at least
+    # one usable record. When the item markup changes, every row is skipped
+    # above and the page would otherwise read as "0 results" beside a non-zero
+    # total.
+    offset = (page - 1) * PAGE_SIZE
+    if items and offset + len(items) > total:
+        raise CyberseodangError("unexpected result layout: items exceed the total")
+    if not items and offset < total:
+        raise CyberseodangError(
+            f"unexpected result layout: total {total} but no usable items"
+        )
     return {"total": total, "items": items}
 
 
@@ -262,6 +292,11 @@ class CyberseodangClient:
     _last: float | None = field(default=None, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
+    def __post_init__(self) -> None:
+        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
+        # value would send requests to the provider faster than that spacing.
+        self.min_interval = max(1.0, self.min_interval)
+
     def search(
         self,
         phrase: str,
@@ -269,6 +304,18 @@ class CyberseodangClient:
         *,
         checkpoint: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
+        if (
+            not isinstance(phrase, str)
+            or not phrase.strip()
+            or len(phrase) > 200
+            or any(
+                ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF or ord(char) == 0x7F
+                for char in phrase
+            )
+        ):
+            raise CyberseodangError("invalid query")
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1:
+            raise CyberseodangError("invalid page")
         with self._lock:
             if checkpoint:
                 checkpoint()
@@ -278,7 +325,7 @@ class CyberseodangClient:
             if self._last is not None:
                 wait = self.min_interval - (now - self._last)
                 if wait > 0:
-                    self.sleep(wait)
+                    pause(wait, self.sleep, checkpoint)
             if checkpoint:
                 checkpoint()
             self._last = self.clock()
@@ -290,10 +337,15 @@ class CyberseodangClient:
             }
             try:
                 raw = self.transport(API_URL, params, self.timeout)
-            except (OSError, http.client.HTTPException, ValueError) as error:
+            except (
+                OSError,
+                http.client.HTTPException,
+                ValueError,
+                OverflowError,
+            ) as error:
                 raise CyberseodangError(str(error)) from None
 
-            return parse_response(raw)
+            return parse_response(raw, page)
 
 
 def fetch(

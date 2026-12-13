@@ -32,7 +32,12 @@ from typing import Any
 
 from cpe.itkc.client import FIELD_DATA_ID
 from cpe.itkc.search_cli import make_link
-from cpe.local.releases import ReleaseError, parse, save_bundles
+from cpe.local.releases import (
+    ReleaseDocument,
+    ReleaseError,
+    save_bundles,
+    unpack_document,
+)
 
 NOTE_OPEN, NOTE_CLOSE = "〘", "〙"
 REPORT_NAME = "import-report.json"
@@ -88,9 +93,13 @@ def _title(level: ET.Element, kind: str | None = None) -> str:
 
 
 def _year(element: ET.Element | None) -> int | None:
-    value = element.get("서기년", "") if element is not None else ""
-    # isdecimal(): every character int() accepts, unlike isdigit().
-    return int(value) if value.isdecimal() and value not in ("0", "9999") else None
+    value = (element.get("서기년", "") if element is not None else "").strip()
+    # isascii() + isdecimal(): restrict to ASCII digits before int().
+    return (
+        int(value)
+        if value.isascii() and value.isdecimal() and value not in ("0", "9999")
+        else None
+    )
 
 
 def _author(level: ET.Element) -> Author | None:
@@ -175,14 +184,14 @@ def _pieces(
             _pieces(child, here, own or author, out, skipped, volume)
 
 
-def read_documents(found: Iterable[bytes]) -> Release:
+def read_documents(found: Iterable[ReleaseDocument]) -> Release:
     """The work, titles and pieces of a release, and the pieces left out."""
     works: dict[str, tuple[str, Author | None]] = {}
     pieces: list[Piece] = []
     skipped: list[dict[str, str]] = []
     collection = ""
     for document in found:
-        root = parse(document)
+        _, root = unpack_document(document)
         if root.tag != "아이템":
             raise ReleaseError("release_unknown")
         collection = collection or root.get("name", "")
@@ -211,6 +220,20 @@ def read_documents(found: Iterable[bytes]) -> Release:
     if not pieces:
         raise ReleaseError("release_empty")
     work_id = next(iter(works), "itkc")
+    work_author = works.get(work_id, ("", None))[1]
+    if work_author is not None:
+        pieces = [
+            Piece(
+                piece.piece_id,
+                piece.titles,
+                piece.text,
+                work_author
+                if piece.author is None or piece.author.name == work_author.name
+                else piece.author,
+                piece.volume,
+            )
+            for piece in pieces
+        ]
     return Release(
         work_id,
         works.get(work_id, ("", None))[0],
@@ -283,7 +306,9 @@ def _report_content(release: Release) -> str:
     return json.dumps(report, ensure_ascii=False, indent=1) + "\n"
 
 
-def import_documents(found: Iterable[bytes], folder: Path) -> dict[str, object]:
+def import_documents(
+    found: Iterable[ReleaseDocument], folder: Path
+) -> dict[str, object]:
     release = read_documents(found)
     target = save(
         release.work_id,

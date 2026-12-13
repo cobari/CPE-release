@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from cpe.mcp.disclosure import DisclosurePolicy
 
 DEFAULT_CTP_KEY_ENV = "CPE_CTP_API_KEY"
-_FALLBACK_VERSION = "3.3"
+_FALLBACK_VERSION = "4.0"
 # Top-level modules of the optional [mcp] extra.  A missing module outside this
 # set is a packaging bug and must surface as a traceback, not as advice to
 # install the extra.
@@ -99,6 +99,7 @@ class StartupConfig:
     state: Path | None = None
     explicit_normalization: bool = False
     ctp_key_present: bool = False
+    verified_libraries: frozenset[Path] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -161,6 +162,7 @@ class _Run:
         self.hold = hold
         self.config = StartupConfig()
         self.itkc_collision = False
+        self._base_protected_roles: tuple[tuple[str, Path], ...] | None = None
 
 
 def version_text() -> str:
@@ -233,24 +235,92 @@ def _candidate_paths(value: str | Path) -> tuple[Path, ...]:
     return tuple(dict.fromkeys(candidates))
 
 
-def _walk_library_files(root: Path) -> Iterator[Path]:
-    from cpe.local.paths import is_directory_link, is_within
+def _walk_library_files(root: Path, *, links_only: bool = False) -> Iterator[Path]:
+    from cpe.local.paths import is_directory_link, is_file_link, is_within
 
     try:
-        for current, directories, files in os.walk(root, followlinks=False):
-            parent = Path(current)
-            directories[:] = [
-                name
-                for name in directories
-                if not name.startswith(".")
-                and not is_directory_link(parent / name)
-                and is_within(root, parent / name)
-            ]
-            for name in files:
-                if not name.startswith("."):
-                    yield parent / name
-    except OSError:
-        return
+        root_resolved = root.resolve()
+    except (OSError, RuntimeError):
+        root_resolved = root.absolute()
+    pending = [root]
+    while pending:
+        parent = pending.pop()
+        try:
+            with os.scandir(parent) as listing:
+                entries = list(listing)
+        except OSError:
+            continue
+        for entry in entries:
+            name = entry.name
+            if name.startswith("."):
+                continue
+            path = Path(entry.path)
+            try:
+                if entry.is_dir():
+                    link_stat = entry.stat(follow_symlinks=False)
+                    if not is_directory_link(path, link_stat) and is_within(
+                        root_resolved, path
+                    ):
+                        pending.append(path)
+                    continue
+                if links_only and not is_file_link(entry, path):
+                    continue
+            except OSError:
+                continue
+            yield path
+
+
+def _base_protected_role_paths(
+    args: argparse.Namespace,
+) -> tuple[tuple[str, Path], ...]:
+    from cpe.gui.preferences import config_dir
+    from cpe.local.txt import MANIFEST_SUFFIX
+
+    roles: list[tuple[str, Path]] = []
+    for path in _candidate_paths(config_dir() / "gui.json"):
+        roles.append(("GUI preferences (gui.json)", path))
+    if args.variants is not None:
+        for path in _candidate_paths(args.variants):
+            roles.append(("--variants", path))
+    sources: list[tuple[str, str | Path]] = [
+        *(("input", item) for item in args.inputs),
+        *(("--library", folder) for _, folder in args.library),
+    ]
+    walked_dirs: set[Path] = set()
+    for label, raw in sources:
+        candidates = _candidate_paths(raw)
+        for path in candidates:
+            roles.append((label, path))
+            for sidecar in _candidate_paths(
+                path.with_name(path.name + MANIFEST_SUFFIX)
+            ):
+                roles.append((".manifest.toml sidecar", sidecar))
+        for path in candidates:
+            if not path.is_dir():
+                continue
+            try:
+                dir_key = path.resolve()
+            except (OSError, RuntimeError):
+                dir_key = path
+            if dir_key in walked_dirs:
+                continue
+            walked_dirs.add(dir_key)
+            # Regular non-symlink files inside `path` already overlap `path`;
+            # only file links / reparse points (or monkeypatched resolves) can
+            # target paths outside `path`.
+            for entry in _walk_library_files(path, links_only=True):
+                entry_role = (
+                    ".manifest.toml sidecar"
+                    if entry.name.lower().endswith(MANIFEST_SUFFIX)
+                    else label
+                )
+                for file_path in _candidate_paths(entry):
+                    roles.append((entry_role, file_path))
+                for sidecar in _candidate_paths(
+                    entry.with_name(entry.name + MANIFEST_SUFFIX)
+                ):
+                    roles.append((".manifest.toml sidecar", sidecar))
+    return tuple(roles)
 
 
 def _protected_role_paths(
@@ -258,15 +328,9 @@ def _protected_role_paths(
     *,
     include_itkc_log: bool,
     include_workspace_state: bool,
+    base: Iterable[tuple[str, Path]] | None = None,
 ) -> Iterator[tuple[str, Path]]:
-    from cpe.gui.preferences import config_dir
-    from cpe.local.txt import MANIFEST_SUFFIX
-
-    for path in _candidate_paths(config_dir() / "gui.json"):
-        yield ("GUI preferences (gui.json)", path)
-    if args.variants is not None:
-        for path in _candidate_paths(args.variants):
-            yield ("--variants", path)
+    yield from (base if base is not None else _base_protected_role_paths(args))
     if include_workspace_state and args.workspace_state is not None:
         for path in _candidate_paths(args.workspace_state):
             yield ("--workspace-state", path)
@@ -277,33 +341,12 @@ def _protected_role_paths(
     if include_itkc_log and args.itkc_log is not None:
         for path in _candidate_paths(args.itkc_log):
             yield ("--itkc-log", path)
-    sources: list[tuple[str, str | Path]] = [
-        *(("input", item) for item in args.inputs),
-        *(("--library", folder) for _, folder in args.library),
-    ]
-    for label, raw in sources:
-        candidates = _candidate_paths(raw)
-        for path in candidates:
-            yield (label, path)
-            for sidecar in _candidate_paths(
-                path.with_name(path.name + MANIFEST_SUFFIX)
-            ):
-                yield (".manifest.toml sidecar", sidecar)
-        for path in candidates:
-            if not path.is_dir():
-                continue
-            for entry in _walk_library_files(path):
-                entry_role = (
-                    ".manifest.toml sidecar"
-                    if entry.name.lower().endswith(MANIFEST_SUFFIX)
-                    else label
-                )
-                for file_path in _candidate_paths(entry):
-                    yield (entry_role, file_path)
-                for sidecar in _candidate_paths(
-                    entry.with_name(entry.name + MANIFEST_SUFFIX)
-                ):
-                    yield (".manifest.toml sidecar", sidecar)
+
+
+def _run_base_protected_roles(run: _Run) -> tuple[tuple[str, Path], ...]:
+    if run._base_protected_roles is None:
+        run._base_protected_roles = _base_protected_role_paths(run.args)
+    return run._base_protected_roles
 
 
 def _nearest_existing_ancestor(path: Path) -> Path:
@@ -315,10 +358,15 @@ def _nearest_existing_ancestor(path: Path) -> Path:
     return current
 
 
-def _validate_itkc_log_path(args: argparse.Namespace, itkc_log: Path) -> None:
+def _validate_itkc_log_path(
+    args: argparse.Namespace,
+    itkc_log: Path,
+    *,
+    base: Iterable[tuple[str, Path]] | None = None,
+) -> None:
     log_candidates = _candidate_paths(args.itkc_log)
     for role, target in _protected_role_paths(
-        args, include_itkc_log=False, include_workspace_state=True
+        args, include_itkc_log=False, include_workspace_state=True, base=base
     ):
         if any(_paths_overlap(log_path, target) for log_path in log_candidates):
             raise CheckFailed(f"--itkc-log must not overlap {role}: {itkc_log}")
@@ -347,7 +395,7 @@ def _check_itkc_log(run: _Run) -> str:
         return "not required: ITKC is not enabled"
     try:
         itkc_log = _host(args.itkc_log, "--itkc-log")
-        _validate_itkc_log_path(args, itkc_log)
+        _validate_itkc_log_path(args, itkc_log, base=_run_base_protected_roles(run))
     except CheckFailed:
         run.itkc_collision = True
         raise
@@ -480,15 +528,17 @@ def _check_path_policy(run: _Run) -> str:
         write_roots,
     )
     current: Path | None = None
+    verified: list[Path] = []
     try:
-        for current in (*config.inputs, *config.slots.values()):
-            policy.check_library(current)
+        for current in dict.fromkeys((*config.inputs, *config.slots.values())):
+            verified.append(policy.check_library(current))
         for current in variants:
             policy.check(current)
     except PolicyError as error:
         raise CheckFailed(f"{error.code}: {current}") from None
     config.read_roots = read_roots
     config.write_roots = write_roots
+    config.verified_libraries = frozenset(verified)
     writes = (
         f"{len(write_roots)} write root(s)"
         if write_roots
@@ -517,9 +567,18 @@ def _check_workspace_state(run: _Run) -> str:
         raise CheckFailed("MCP state must not use a source-text file suffix")
     if state.is_dir():
         raise CheckFailed(f"MCP state must not be a folder: {state}")
-    state_candidates = _candidate_paths(run.args.workspace_state)
+    lock = state.with_name(state.name + ".mcp.lock")
+    if lock.is_dir() or lock.is_symlink():
+        raise CheckFailed(f"MCP state lock must not be a folder or link: {lock}")
+    state_candidates = (
+        *_candidate_paths(run.args.workspace_state),
+        *_candidate_paths(lock),
+    )
     for role, target in _protected_role_paths(
-        run.args, include_itkc_log=True, include_workspace_state=False
+        run.args,
+        include_itkc_log=True,
+        include_workspace_state=False,
+        base=_run_base_protected_roles(run),
     ):
         if any(_paths_overlap(candidate, target) for candidate in state_candidates):
             raise CheckFailed(
@@ -530,27 +589,23 @@ def _check_workspace_state(run: _Run) -> str:
     if not ancestor.is_dir():
         raise CheckFailed(f"MCP state parent is not a folder: {ancestor}")
     if run.hold is None:
-        # The doctor is strictly non-mutating: it never creates folders or
-        # leaves a newly created .mcp.lock file on disk.
+        # The doctor is strictly non-mutating: it never creates or unlinks
+        # .mcp.lock files (preserving locked inodes on disk).
         if not state.parent.is_dir():
             config.state = state
             return f"{state} (folder created at startup; lock not tested)"
-        lock = state.with_name(state.name + ".mcp.lock")
-        lock_existed = lock.exists() or lock.is_symlink()
         try:
-            try:
-                with exclusive(lock):
-                    _read_state(state)
-            except FileBusyError:
-                raise CheckFailed(
-                    f"MCP state is in use by another process: {state}"
-                ) from None
-        finally:
-            if not lock_existed:
-                try:
-                    lock.unlink(missing_ok=True)
-                except OSError:
-                    pass
+            with exclusive(lock, create=False):
+                _read_state(state)
+        except FileNotFoundError:
+            if state.exists():
+                _read_state(state)
+            config.state = state
+            return f"{state} (no lock file present; lock not created)"
+        except FileBusyError:
+            raise CheckFailed(
+                f"MCP state is in use by another process: {state}"
+            ) from None
         config.state = state
         return f"{state} (lock acquired and released)"
     if state.exists():
@@ -590,9 +645,8 @@ def _check_normalization(run: _Run) -> str:
 
 def _probe_library(paths: Iterable[Path], settings: Settings) -> int:
     """Validate readability, manifests, bundles and variants without TextViews."""
-    from cpe.gui.service import _folder_files, _read_file
+    from cpe.gui.service import _read_file, scan_library_folder
     from cpe.local.txt import (
-        MANIFEST_SUFFIX,
         InputError,
         parse_manifest_bytes,
         text_options,
@@ -604,37 +658,30 @@ def _probe_library(paths: Iterable[Path], settings: Settings) -> int:
     ids: list[str] = []
     delimiters: list[tuple[Punctuation, FullStop, bool]] = []
     for path in paths:
-        if not path.is_dir():
-            for local in _read_file(path):
-                if local.text_type != "original":
-                    raise InputError(
-                        f"{local.path}: text_type {local.text_type!r} not matched"
-                    )
-                note_spans(local.reference, text_options(local, settings.normalization))
-                ids.append(local.text_id)
-                delimiters.append(
-                    (
-                        local.punctuation,
-                        local.full_stop,
-                        local.halfwidth_punctuation,
-                    )
-                )
-            continue
-        files, unreadable = _folder_files(path)
-        if unreadable:
-            raise InputError(f"{path}: unreadable entry: {unreadable[0]}")
-        for entry in _walk_library_files(path):
-            if entry.name.lower().endswith(MANIFEST_SUFFIX):
+        directory = path.is_dir()
+        if directory:
+            files, manifests, unreadable = scan_library_folder(
+                path, include_manifests=True
+            )
+            if unreadable:
+                raise InputError(f"{path}: unreadable entry: {unreadable[0]}")
+            for entry in manifests:
                 parse_manifest_bytes(entry, entry.read_bytes())
+        else:
+            files = [path]
         for file in files:
-            relative = file.relative_to(path).as_posix()
+            relative = file.relative_to(path).as_posix() if directory else None
             for local in _read_file(file):
                 if local.text_type != "original":
                     raise InputError(
                         f"{local.path}: text_type {local.text_type!r} not matched"
                     )
                 note_spans(local.reference, text_options(local, settings.normalization))
-                ids.append(local.text_id if local.id_from_manifest else relative)
+                ids.append(
+                    local.text_id
+                    if relative is None or local.id_from_manifest
+                    else relative
+                )
                 delimiters.append(
                     (
                         local.punctuation,

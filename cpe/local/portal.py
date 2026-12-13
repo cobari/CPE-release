@@ -55,12 +55,17 @@ class Dataset:
 # Each release was downloaded and converted before being listed here; what was checked
 # and when is recorded in docs/research/corpus-import-expansion.md,
 # docs/research/aks-geumwiyeong-import.md, docs/research/aks-sunmuyeong-import.md,
-# docs/research/gojong-sidae-sa-inspection.md and
-# docs/research/goryeosa-jeolyo-import.md. NIKH releases may
+# docs/research/gojong-sidae-sa-inspection.md,
+# docs/research/goryeosa-jeolyo-import.md and
+# docs/research/staged-gate-korean-xml-releases.md. NIKH releases may
 # leave out articles with unresolved glyph references (cpe.nikh.importer), so a listed
 # release is not promised in full.
 DATASETS = (
     Dataset("15052758", "aks", "unrestricted"),  # 금위영등록
+    Dataset("15052759", "aks", "unrestricted"),  # 어영청등록
+    Dataset("15052760", "aks", "unrestricted"),  # 훈국등록
+    Dataset("15052762", "aks", "unrestricted"),  # 총융청등록
+    Dataset("15052763", "aks", "unrestricted"),  # 호위청등록
     Dataset("15052764", "aks", "unrestricted"),  # 순무영등록
     Dataset("15053635", "nikh", "kogl1"),  # 삼국사기
     Dataset("15053634", "nikh", "kogl1"),  # 삼국유사
@@ -75,6 +80,7 @@ DATASETS = (
     Dataset("15138768", "nikh", "kogl1"),  # 고종시대사
     Dataset("15053631", "nikh", "kogl1"),  # 한국고대사료집성 중국편
     Dataset("15053632", "nikh", "kogl1"),  # 한국사료총서
+    Dataset("15060103", "nikh", "kogl1_description_conflict"),  # 조선시대 법령자료
     Dataset("15022432", "itkc", "unrestricted"),  # 고전원문 (古芸堂筆記)
     Dataset("15141448", "itkc", "unrestricted"),  # 임하필기
     Dataset("15141472", "itkc", "unrestricted"),  # 신증동국여지승람
@@ -147,12 +153,17 @@ class PortalClient:
         self._last = self.clock()
         self.calls += 1
         request.add_header("User-Agent", AGENT)
+        limit = (
+            MAX_DOWNLOAD_BYTES
+            if destination is not None
+            else min(MAX_RESPONSE_BYTES, MAX_DOWNLOAD_BYTES)
+        )
         try:
             if self.transport is not None:
                 content = self.transport(request, self.timeout)
                 if checkpoint:
                     checkpoint()
-                if len(content) > MAX_DOWNLOAD_BYTES:
+                if len(content) > limit:
                     raise ReleaseError("release_large")
                 if progress:
                     progress(len(content), len(content))
@@ -173,13 +184,9 @@ class PortalClient:
                     extra_handlers=(
                         urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
                     ),
+                    isolated_pool=True,
                 )
             with self._opener.open(request, timeout=self.timeout) as response:
-                limit = (
-                    MAX_DOWNLOAD_BYTES
-                    if destination is not None
-                    else MAX_RESPONSE_BYTES
-                )
                 headers = getattr(response, "headers", None)
                 if headers is not None:
                     try:
@@ -222,11 +229,25 @@ class PortalClient:
                         destination.unlink(missing_ok=True)
                         raise
                     return b""
-                data: bytes = response.read(MAX_RESPONSE_BYTES + 1)
+                chunks: list[bytes] = []
+                received = 0
+                while True:
+                    if checkpoint:
+                        checkpoint()
+                    chunk = response.read(
+                        min(64 * 1024, MAX_RESPONSE_BYTES + 1 - received)
+                    )
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    received += len(chunk)
+                    if received > MAX_RESPONSE_BYTES:
+                        raise ReleaseError("release_large")
+                    if progress:
+                        progress(received, expected)
+                data = b"".join(chunks)
                 if checkpoint:
                     checkpoint()
-                if len(data) > MAX_RESPONSE_BYTES:
-                    raise ReleaseError("release_large")
                 if expected is not None and len(data) != expected:
                     raise ReleaseError("portal_failed")
                 if progress:

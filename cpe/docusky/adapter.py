@@ -23,7 +23,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cpe.http import open_url
+from cpe.cancellation import pause
+from cpe.http import (
+    has_xml_dtd_or_entity,
+    open_url,
+    read_bounded_response,
+    relaxed_tls_context,
+)
 from cpe.local.txt import LocalText
 
 API_URL = "https://docusky.org.tw/DocuSky/WebApi/getQueryResultDocumentsJson.php"
@@ -556,7 +562,7 @@ def profile_for_source(source: str) -> Profile:
             raise DocuskyError("profile code is not a catalogue database")
         if database in BY_DATABASE:
             return BY_DATABASE[database]
-        if database:
+        if valid_database_name(database):
             return open_profile(database)
     raise DocuskyError("unsupported database")
 
@@ -576,16 +582,19 @@ class DocuskyCapReached(RuntimeError):
 
 
 def tls_context() -> ssl.SSLContext:
-    context = ssl.create_default_context()
     # This provider's chain lacks an SKI. Keep trust-chain and hostname checks;
     # Python 3.13+'s extra strict profile otherwise rejects the public endpoint.
-    context.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
-    return context
+    return relaxed_tls_context(strict_flag=getattr(ssl, "VERIFY_X509_STRICT", 0))
 
 
 def urllib_transport(
-    url: str, params: dict[str, Any], timeout: float, *, limit: int = MAX_BYTES
+    url: str,
+    params: dict[str, Any],
+    timeout: float,
+    *,
+    limit: int | None = None,
 ) -> bytes:
+    bound = MAX_BYTES if limit is None else limit
     request = urllib.request.Request(
         f"{url}?{urllib.parse.urlencode(params)}", headers={"User-Agent": AGENT}
     )
@@ -596,10 +605,12 @@ def urllib_transport(
         require_https=True,
         context=tls_context(),
     ) as response:
-        data: bytes = response.read(limit + 1)
-    if len(data) > limit:
-        raise DocuskyError("response byte limit exceeded")
-    return data
+        try:
+            return read_bounded_response(response, bound)
+        except OverflowError:
+            raise DocuskyError("response byte limit exceeded") from None
+        except (http.client.HTTPException, ValueError) as error:
+            raise DocuskyError(str(error)) from None
 
 
 def literal_phrase(phrase: str) -> bool:
@@ -623,6 +634,11 @@ class DocuskyClient:
     _last: float | None = field(default=None, repr=False)
     _lock: Any = field(default_factory=threading.Lock, repr=False)
 
+    def __post_init__(self) -> None:
+        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
+        # value would send requests to the provider faster than that spacing.
+        self.min_interval = max(1.0, self.min_interval)
+
     def _send(
         self,
         url: str,
@@ -641,7 +657,7 @@ class DocuskyClient:
             if self._last is not None:
                 wait = self.min_interval - (self.clock() - self._last)
                 if wait > 0:
-                    self.sleep(wait)
+                    pause(wait, self.sleep, checkpoint)
             if checkpoint:
                 checkpoint()
             self._last = self.clock()
@@ -654,7 +670,12 @@ class DocuskyClient:
                 if len(raw) > bound:
                     raise DocuskyError("response byte limit exceeded")
                 response = json.loads(raw)
-            except (OSError, http.client.HTTPException, ValueError) as error:
+            except (
+                OSError,
+                http.client.HTTPException,
+                ValueError,
+                OverflowError,
+            ) as error:
                 raise DocuskyError(str(error)) from None
             if checkpoint:
                 checkpoint()
@@ -735,6 +756,8 @@ class DocuskyClient:
                 raise DocuskyError("invalid query result counts")
         elif (page - 1) * size + len(docs) > total:
             raise DocuskyError("invalid query result counts")
+        if not docs and (page - 1) * size < total:
+            raise DocuskyError("invalid query result counts")
         return message
 
     def catalog(
@@ -766,7 +789,7 @@ class DocuskyClient:
 
 
 def _xml(value: str) -> ET.Element | None:
-    if "<!DOCTYPE" in value.upper() or "<!ENTITY" in value.upper():
+    if has_xml_dtd_or_entity(value):
         return None
     try:
         return ET.fromstring(
@@ -798,6 +821,8 @@ def _inline_children(
 
 def _inline_text(element: ET.Element, profile: Profile) -> str | None:
     parts = [element.text or ""]
+    if profile.notes and (NOTE_OPEN in parts[0] or NOTE_CLOSE in parts[0]):
+        return None
     for child in element:
         if child.tag in profile.ignored:
             pass
@@ -810,17 +835,22 @@ def _inline_text(element: ET.Element, profile: Profile) -> str | None:
             inner = _inline_children(
                 child, profile, profile.note_inline or profile.inline
             )
-            if inner is None:
+            if inner is None or NOTE_OPEN in inner or NOTE_CLOSE in inner:
                 return None
             parts.append(NOTE_OPEN + inner.strip() + NOTE_CLOSE)
         elif child.tag in profile.inline:
             inner = _inline_children(child, profile)
             if inner is None:
                 return None
+            if profile.notes and (NOTE_OPEN in inner or NOTE_CLOSE in inner):
+                return None
             parts.append(inner)
         else:
             return None
-        parts.append(child.tail or "")
+        tail = child.tail or ""
+        if profile.notes and (NOTE_OPEN in tail or NOTE_CLOSE in tail):
+            return None
+        parts.append(tail)
     return "".join(parts)
 
 
@@ -982,6 +1012,8 @@ def _container_paragraphs(root: ET.Element, profile: Profile) -> list[str]:
 
     paragraphs: list[str] = []
     for child in root:
+        if (child.tail or "").strip():
+            return []
         if child.tag == "MetaTags":
             continue
         if child.tag not in profile.containers:
@@ -1007,7 +1039,10 @@ def profile_paragraphs(value: str, profile: Profile = TEMPLE) -> list[str]:
         return _nested_paragraphs(root, profile)
     if profile.root_breaks:
         return _root_segments(root, profile)
-    if (root.text or "").strip():
+    if (root.text or "").strip() or (
+        profile.root_text
+        and any(child.tag not in ("Paragraph", "MetaTags") for child in root)
+    ):
         if not profile.reviewed:
             return _open_root_text(root)
         if not profile.root_text:

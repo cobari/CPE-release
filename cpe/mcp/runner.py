@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from contextlib import ExitStack
 from pathlib import Path
 
+from cpe.gui.sort_scope import SORTS
 from cpe.mcp.onboarding import DEFAULT_CTP_KEY_ENV
 
 
@@ -25,7 +26,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         action="append",
         default=[],
         help=(
-            "allow a 3.3 online source, docusky:DATABASE with the catalogue's "
+            "allow an online source, docusky:DATABASE with the catalogue's "
             "exact source value, or all; repeat as needed"
         ),
     )
@@ -81,7 +82,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
             "nikh-partial",
             "all",
         ),
-        help="allow a network import provider or all; no network imports by default",
+        help=(
+            "allow an import provider or all (network ones need Internet; "
+            "cbeta and nikh-partial read host-readable XML files; local "
+            "file/directory/Word imports use --read-root/--write-root); "
+            "no imports enabled by default"
+        ),
     )
     parser.add_argument(
         "--workspace-state",
@@ -96,7 +102,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--language", choices=("ko", "ja", "zh-Hans", "zh-Hant", "vi", "en")
     )
-    parser.add_argument("--sort", choices=("source", "era", "era-desc"))
+    parser.add_argument("--sort", choices=SORTS)
     parser.add_argument(
         "--variants", type=Path, help="researcher-selected variant table TOML"
     )
@@ -150,7 +156,9 @@ def run(args: argparse.Namespace) -> int:
     if args.doctor and args.print_config:
         _emit_stderr("error: --doctor and --print-config cannot be combined")
         return 2
-    if args.json and not (args.doctor or args.print_config):
+    if args.json and not args.doctor:
+        # --print-config already prints JSON; accepting --json beside it would
+        # suggest a second output format that does not exist.
         _emit_stderr("error: --json needs --doctor")
         return 2
     if args.doctor:
@@ -194,7 +202,6 @@ def _serve(args: argparse.Namespace) -> int:
     from cpe.mcp.onboarding import StartupError, prepare
     from cpe.normalize.options import NormalizationError
 
-    workspace = None
     try:
         with ExitStack() as stack:
             try:
@@ -222,7 +229,17 @@ def _serve(args: argparse.Namespace) -> int:
                 ctp_key=os.environ.get(args.ctp_key_env, ""),
                 restore_normalization=not config.explicit_normalization,
                 disclosure=config.disclosure,
+                verified_libraries=config.verified_libraries,
+                verified_slots=(
+                    path
+                    for path in config.slots.values()
+                    if path in config.verified_libraries
+                ),
             )
+            # Closed exactly once when the stack unwinds, on success or error,
+            # and before the state lock that prepare() put on the same stack is
+            # released: workers stopped by close() must not outlive the lock.
+            stack.callback(workspace.close)
             registry = SourceRegistry(
                 workspace.settings,
                 enabled_online=config.online,
@@ -240,26 +257,25 @@ def _serve(args: argparse.Namespace) -> int:
                 disclosure=config.disclosure,
             )
             workspace.attach_service(service)
-            for code, path in config.slots.items():
-                result = workspace.manage_library("open", code, str(path))
-                if "error" in result:
-                    raise ValueError(f"cannot open library {code}: {result['error']}")
+            try:
+                for code, path in config.slots.items():
+                    result = workspace.manage_library("open", code, str(path))
+                    if "error" in result:
+                        raise ValueError(
+                            f"cannot open library {code}: {result['error']}"
+                        )
+            finally:
+                workspace._clear_startup_verified_slots()
             if args.language is not None or args.sort is not None:
                 result = workspace.configure(language=args.language, sort=args.sort)
                 if "error" in result:
                     raise ValueError(str(result["error"]))
-            try:
-                create_server(service, workspace).run(transport="stdio")
-            finally:
-                workspace.close()
+            create_server(service, workspace).run(transport="stdio")
     except (InputError, NormalizationError, OSError, ValueError) as error:
         _emit_stderr(f"error: {error}")
         return 1
     except KeyboardInterrupt:
         return 130
-    finally:
-        if workspace is not None:
-            workspace.close()
     return 0
 
 

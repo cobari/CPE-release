@@ -62,9 +62,11 @@ class _IdentitySpans(Sequence[tuple[int, int]]):
 class _UnitSpans(Sequence[tuple[int, int]]):
     """Compact sequence of unit source spans ``(start, start + 1)``."""
 
-    __slots__ = ("_starts",)
+    __slots__ = ("_starts", "_strict")
 
-    def __init__(self, starts: array[int]) -> None:
+    def __init__(self, starts: array[int], *, strict: bool = False) -> None:
+        # Only builders that cannot expand a source character may promise this.
+        self._strict = strict
         self._starts = starts
 
     def __len__(self) -> int:
@@ -133,10 +135,22 @@ class NormalizedText:
     annotations: tuple[tuple[int, int, int], ...] = ()
     # True when every span is exact 1-to-1 with no gaps anywhere (e.g. identity).
     _contiguous: bool = field(default=False, compare=False, repr=False)
+    _identity_spans: bool = field(init=False, compare=False, repr=False)
+    _unit_starts: array[int] | None = field(init=False, compare=False, repr=False)
+
+    _strict_units: bool = field(init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
-        if len(self.spans) != len(self.text):
+        spans = self.spans
+        object.__setattr__(
+            self, "_strict_units", type(spans) is _UnitSpans and spans._strict
+        )
+        if len(spans) != len(self.text):
             raise ValueError("every normalized code point needs one source span")
+        object.__setattr__(self, "_identity_spans", isinstance(spans, _IdentitySpans))
+        object.__setattr__(
+            self, "_unit_starts", spans._starts if type(spans) is _UnitSpans else None
+        )
 
     @cached_property
     def _deletion_index(
@@ -144,12 +158,12 @@ class NormalizedText:
     ) -> tuple[bool, tuple[int, ...], tuple[tuple[int, int], ...]]:
         """Sparse index of source gaps between consecutive normalized code points."""
         spans = self.spans
-        if isinstance(spans, _IdentitySpans) or len(spans) <= 1:
+        if self._identity_spans or len(spans) <= 1:
             return True, (), ()
         positions: list[int] = []
         gaps: list[tuple[int, int]] = []
-        if isinstance(spans, _UnitSpans):
-            starts = spans._starts
+        starts = self._unit_starts
+        if starts is not None:
             prev_start = starts[0]
             cursor = prev_start + 1
             for index in range(1, len(starts)):
@@ -193,6 +207,10 @@ class NormalizedText:
         self, name: str, start: int, end: int
     ) -> tuple[tuple[int, int, int], ...]:
         """Removed metadata strictly inside a normalized span, including ties."""
+        if (name == "notes" and not self.notes) or (
+            name == "annotations" and not self.annotations
+        ):
+            return ()
         items = self._removal_index[name]
         first = bisect_right(items, start, key=lambda item: item[0])
         last = bisect_left(items, end, key=lambda item: item[0])
@@ -200,36 +218,57 @@ class NormalizedText:
 
     def src_start(self, position: int) -> int:
         """Source position of a normalized boundary used as a start (spec 1.7)."""
-        if isinstance(self.spans, _IdentitySpans):
+        if self._identity_spans:
             return position if position < len(self.text) else len(self.text)
+        starts = self._unit_starts
+        if starts is not None:
+            if position < len(self.text):
+                return starts[position]
+            return starts[-1] + 1 if starts else 0
         if position < len(self.text):
             return self.spans[position][0]
         return self.spans[-1][1] if self.spans else 0
 
     def src_end(self, position: int) -> int:
         """Source position of a normalized boundary used as an end (spec 1.7)."""
-        if isinstance(self.spans, _IdentitySpans):
+        if self._identity_spans:
             return position if position > 0 else 0
+        starts = self._unit_starts
+        if starts is not None:
+            if position > 0:
+                return starts[position - 1] + 1
+            return starts[0] if starts else 0
         if position > 0:
             return self.spans[position - 1][1]
         return self.spans[0][0] if self.spans else 0
 
     def is_exact(self, position: int) -> bool:
         """Whether a boundary falls between different source spans (spec 1.7)."""
-        if isinstance(self.spans, _IdentitySpans):
+        if self._identity_spans or self._strict_units:
             return True
         if position <= 0 or position >= len(self.text):
             return True
+        starts = self._unit_starts
+        if starts is not None:
+            return starts[position - 1] != starts[position]
         return self.spans[position - 1] != self.spans[position]
 
     def src_span(self, start: int, end: int) -> SourceSpan:
         """Source span of a non-empty normalized span, with deletions (spec 1.6)."""
         if not 0 <= start < end <= len(self.text):
             raise ValueError(f"not a non-empty normalized span: [{start}, {end})")
-        if isinstance(self.spans, _IdentitySpans):
+        if self._identity_spans:
             return SourceSpan(start, end, ())
-        src_start, src_end = self.spans[start][0], self.spans[end - 1][1]
-        if self._contiguous or end - start <= 1:
+        starts = self._unit_starts
+        if starts is None:
+            src_start, src_end = self.spans[start][0], self.spans[end - 1][1]
+        else:
+            src_start, src_end = starts[start], starts[end - 1] + 1
+        if (
+            self._contiguous
+            or end - start <= 1
+            or (self._strict_units and src_end - src_start == end - start)
+        ):
             return SourceSpan(src_start, src_end, ())
         if end - start > 64:
             monotonic, positions, gaps = self._deletion_index
@@ -240,16 +279,14 @@ class NormalizedText:
                 hi = bisect_left(positions, end)
                 return SourceSpan(src_start, src_end, gaps[lo:hi])
         deleted: list[tuple[int, int]] = []
-        if isinstance(self.spans, _UnitSpans):
-            starts = self.spans._starts
-            cursor = starts[start] + 1
+        if starts is not None:
+            cursor = src_start + 1
             for index in range(start + 1, end):
                 span_start = starts[index]
-                span_end = span_start + 1
                 if span_start > cursor:
                     deleted.append((cursor, span_start))
-                if span_end > cursor:
-                    cursor = span_end
+                if span_start >= cursor:
+                    cursor = span_start + 1
             return SourceSpan(src_start, src_end, tuple(deleted))
         cursor = self.spans[start][1]
         for index in range(start + 1, end):

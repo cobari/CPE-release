@@ -110,6 +110,13 @@ class _Config:
     experiments: tuple[_Experiment, ...]
     interval: float
     cap: int
+    max_rows: int
+
+
+# Sample pages may not ask for more rows than the page size the CPE ITKC clients
+# use (cpe.itkc.adapter PAGE_ROWS, cpe.itkc.client rows). The five-page rule alone
+# bounds the number of sample requests, not the size of each response.
+MAX_SAMPLE_ROWS = 100
 
 
 def _table(value: Any, name: str, keys: set[str]) -> dict[str, Any]:
@@ -130,7 +137,9 @@ def _integer(value: Any, name: str, minimum: int) -> int:
     return int(value)
 
 
-def _requests(value: Any, definition: ExperimentDefinition) -> tuple[_Request, ...]:
+def _requests(
+    value: Any, definition: ExperimentDefinition, max_rows: int = MAX_SAMPLE_ROWS
+) -> tuple[_Request, ...]:
     if not isinstance(value, list) or (definition.manual and value):
         raise ProbeConfigError(
             f"{definition.id}: invalid requests (manual experiments send none)"
@@ -162,6 +171,8 @@ def _requests(value: Any, definition: ExperimentDefinition) -> tuple[_Request, .
         params["rows"] = _integer(params.get("rows", 1), "rows", 1)
         if kind == "count" and (params["start"] != 0 or params["rows"] != 1):
             raise ProbeConfigError("count requests require start=0 and rows=1")
+        if params["rows"] > max_rows:
+            raise ProbeConfigError(f"rows cannot exceed max_rows ({max_rows})")
         requests.append(_Request(label, kind, params))
     if not definition.manual and not requests:
         raise ProbeConfigError(f"{definition.id} needs at least one planned request")
@@ -197,7 +208,9 @@ def _load(path: Path) -> _Config:
     if type(root.get("schema_version")) is not int or root["schema_version"] != 1:
         raise ProbeConfigError("schema_version must be 1")
     guard = _table(
-        root.get("safeguards", {}), "safeguards", {"min_interval", "max_calls"}
+        root.get("safeguards", {}),
+        "safeguards",
+        {"min_interval", "max_calls", "max_rows"},
     )
     interval = guard.get("min_interval", 1.0)
     if (
@@ -209,6 +222,9 @@ def _load(path: Path) -> _Config:
     cap = _integer(guard.get("max_calls", 200), "max_calls", 1)
     if cap > 200:
         raise ProbeConfigError("max_calls cannot exceed 200")
+    max_rows = _integer(guard.get("max_rows", MAX_SAMPLE_ROWS), "max_rows", 1)
+    if max_rows > MAX_SAMPLE_ROWS:
+        raise ProbeConfigError(f"max_rows cannot exceed {MAX_SAMPLE_ROWS}")
     entries = _table(
         root.get("experiments"), "experiments", {key.lower() for key in DEFINITIONS}
     )
@@ -231,10 +247,12 @@ def _load(path: Path) -> _Config:
                 ) from None
         experiments.append(
             _Experiment(
-                definition, _requests(entry.get("requests", []), definition), targets
+                definition,
+                _requests(entry.get("requests", []), definition, max_rows),
+                targets,
             )
         )
-    return _Config(tuple(experiments), float(interval), cap)
+    return _Config(tuple(experiments), float(interval), cap, max_rows)
 
 
 def _write(path: Path, content: str) -> None:
@@ -351,8 +369,10 @@ def run(
     """Write plans, blank manual forms and reports; only live=True sends requests.
 
     Count requests use rows=1. Sample pages require sample=True, with five pages
-    per experiment. One client keeps the call cap and interval across experiments
-    and retries. E2 is selected only by an explicit experiment ID.
+    per experiment and at most ``max_rows`` rows each. One client keeps the call
+    cap and interval across experiments and retries within this run; nothing
+    carries over to a later run, so the cap is per run, not per day. E2 is
+    selected only by an explicit experiment ID.
     """
     config = _load(config_path)
     selected = (
@@ -393,6 +413,7 @@ def run(
         "sample": sample,
         "planned_calls": sum(map(len, planned.values())),
         "max_calls_including_retries": config.cap,
+        "max_sample_rows": config.max_rows,
         "min_interval": config.interval,
         "calls": 0,
         "stopped": False,
@@ -500,18 +521,21 @@ def run(
                     summary["reason"] = "call_cap"
             observed["log"] = str(log_path)
             observed["status"] = summary["reason"] or "requests_finished"
-            _event(
-                log_path,
-                {
-                    "event": "probe_end",
-                    "run": output.name,
-                    "experiment": name,
-                    "calls": observed["calls"],
-                    "responses": observed["responses"],
-                    "documents": observed["documents"],
-                    "status": observed["status"],
-                },
-            )
+            try:
+                _event(
+                    log_path,
+                    {
+                        "event": "probe_end",
+                        "run": output.name,
+                        "experiment": name,
+                        "calls": observed["calls"],
+                        "responses": observed["responses"],
+                        "documents": observed["documents"],
+                        "status": observed["status"],
+                    },
+                )
+            except OSError:
+                pass
         elif live and not item.definition.manual:
             observed["status"] = summary["reason"] or "sampling_not_enabled"
         report_path = prefix.with_suffix(".md")

@@ -17,11 +17,21 @@ fi
 if ! command -v uv >/dev/null 2>&1; then
     echo "cpe gui needs uv (https://docs.astral.sh/uv/), which is not installed."
     printf "Install uv now with its official installer? [y/N] "
-    read -r answer
+    read -r answer || answer=""
     case "$answer" in
         y|Y|yes|YES)
-            curl -LsSf https://astral.sh/uv/install.sh | sh
-            PATH="$HOME/.local/bin:$PATH"
+            if ! command -v curl >/dev/null 2>&1; then
+                echo "curl is required to install uv. See https://docs.astral.sh/uv/"
+                exit 1
+            fi
+            installer=$(mktemp "${TMPDIR:-/tmp}/cpe-uv.XXXXXXXX")
+            trap 'rm -f "$installer"' 0
+            trap 'exit 1' HUP INT TERM
+            curl -LsSf https://astral.sh/uv/install.sh -o "$installer"
+            sh "$installer"
+            rm -f "$installer"
+            trap - 0 HUP INT TERM
+            PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
             export PATH
             ;;
         *)
@@ -31,5 +41,4 @@ if ! command -v uv >/dev/null 2>&1; then
     esac
 fi
 
-cd "$root"
-exec uv run --project "$root" cpe gui "$@"
+exec uv run --project "$root" --frozen cpe gui "$@"

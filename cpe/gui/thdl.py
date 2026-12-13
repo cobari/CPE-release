@@ -7,6 +7,7 @@ from typing import Any
 
 from cpe.cyberseodang.adapter import mark_occurrences
 from cpe.gui.search_support import single_term
+from cpe.gui.service import snippet_edges
 from cpe.thdl.search import CORPUS, PAGE_ITEMS, ThdlCapReached, ThdlClient, ThdlError
 
 
@@ -30,7 +31,7 @@ def search_thdl(
         checkpoint()
     rows = [
         {
-            "id": f"thdl:{CORPUS}:{item.file_id}",
+            "id": f"thdl:{CORPUS}:{item.file_id}#{index}",
             "text_id": f"thdl:{CORPUS}:{item.file_id}",
             "title": item.title,
             "link": item.url,
@@ -39,12 +40,13 @@ def search_thdl(
             "before": "",
             "after": "",
             "segment": mark_occurrences(item.snippet, [query]),
+            **snippet_edges(item.truncated, marked=False),
             "a": "",
             "b": [],
             "reasons": ["candidate_reference"],
             "citation": {"thdl_reference": item.reference, "thdl_file": item.file_id},
         }
-        for item in fetched.items
+        for index, item in enumerate(fetched.items, 1)
     ]
     return {
         "mode": "words",

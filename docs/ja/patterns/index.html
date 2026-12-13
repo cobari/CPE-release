@@ -77,7 +77,7 @@
     <section class="sub-hero">
       <h1>漢文の文型検索手順<span class="pattern-group"><span class="pattern-unit">（<span class="pattern" lang="lzh">以…爲</span>・</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>）</span></span>と FAQ</h1>
       <p class="lead">ローカル全文検索とオンライン抜粋検索を組み合わせて文型の候補を収集し、A・B の文脈と構造的な手がかりを確認しながら原文の字体を変えずに検討できます。</p>
-      <p class="meta-note">パターンDSLの視覚ビルダー、候補ノート、候補比較機能は、単一検索・複合検索とともに v3.3 に含まれています。</p>
+      <p class="meta-note">パターンDSLの視覚ビルダー、候補ノート、候補比較機能は、単一検索・複合検索とともに v4.0 に含まれています。</p>
       <nav class="jump-nav" aria-label="このページの目次"><a href="#search-modes">3つの検索モード</a><a href="#dsl-example">パターンDSL の記述例（.toml・ビルダー）</a><a href="#evidence">証拠の検討と原文保持の原則</a><a href="#attested-examples">出典を確認できる三つの文型例</a><a href="#questions">よくある質問（FAQ）</a></nav>
     </section>
     <section>
@@ -93,7 +93,7 @@
         </article>
         <article class="step-item">
           <h3>3. パターンDSL（ローカル専用）</h3>
-          <p>v3.3 では選択語（<code>|</code>）、文字間隔の上下限、除外文字、文／節／文字窓の境界を画面上で組み立てるほか、UTF-8 の <code>.toml</code> パターン定義を読み込めます。</p>
+          <p>v4.0 では選択語（<code>|</code>）、文字間隔の上下限、除外文字、文／節／文字窓の境界を画面上で組み立てるほか、UTF-8 の <code>.toml</code> パターン定義を読み込めます。</p>
         </article>
       </div>
     </section>
@@ -132,7 +132,8 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         </article>
         <article class="method-item">
           <h3>候補ノートと候補比較</h3>
-          <p>ローカル・オンラインの結果カードを「候補ノート」へ保存し、検討状態やメモを付けて2件の候補を並べて比較できます（オンライン検索結果は抜粋ではなく出典情報のみ保存されます）。詳細は<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異体字テーブルを用いた対照手順</a>を参照してください。</p>
+          <p>ローカル・オンラインの結果カードを「候補ノート」へ保存し、検討状態やメモを付けて2～4件の候補を並べて比較できます（オンライン検索結果は抜粋ではなく出典情報のみ保存されます）。詳細は<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異体字テーブルを用いた対照手順</a>を参照してください。</p>
+      <p>保存した候補を2～4件選ぶか、原文を貼り付けて比較できます。</p>
         </article>
         <article class="method-item">
           <h3>切り詰め境界の省略記号（…）</h3>
@@ -187,7 +188,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
     <aside class="cta-band">
       <div>
         <h2>実際の資料源で試す</h2>
-        <p>19の連携データベースの制約一覧や、ローカル MCP サーバーの設定手順もあわせてご確認ください。</p>
+        <p>21の連携データベースの制約一覧や、ローカル MCP サーバーの設定手順もあわせてご確認ください。</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../ja/">ダウンロード・概要</a>
@@ -197,7 +198,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
     </aside>
   </main>
   <footer class="site-foot">
-    <p>バージョン 3.3（タグ v3.3）。MIT ライセンス。連携先の機関やデータベースとは関係のない個人の独立プロジェクトです。データベースの本文コーパス、現代語訳、API の生の応答は含まれていません。</p>
+    <p>バージョン 4.0（タグ v4.0）。MIT ライセンス。連携先の機関やデータベースとは関係のない個人の独立プロジェクトです。データベースの本文コーパス、現代語訳、API の生の応答は含まれていません。</p>
     <p>GitHub のソースとリリース · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">ご意見・ご要望を送る（Google フォーム）</a></p>
   </footer>

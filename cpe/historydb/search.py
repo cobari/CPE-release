@@ -23,7 +23,6 @@ page answers from its translation tab, which is not the source text.
 from __future__ import annotations
 
 import html
-import http.client
 import re
 import threading
 import time
@@ -32,7 +31,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from cpe.http import open_url
+from cpe.http import RateLimitedSession, has_unsafe_query_chars, open_url
 
 SITES = ("diachronic", "ancient", "goryeo", "joseon", "modern", "contemp")
 LIST_URL = "https://db.history.go.kr/{site}/search/searchResultList.do"
@@ -49,7 +48,7 @@ _DIV = re.compile(r"<(/?)div\b[^>]*>")
 _FORM = re.compile(r'<form[^>]*id="itemSearchForm"')
 _ITEM = re.compile(r'<li id="detail_search_item_li_([A-Za-z0-9_$]+)">(.*?)</li>', re.S)
 _TABLE = '<div class="list-table">'
-_TOTAL = re.compile(r'<div class="total-num">[^<]*<b>([\d,]+)</b>')
+_TOTAL = re.compile(r'<div class="total-num">[^<]*<b>([0-9,]+)</b>')
 _ROW = '<div class="list-item">'
 _ROW_LINK = re.compile(
     r"<a\b[^>]*onclick=\"fnGoItemLevel\('[^']*', '([A-Za-z0-9_$]+)', '\d+'\)"
@@ -112,7 +111,7 @@ def parse_catalog(raw: bytes) -> tuple[CatalogItem, ...]:
     would otherwise look like "no items" and silently disable the era.
     """
     text = raw.decode("utf-8", errors="replace")
-    if not _FORM.search(text):
+    if not _FORM.search(text) or "</form>" not in text.lower():
         raise HistoryDbError("catalog_layout")
     found: list[CatalogItem] = []
     seen: set[str] = set()
@@ -172,13 +171,26 @@ def parse(raw: bytes) -> Fetched:
     text = raw.decode("utf-8", errors="replace")
     region = _table(text)
     total_match = _TOTAL.search(text)
-    total = int(total_match.group(1).replace(",", "")) if total_match else None
+    total: int | None = None
+    if total_match:
+        digits = total_match.group(1).replace(",", "")
+        if (
+            not digits
+            or len(digits) > 12
+            or not digits.isascii()
+            or not digits.isdecimal()
+        ):
+            raise HistoryDbError("search_result_layout")
+        total = int(digits)
     items = _items(region)
-    # A page with rows but no total, or a positive total with no linkable row, is a
-    # layout this module does not know; reporting zero there would hide the change.
+    # A page with rows but no total, a positive total with no linkable row, or
+    # more rows than the reported total is a layout this module does not know;
+    # reporting those would hide the change.
     if items and total is None:
         raise HistoryDbError("search_result_layout")
     if total and not items:
+        raise HistoryDbError("search_result_layout")
+    if total is not None and len(items) > total:
         raise HistoryDbError("search_result_layout")
     return Fetched(total or 0, items)
 
@@ -190,7 +202,12 @@ def _site(site: str) -> str:
 
 
 def _term(term: str) -> str:
-    if not term or len(term) > 100 or any(char in term for char in "\r\n"):
+    if (
+        not isinstance(term, str)
+        or not term
+        or len(term) > 100
+        or has_unsafe_query_chars(term)
+    ):
         raise HistoryDbError("search_query")
     return term
 
@@ -220,49 +237,52 @@ class HistoryDbClient:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.transport = transport
-        self.min_interval = min_interval
+        # Reentrant: catalog() holds it across the cache check and its own
+        # _send, which acquires it again.
+        self._lock = threading.RLock()
+        self._session = RateLimitedSession(
+            user_agent=AGENT,
+            max_bytes=MAX_RESPONSE_BYTES,
+            cap_error=HistoryDbCapReached,
+            transport_error=HistoryDbError,
+            transport=transport,
+            min_interval=min_interval,
+            max_calls=max_calls,
+            timeout=timeout,
+            clock=clock,
+            sleep=sleep,
+            lock=self._lock,
+        )
+        self.min_interval = self._session.min_interval
         self.max_calls = max_calls
         self.timeout = timeout
         self.clock = clock
         self.sleep = sleep
-        self.calls = 0
-        self._last: float | None = None
         self._catalogs: dict[str, tuple[CatalogItem, ...]] = {}
-        self._lock = threading.Lock()
+
+    @property
+    def calls(self) -> int:
+        return self._session.calls
+
+    @calls.setter
+    def calls(self, value: int) -> None:
+        self._session.calls = value
 
     def _send(
         self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
     ) -> bytes:
-        with self._lock:
-            if self.calls >= self.max_calls:
-                raise HistoryDbCapReached
-            if checkpoint is not None:
-                checkpoint()
-            if self._last is not None:
-                wait = self.min_interval - (self.clock() - self._last)
-                if wait > 0:
-                    self.sleep(wait)
-                    if checkpoint is not None:
-                        checkpoint()
-            self._last = self.clock()
-            self.calls += 1
-            request.add_header("User-Agent", AGENT)
-            try:
-                if self.transport is not None:
-                    data = self.transport(request, self.timeout)
-                else:
-                    with open_url(
-                        request,
-                        timeout=self.timeout,
-                        allowed_hosts=("db.history.go.kr",),
-                        require_https=True,
-                    ) as answer:
-                        data = answer.read(MAX_RESPONSE_BYTES + 1)
-            except (OSError, http.client.HTTPException, ValueError) as error:
-                raise HistoryDbError("search_failed") from error
-            if len(data) > MAX_RESPONSE_BYTES:
-                raise HistoryDbError("search_large")
-            return data
+        return self._session.send(
+            request,
+            open_response=lambda req, timeout: open_url(
+                req,
+                timeout=timeout,
+                allowed_hosts=("db.history.go.kr",),
+                require_https=True,
+            ),
+            checkpoint=checkpoint,
+            lock=self._lock,
+            transport=self.transport,
+        )
 
     @staticmethod
     def _request(site: str, term: str, item: str, types: str) -> urllib.request.Request:
@@ -298,15 +318,19 @@ class HistoryDbClient:
         without running a search.
         """
         site = _site(site)
-        cached = self._catalogs.get(site)
-        if cached is not None:
-            return cached
-        raw = self._send(self._request(site, "", "", "o"), checkpoint)
-        if checkpoint is not None:
-            checkpoint()
-        found = parse_catalog(raw)
-        self._catalogs[site] = found
-        return found
+        # The cache check, fetch and store form one critical section. Checked
+        # outside the lock, a concurrent historydb_catalog bridge call and a
+        # search's catalog read both miss and both spend a call against the cap.
+        with self._lock:
+            cached = self._catalogs.get(site)
+            if cached is not None:
+                return cached
+            raw = self._send(self._request(site, "", "", "o"), checkpoint)
+            if checkpoint is not None:
+                checkpoint()
+            found = parse_catalog(raw)
+            self._catalogs[site] = found
+            return found
 
     def search(
         self,

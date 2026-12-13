@@ -47,19 +47,21 @@ import re
 import tempfile
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterable
-from contextlib import closing
+from contextlib import ExitStack, closing
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from cpe.cancellation import Checkpoint
 from cpe.local.releases import (
+    ReleaseDocument,
     ReleaseError,
     bundle_name,
     documents,
     parse,
     save_bundles,
     save_streamed_bundles,
+    unpack_document,
 )
 from cpe.local.txt import BUNDLE_SUFFIX, InputError, iter_bundle_ids
 
@@ -114,6 +116,27 @@ _DATE = re.compile(r"^(-?\d{1,4})-(\d{2})-(\d{2})")
 UNKNOWN_YEAR = 9999
 _EDITION_MATTER = re.compile(r"\$\d*(int|rem|exp)$")
 _LEVEL = re.compile(r"level\d+$")
+_STRICT_ALLOWED = frozenset(
+    {
+        "text",
+        "content",
+        "paragraph",
+        "quotation",
+        "proofreading",
+        "postScript",
+        "index",
+        "annotation",
+        "noteContent",
+        "br",
+        NEW_CHARACTER,
+    }
+)
+_STRICT_ALLOWED_SARYO = _STRICT_ALLOWED | SARYO_INLINE
+_PROOF_LABEL_RE = re.compile(
+    re.escape(PROOF_OPEN) + r".*?" + re.escape(PROOF_CLOSE),
+    flags=re.S,
+)
+_MIXED_SCRIPT_RE = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af□]")
 
 
 @dataclass(frozen=True)
@@ -183,21 +206,7 @@ def _strict_text(
         ):
             raise _Unsupported("original_note_structure")
         in_note = True
-    allowed = {
-        "text",
-        "content",
-        "paragraph",
-        "quotation",
-        "proofreading",
-        "postScript",
-        "index",
-        "annotation",
-        "noteContent",
-        "br",
-        NEW_CHARACTER,
-    }
-    if saryo:
-        allowed |= SARYO_INLINE
+    allowed = _STRICT_ALLOWED_SARYO if saryo else _STRICT_ALLOWED
     if element.tag not in allowed:
         raise _Unsupported("unsupported_inline")
     # history.dtd defines quotation as a body container (#PCDATA | inline | paragraph);
@@ -250,8 +259,8 @@ def _flat(element: ET.Element | None) -> str:
     return _characters(_INDENT.sub("", "".join(element.itertext())).strip(" \t\r\n"))
 
 
-def _outer_paragraphs(element: ET.Element) -> list[ET.Element]:
-    """Paragraphs and quotations not inside another paragraph, in document order.
+def _outer_paragraphs(element: ET.Element, *, saryo: bool = False) -> list[ET.Element]:
+    """Outermost paragraphs, quotations and variants, in document order.
 
     A paragraph may hold paragraphs (the 史論 of 조선왕조실록 sits in <postScript>
     inside one); its text already includes them, so listing them again would write
@@ -261,14 +270,24 @@ def _outer_paragraphs(element: ET.Element) -> list[ET.Element]:
     """
     found: list[ET.Element] = []
     for child in element:
-        if child.tag in ("paragraph", "quotation"):
+        if child.tag in ("paragraph", "quotation", "proofreading"):
             found.append(child)
-        elif child.tag not in ("annotation", "reference"):
-            found += _outer_paragraphs(child)
+        elif child.tag not in ("annotation", "reference") and not (
+            saryo and child.tag == "number"
+        ):
+            found += _outer_paragraphs(child, saryo=saryo)
     return found
 
 
-def _proofreading_text(element: ET.Element) -> str:
+def _labelled_variant(element: ET.Element, *, saryo: bool) -> str:
+    variant = _proofreading_text(element, saryo=saryo)
+    if not variant:
+        return ""
+    kind = element.get("type") or "proofreading"
+    return PROOF_OPEN + kind + PROOF_CLOSE + " " + variant
+
+
+def _proofreading_text(element: ET.Element, *, saryo: bool = False) -> str:
     """Variant text inside a proofreading element, with nested variants labelled.
 
     This is not a reconstructed witness: the caller wraps the result in a note
@@ -278,46 +297,33 @@ def _proofreading_text(element: ET.Element) -> str:
     parts = [element.text or ""]
     for child in element:
         if child.tag == "proofreading":
-            inner = _proofreading_text(child)
-            if inner:
-                kind = child.get("type") or "proofreading"
-                parts.append(PROOF_OPEN + kind + PROOF_CLOSE + " " + inner)
+            parts.append(_labelled_variant(child, saryo=saryo))
         elif child.tag == NEW_CHARACTER:
             raise _Unresolved
-        elif child.tag in ("br", "reference"):
+        elif child.tag in ("br", "reference") or (saryo and child.tag == "number"):
             pass
         elif child.tag == "annotation":
             if child.get("type") in ORIGINAL_NOTES:
-                note = _note_text(child.find("noteContent"))
+                note = _note_text(child.find("noteContent"), saryo=saryo)
                 if note:
                     parts.append(PROOF_OPEN + note + PROOF_CLOSE)
         else:
-            parts.append(_proofreading_text(child))
+            parts.append(_proofreading_text(child, saryo=saryo))
         parts.append(child.tail or "")
     return _INDENT.sub("", "".join(parts)).strip(" \t\r\n")
 
 
 def _paragraph_text(element: ET.Element, *, saryo: bool = False) -> str:
     """Text of a paragraph: original notes and proofreading variants between markers."""
+    if element.tag == "proofreading":
+        variant = _labelled_variant(element, saryo=saryo)
+        return NOTE_OPEN + variant + NOTE_CLOSE if variant else ""
     parts = [element.text or ""]
     for child in element:
         if child.tag == "annotation":
             if child.get("type") in ORIGINAL_NOTES:
                 note = child.find("noteContent")
-                parts.append(NOTE_OPEN + _note_text(note) + NOTE_CLOSE)
-        elif child.tag == "proofreading":
-            variant = _proofreading_text(child)
-            if variant:
-                kind = child.get("type") or "proofreading"
-                parts.append(
-                    NOTE_OPEN
-                    + PROOF_OPEN
-                    + kind
-                    + PROOF_CLOSE
-                    + " "
-                    + variant
-                    + NOTE_CLOSE
-                )
+                parts.append(NOTE_OPEN + _note_text(note, saryo=saryo) + NOTE_CLOSE)
         elif child.tag in ("br", "reference"):
             pass
         elif saryo and child.tag == "number":
@@ -330,7 +336,7 @@ def _paragraph_text(element: ET.Element, *, saryo: bool = False) -> str:
     return _INDENT.sub("", "".join(parts))
 
 
-def _note_text(note: ET.Element | None) -> str:
+def _note_text(note: ET.Element | None, *, saryo: bool = False) -> str:
     if note is None:
         return ""
     parts = [note.text or ""]
@@ -338,12 +344,11 @@ def _note_text(note: ET.Element | None) -> str:
         if child.tag == NEW_CHARACTER:
             raise _Unresolved
         if child.tag == "proofreading":
-            variant = _proofreading_text(child)
-            if variant:
-                kind = child.get("type") or "proofreading"
-                parts.append(PROOF_OPEN + kind + PROOF_CLOSE + " " + variant)
-        elif child.tag not in ("illustration", "annotation"):
-            parts.append(_paragraph_text(child))
+            parts.append(_labelled_variant(child, saryo=saryo))
+        elif child.tag not in ("illustration", "annotation") and not (
+            saryo and child.tag == "number"
+        ):
+            parts.append(_paragraph_text(child, saryo=saryo))
         parts.append(child.tail or "")
     text = _INDENT.sub("", "".join(parts)).strip(" \t\r\n")
     # Some releases (고종·순종실록) also write the note's own 【 】 inside it; the note
@@ -390,21 +395,17 @@ def _articles(
                 _strict_text(text, saryo=saryo)
             paragraphs = [
                 _paragraph_text(p, saryo=saryo).strip(" \t\r\n")
-                for p in _outer_paragraphs(text)
+                for p in _outer_paragraphs(text, saryo=saryo)
             ]
             body = _characters("\n".join(p for p in paragraphs if p))
             # Proofreading type labels are project metadata, not source text. Strip
             # them before the mixed-script check; source Hangul (if any) still counts.
-            script_body = re.sub(
-                re.escape(PROOF_OPEN) + r".*?" + re.escape(PROOF_CLOSE),
-                "",
-                body,
-                flags=re.S,
-            )
-            if strict and re.search(
-                r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af□]", script_body
-            ):
-                raise _Unsupported("mixed_script_or_placeholder_review")
+            if strict:
+                script_body = (
+                    _PROOF_LABEL_RE.sub("", body) if PROOF_OPEN in body else body
+                )
+                if _MIXED_SCRIPT_RE.search(script_body):
+                    raise _Unsupported("mixed_script_or_placeholder_review")
         except _Unresolved:
             release.skipped.append(Skipped(level_id, "new_character_text"))
         except _Unsupported as error:
@@ -622,7 +623,7 @@ def import_zip(
 
 
 def import_documents_streamed(
-    found: Iterable[bytes],
+    found: Iterable[ReleaseDocument],
     folder: Path,
     *,
     saryo: bool = False,
@@ -638,10 +639,13 @@ def import_documents_streamed(
     with tempfile.TemporaryDirectory(prefix="cpe-nikh-") as temporary:
         spool = Path(temporary)
         volume_files: dict[str, Path] = {}
+        written_book: dict[str, str] = {}
+        needs_titles_rewrite: set[str] = set()
         for document in found:
             if checkpoint:
                 checkpoint()
-            root = parse(document)
+            _, root = unpack_document(document)
+            del document
             release = Release("", "", [])
             if root.tag == "item":
                 book = root.get("name", "") or book
@@ -653,46 +657,89 @@ def import_documents_streamed(
             else:
                 raise ReleaseError("release_unknown")
             skipped.extend(release.skipped)
-            for article in release.articles:
-                if checkpoint:
-                    checkpoint()
-                text_id = "nikh:" + article.article_id
-                if text_id in article_ids:
-                    raise ReleaseError("release_existing_conflict")
-                article_ids.add(text_id)
-                if not prefix:
-                    prefix = article.article_id.split("_")[0] or "nikh"
-                if article.volume not in volume_files:
-                    volume_files[article.volume] = (
-                        spool / f"volume-{len(volume_files)}.jsonl"
-                    )
-                record = _article_record(article, "")
-                record["_titles"] = article.titles
-                with volume_files[article.volume].open(
-                    "a", encoding="utf-8", newline=""
-                ) as stream:
+            with ExitStack() as streams_stack:
+                open_streams: dict[str, IO[str]] = {}
+                for article in release.articles:
+                    if checkpoint:
+                        checkpoint()
+                    text_id = "nikh:" + article.article_id
+                    if text_id in article_ids:
+                        raise ReleaseError("release_existing_conflict")
+                    article_ids.add(text_id)
+                    if not prefix:
+                        prefix = article.article_id.split("_")[0] or "nikh"
+                    vol = article.volume
+                    if vol not in volume_files:
+                        written_book[vol] = book
+                        if book:
+                            volume_files[vol] = (
+                                spool / f"volume-{len(volume_files)}.texts.jsonl"
+                            )
+                        else:
+                            volume_files[vol] = (
+                                spool / f"volume-{len(volume_files)}.jsonl"
+                            )
+                            needs_titles_rewrite.add(vol)
+                    stream = open_streams.get(vol)
+                    if stream is None:
+                        stream = streams_stack.enter_context(
+                            volume_files[vol].open("a", encoding="utf-8", newline="")
+                        )
+                        open_streams[vol] = stream
+                    if vol in needs_titles_rewrite:
+                        record = _article_record(article, "")
+                        record["_titles"] = article.titles
+                    else:
+                        record = _article_record(article, written_book[vol])
                     stream.write(json.dumps(record, ensure_ascii=False) + "\n")
-                volume_ids.setdefault(article.volume, set()).add(text_id)
-                accepted += 1
+                    volume_ids.setdefault(vol, set()).add(text_id)
+                    accepted += 1
             # Release the last parsed XML tree and article bodies before reading
             # the next compressed member; their lifetime must not span the ZIP.
             del root, release
         if not accepted:
             raise ReleaseError("release_new_character" if skipped else "release_empty")
         for volume, path in list(volume_files.items()):
+            has_titles = volume in needs_titles_rewrite
+            prior_book = written_book.get(volume, "")
+            if not has_titles and prior_book == book:
+                continue
             destination = path.with_suffix(".texts.jsonl")
+            if destination == path:
+                destination = spool / f"{path.stem}.rewritten.texts.jsonl"
             with path.open(encoding="utf-8", newline="") as source:
                 with destination.open("w", encoding="utf-8", newline="") as output:
                     for line in source:
                         if checkpoint:
                             checkpoint()
                         record = json.loads(line)
-                        titles = record.pop("_titles")
-                        record["title"] = " · ".join(
-                            [book, *titles] if book else titles
-                        )
+                        if has_titles:
+                            titles = record.pop("_titles")
+                            record["title"] = " · ".join(
+                                [book, *titles] if book else titles
+                            )
+                        else:
+                            title_val = record["title"]
+                            if prior_book:
+                                if title_val == prior_book:
+                                    titles = []
+                                elif title_val.startswith(prior_book + " · "):
+                                    titles = [title_val[len(prior_book) + 3 :]]
+                                else:
+                                    titles = [title_val] if title_val else []
+                            else:
+                                titles = [title_val] if title_val else []
+                            record["title"] = " · ".join(
+                                [book, *titles] if book else titles
+                            )
                         output.write(json.dumps(record, ensure_ascii=False) + "\n")
-            volume_files[volume] = destination
+            path.unlink(missing_ok=True)
+            if destination.name.endswith(".rewritten.texts.jsonl"):
+                final_path = path
+                destination.replace(final_path)
+                volume_files[volume] = final_path
+            else:
+                volume_files[volume] = destination
         target = target_folder(folder, prefix)
         _check_existing(
             target, {bundle_name(volume) for volume in volume_files}, skipped

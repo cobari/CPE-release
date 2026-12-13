@@ -115,7 +115,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   }
 }</code></pre>
         <h3 id="mcp-windows-config">Windows standalone executable template</h3>
-        <p>Windows users without Python can download standalone <a href="https://github.com/cobari/CPE-release/releases/download/v3.3/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v3.3)</a> and configure it directly in a stdio MCP host:</p>
+        <p>Windows users without Python can download standalone <a href="https://github.com/cobari/CPE-release/releases/download/v4.0/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v4.0)</a> and configure it directly in a stdio MCP host:</p>
         <button type="button" class="copy-code" hidden data-success="Copied" data-fallback="Select and copy manually">Copy code</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
@@ -136,7 +136,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <div class="faq-list">
         <article class="faq-item">
           <h3>Why does my host show a reference without an excerpt?</h3>
-          <p>CPE returns references and metadata by default. Use <code>list_sources</code> to see which sources are enabled and <code>get_source_details</code> to check their search modes. For CBETA excerpts, <code>--enable-online cbeta</code> allows requests and <code>--allow-source-text cbeta</code> allows the host to receive text.</p>
+          <p>CPE returns references and metadata by default. Use <code>list_sources</code> to see which sources are enabled and <code>get_source_details</code> to check their search modes. For CBETA excerpts, <code>"--enable-online", "cbeta"</code> allows requests and <code>"--allow-source-text", "cbeta"</code> allows the host to receive text.</p>
         </article>
         <article class="faq-item">
           <h3>How do I verify a result from CBETA or NDL?</h3>
@@ -150,13 +150,14 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
         <table class="data-table">
           <thead><tr><th>Flag</th><th>What it authorizes</th><th>What it does not authorize</th></tr></thead>
           <tbody>
-            <tr><td><code>--allow-source-text SOURCE</code></td><td>Repeatable host grant (no &#x27;all&#x27;): local–local4, 19 online IDs, docusky:DATABASE, or import:PROVIDER.</td><td>Not a provider licence, zero-retention guarantee, or proof of local model execution.</td></tr>
-            <tr><td><code>--enable-online SOURCE</code></td><td>Allows contacting an online source (all, docusky:DATABASE, or any of the 19 online IDs).</td><td>Does not disclose returned excerpts; add a matching --allow-source-text grant.</td></tr>
+            <tr><td><code>--allow-source-text SOURCE</code></td><td>Repeatable host grant (no &#x27;all&#x27;): local–local4, 21 online IDs, docusky:DATABASE, or import:PROVIDER.</td><td>Not a provider licence, zero-retention guarantee, or proof of local model execution.</td></tr>
+            <tr><td><code>--enable-online SOURCE</code></td><td>Allows contacting an online source (all, docusky:DATABASE, or any of the 21 online IDs).</td><td>Does not disclose returned excerpts; add a matching --allow-source-text grant.</td></tr>
             <tr><td><code>--enable-import PROVIDER</code></td><td>Allows import workflows (portal, ctp, gutenberg, ndl, rise, cbeta, nikh-partial, or all).</td><td>Does not disclose raw unit text without import:PROVIDER.</td></tr>
             <tr><td><code>--read-root / --write-root</code></td><td>Sandboxed filesystem roots for reading/exporting; symlinks and junctions outside roots are rejected.</td><td>Path access alone never grants source-text disclosure.</td></tr>
           </tbody>
         </table>
       </div>
+      <p>For ITKC or all sources, also provide a request log path. <code>"--itkc-log", "itkc-requests.jsonl"</code></p>
     </section>
     <section>
       <h2 id="tools">20 structured tools across 5 groups</h2>
@@ -195,7 +196,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <aside class="cta-band">
       <div>
         <h2>Explore the full CPE ecosystem</h2>
-        <p>Review the 19 supported sources and pattern matching rules used by both the GUI and MCP tools.</p>
+        <p>Review the 21 supported sources and pattern matching rules used by both the GUI and MCP tools.</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../">Download &amp; overview</a>
@@ -205,7 +206,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     </aside>
   </main>
   <footer class="site-foot">
-    <p>Version 3.3 (tag v3.3). MIT License. An independent personal project, not affiliated with any of the institutions or databases it connects to. No database corpus, modern translation or raw API response is bundled.</p>
+    <p>Version 4.0 (tag v4.0). MIT License. An independent personal project, not affiliated with any of the institutions or databases it connects to. No database corpus, modern translation or raw API response is bundled.</p>
     <p>Source and releases on GitHub · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">Feedback and requests (Google Forms)</a></p>
   </footer>

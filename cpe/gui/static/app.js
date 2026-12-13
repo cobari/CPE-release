@@ -43,8 +43,29 @@ function uiRefs() {
   return refs;
 }
 
-function t(key, vars = {}) {
-  const text = catalog[key] ?? key;
+// Count-dependent copy keeps its general form under the plain key and a form
+// for another CLDR plural category under `${key}.<category>` (English needs
+// only `.one`). Every locale carries the same keys, so a locale without
+// grammatical number repeats the plain text there. Selecting by the raw count
+// keeps "1 pattern" and "2 patterns" apart; a missing form falls back to the
+// plain key rather than showing nothing.
+const pluralRules = new Map();
+function pluralKey(key, count) {
+  if (count === undefined) return key;
+  const lang = (typeof document === "object" && document.documentElement?.lang) || "en";
+  let category = "other";
+  try {
+    if (!pluralRules.has(lang)) pluralRules.set(lang, new Intl.PluralRules(lang));
+    category = pluralRules.get(lang).select(Number(count));
+  } catch { /* An unknown language tag keeps the plain key. */ }
+  const form = `${key}.${category}`;
+  return category !== "other" && Object.prototype.hasOwnProperty.call(catalog, form) ? form : key;
+}
+
+// count, when given, picks the plural form (pluralKey); vars still carry the
+// displayed (formatted) numbers.
+function t(key, vars = {}, count) {
+  const text = catalog[pluralKey(key, count)] ?? key;
   const values = { ...uiRefs(), ...vars };
   // Leave an unresolved token visible rather than hiding a catalog drift as a
   // blank label; tests and rendering checks can then point at the missing value.
@@ -55,6 +76,21 @@ function t(key, vars = {}) {
 function errorText(code, vars = {}) {
   const key = `error.${code}`;
   return t(Object.prototype.hasOwnProperty.call(catalog, key) ? key : "error.source_internal", vars);
+}
+
+// Interface segments shown side by side are joined by the catalog's pattern, so
+// each language chooses the separator. Never join source-text values with it:
+// the interface language must not change how source text is displayed.
+function joinText(parts) {
+  return parts.length ? parts.reduce((first, second) => t("list.join", { first, second })) : "";
+}
+
+// Whole sentences shown as one status line, joined by the catalog's pattern:
+// Japanese and Chinese put no space between sentences, so a literal " " would
+// show one there. Each part must end its own sentence (the catalog supplies the
+// full stop); a part without one runs into the next sentence in those locales.
+function joinSentences(parts) {
+  return parts.length ? parts.reduce((first, second) => t("sentence.join", { first, second })) : "";
 }
 
 async function openSourceLink(url) {
@@ -68,7 +104,16 @@ async function openSourceLink(url) {
 }
 
 function numberText(value) {
-  return Number(value).toLocaleString(document.documentElement?.lang || "en");
+  const locale = (typeof document !== "undefined" && document.documentElement?.lang) || "en";
+  return Number(value).toLocaleString(locale);
+}
+
+// The named counts in values, formatted like numberText for the interface
+// language. Other values (titles, paths, phrases) pass through unchanged.
+function numberVars(values, ...names) {
+  const out = { ...values };
+  for (const name of names) if (typeof out[name] === "number") out[name] = numberText(out[name]);
+  return out;
 }
 
 // Only marked interface copy groups these closed label references. Keep every
@@ -129,6 +174,8 @@ function applyCatalog() {
   updateHint();
   syncPatternBuilderControls?.();
   syncPatternFile();
+  if (typeof syncNormalizationLabels === "function") syncNormalizationLabels();
+  if (typeof renderPatternPresets === "function") renderPatternPresets();
   showLibrary();
   updateSource();
   if (currentView === "search") renderAll();
@@ -137,6 +184,9 @@ function applyCatalog() {
   syncSearchStatus();
   syncExportStatus();
   syncExportOverwriteDialog();
+  // review.js loads after this file; a catalog applied before it has run has no
+  // review status lines to rewrite, and naming reviewUI then would throw.
+  if (typeof reviewUI !== "undefined") reviewUI.retranslate();
   renderWorkFinder();
   updateExternalProvider();
   updateExternal();
@@ -192,6 +242,7 @@ function showView(name, { focus = true } = {}) {
   if (name === "language") updateLanguageList();
   if (!focus) return;
   if (name === "search") {
+    globalThis.workspaceUI?.reveal();
     const currentMode = document.querySelector('input[name=mode]:checked')?.value;
     document.getElementById(
       currentMode === "words" ? "query" : currentMode === "pattern" ? "pattern-term-0" : "first"
@@ -273,15 +324,18 @@ function localLabel(code) {
   const sameName = localState.libraries.filter(item => item.configured && item.name === info.name);
   if (sameName.length < 2) return name;
   const parent = folderParent(info.folder);
-  return parent ? `${name} · ${parent}` : name;
+  return parent ? joinText([name, parent]) : name;
 }
 const reviewedDocusky = new Set();
+function docuskyUnreviewedName(database) {
+  return t("source.docusky.database_status", { database, status: t("source.docusky.unreviewed") });
+}
 
 function sourceName(code) {
   if (LOCAL_SOURCES.includes(code)) return localLabel(code);
   if (code.startsWith("docusky:")) {
     const db = code.slice("docusky:".length);
-    return reviewedDocusky.has(db) ? db : `${db} (${t("source.docusky.unreviewed")})`;
+    return reviewedDocusky.has(db) ? db : docuskyUnreviewedName(db);
   }
   return t(`source.${code}`);
 }
@@ -329,7 +383,7 @@ function showLocalControls() {
       ? t("library.skipped", {
         n: numberText(skippedCountValue),
         files: files.join(", ") + (skippedCountValue > 5 ? " …" : ""),
-      })
+      }, skippedCountValue)
       : "";
   });
   const add = document.getElementById("add-local-folder");
@@ -555,6 +609,7 @@ function showLibrary() {
 }
 
 document.getElementById("local-import-target").addEventListener("change", async event => {
+  if (isLocalBusy()) return;
   const code = event.target.value;
   const task = beginLocalBusy();
   document.getElementById("settings-status").textContent = "";
@@ -603,14 +658,14 @@ localImportTarget.addEventListener("keydown", event => {
 // Import a supplied CTP address through cpe.ctp.adapter and search the saved text
 // locally. A missing key does not block requests; the provider decides access.
 const ctpDialog = document.getElementById("ctp-dialog");
-async function showCtpKeyState() {
+async function showCtpKeyState({ reannounce = false } = {}) {
   const stateEl = document.getElementById("ctp-key-state");
   const status = document.getElementById("ctp-status");
   try {
     const isSet = await api().ctp_key_set();
-    stateEl.textContent = t(isSet ? "ctp.key.stored" : "ctp.key.missing");
+    setLiveStatusText(stateEl, t(isSet ? "ctp.key.stored" : "ctp.key.missing"), { reannounce: reannounce && isSet });
   } catch {
-    stateEl.textContent = t("ctp.key.missing");
+    setLiveStatusText(stateEl, t("ctp.key.missing"));
     if (status) {
       status.classList.add("is-error");
       status.textContent = t("error.network");
@@ -658,13 +713,16 @@ document.getElementById("ctp-key-save").addEventListener("click", async () => {
       return;
     }
     input.value = "";
-    await showCtpKeyState();
+    await showCtpKeyState({ reannounce: true });
   } catch {
     status.classList.add("is-error");
     status.textContent = t("error.network");
   }
 });
 let ctpBusy = false;
+function ctpDoneText(imported) {
+  return t("ctp.done", numberVars(imported, "chapters"), imported.chapters);
+}
 ctpDialog.addEventListener("cancel", event => { if (ctpBusy) event.preventDefault(); });
 document.getElementById("ctp-import").addEventListener("click", async () => {
   if (!await ensureTargetFolder("ctp-status")) return;
@@ -687,9 +745,9 @@ document.getElementById("ctp-import").addEventListener("click", async () => {
       if (answer.library?.error) {
         await refreshFailedImport(answer.library.error);
         status.classList.add("is-error");
-        status.textContent = t("ctp.done", answer.imported) + " " + t("import.reload_failed") + " " + errorText(answer.library.error, answer.library);
+        status.textContent = joinSentences([ctpDoneText(answer.imported), t("import.reload_failed"), errorText(answer.library.error, answer.library)]);
       } else if (answer.library) {
-        status.textContent = t("ctp.done", answer.imported);
+        status.textContent = ctpDoneText(answer.imported);
         await acceptLibrary(answer.library);
         clearResults();
       }
@@ -707,6 +765,33 @@ document.getElementById("ctp-import").addEventListener("click", async () => {
 });
 
 // Preview tokens identify downloaded text; job IDs identify cancellable work.
+function setLiveStatusText(el, nextText, { reannounce = false } = {}) {
+  if (!el) return;
+  const text = String(nextText ?? "");
+  if (!reannounce) {
+    if (el.textContent !== text) el.textContent = text;
+    return;
+  }
+  if (el.textContent === text && text) {
+    el.textContent = "";
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => { el.textContent = text; });
+    } else {
+      el.textContent = text;
+    }
+  } else {
+    el.textContent = text;
+  }
+}
+function handoffDisabledControlFocus(control, willDisable, ...fallbacks) {
+  if (!control || !willDisable || document.activeElement !== control) return;
+  for (const target of fallbacks) {
+    if (target && !target.disabled && !target.classList?.contains?.("is-hidden")) {
+      target.focus?.({ preventScroll: true });
+      return;
+    }
+  }
+}
 const externalDialog = document.getElementById("external-dialog");
 const external = { token: "", selected: new Set(), units: [], report: false, busy: false, view: 0, job: "", cancelling: false };
 const riseState = {
@@ -771,6 +856,13 @@ function hideRiseError() {
   riseState.alert = "";
   riseRetryAction = null;
 }
+function riseBooksPageText() {
+  return t("external.rise.books_page", {
+    page: numberText(riseState.booksPage),
+    pages: numberText(riseState.booksTotalPages),
+    total: numberText(riseState.booksTotal),
+  }, riseState.booksTotal);
+}
 function syncRiseAddress() {
   const address = document.getElementById("external-address");
   if (riseState.selectedBook && riseState.selectedSection) {
@@ -780,14 +872,23 @@ function syncRiseAddress() {
   }
   const prevBtn = document.getElementById("external-rise-range-prev");
   const nextBtn = document.getElementById("external-rise-range-next");
+  const secSelect = document.getElementById("external-rise-section");
   const label = document.getElementById("external-rise-range-label");
-  if (prevBtn) prevBtn.disabled = external.busy || riseState.range <= 1;
-  if (nextBtn) nextBtn.disabled = external.busy || riseState.totalUnits === null || riseState.range >= riseState.totalRanges;
-  if (label) {
-    label.textContent = riseState.totalUnits !== null
-      ? t("external.rise.range_display_total", { range: riseState.range, total: riseState.totalRanges })
-      : t("external.rise.range_display", { range: riseState.range });
-  }
+  const prevDisabled = external.busy || riseState.range <= 1;
+  const nextDisabled = external.busy || riseState.totalUnits === null || riseState.range >= riseState.totalRanges;
+  handoffDisabledControlFocus(prevBtn, prevDisabled, !nextDisabled ? nextBtn : null, secSelect);
+  handoffDisabledControlFocus(nextBtn, nextDisabled, !prevDisabled ? prevBtn : null, secSelect);
+  if (prevBtn) prevBtn.disabled = prevDisabled;
+  if (nextBtn) nextBtn.disabled = nextDisabled;
+  setLiveStatusText(
+    label,
+    riseState.totalUnits !== null
+      ? t("external.rise.range_display_total", {
+        range: numberText(riseState.range),
+        total: numberText(riseState.totalRanges),
+      })
+      : t("external.rise.range_display", { range: numberText(riseState.range) }),
+  );
   updateExternal();
 }
 async function loadRiseBooks(page = 1) {
@@ -817,9 +918,11 @@ async function loadRiseBooks(page = 1) {
     opt.textContent = t("external.rise.books_loading");
     bookSelect.replaceChildren(opt);
   }
+  handoffDisabledControlFocus(prevBtn, true, bookSelect);
+  handoffDisabledControlFocus(nextBtn, true, bookSelect);
   if (prevBtn) prevBtn.disabled = true;
   if (nextBtn) nextBtn.disabled = true;
-  if (pageLabel) pageLabel.textContent = "";
+  setLiveStatusText(pageLabel, "");
   updateExternal();
   try {
     const res = await api().rise_books(page);
@@ -846,13 +949,7 @@ async function loadRiseBooks(page = 1) {
         return opt;
       }));
     }
-    if (pageLabel) {
-      pageLabel.textContent = t("external.rise.books_page", {
-        page: riseState.booksPage,
-        pages: riseState.booksTotalPages,
-        total: riseState.booksTotal,
-      });
-    }
+    setLiveStatusText(pageLabel, riseBooksPageText());
     if (riseState.books.length > 0) {
       riseState.selectedBook = riseState.books[0].uuid;
       if (bookSelect) bookSelect.value = riseState.selectedBook;
@@ -950,10 +1047,10 @@ function updateExternal() {
   const offlineFile = document.getElementById("external-file-name");
   const offline = ["cbeta", "nikh-partial"].includes(provider);
   const rise = provider === "rise";
-  offlineFile.textContent = offline ? document.getElementById("external-address").value : "";
+  setLiveStatusText(offlineFile, offline ? document.getElementById("external-address").value : "");
   externalDialog.querySelector(".dialog-close").disabled = external.busy;
   document.getElementById("external-selection").classList.toggle("is-hidden", !external.units.length);
-  document.getElementById("external-selected").textContent = t("external.selected", { n: external.selected.size });
+  setLiveStatusText(document.getElementById("external-selected"), t("external.selected", { n: numberText(external.selected.size) }, external.selected.size));
   document.getElementById("external-include").checked = external.selected.has(document.getElementById("external-unit").value);
   document.getElementById("external-import").disabled = external.busy || !external.token || !external.selected.size || !document.getElementById("external-reviewed").checked || !document.getElementById("external-edition").value.trim();
   ["external-fetch", "external-provider", "external-address", "external-unit", "external-include", "external-all", "external-reviewed", "external-edition", "external-from", "external-to", "external-range-select", "external-file", "external-revision"].forEach(id => {
@@ -971,9 +1068,13 @@ function updateExternal() {
     const secSelect = document.getElementById("external-rise-section");
     const rangePrev = document.getElementById("external-rise-range-prev");
     const rangeNext = document.getElementById("external-rise-range-next");
+    const bookPrevDisabled = external.busy || riseState.loadingBooks || riseState.booksPage <= 1;
+    const bookNextDisabled = external.busy || riseState.loadingBooks || riseState.booksPage >= riseState.booksTotalPages;
+    handoffDisabledControlFocus(bookPrev, bookPrevDisabled, !bookNextDisabled ? bookNext : null, bookSelect);
+    handoffDisabledControlFocus(bookNext, bookNextDisabled, !bookPrevDisabled ? bookPrev : null, bookSelect);
     if (bookSelect) bookSelect.disabled = external.busy || riseState.loadingBooks;
-    if (bookPrev) bookPrev.disabled = external.busy || riseState.loadingBooks || riseState.booksPage <= 1;
-    if (bookNext) bookNext.disabled = external.busy || riseState.loadingBooks || riseState.booksPage >= riseState.booksTotalPages;
+    if (bookPrev) bookPrev.disabled = bookPrevDisabled;
+    if (bookNext) bookNext.disabled = bookNextDisabled;
     if (secSelect) secSelect.disabled = external.busy || riseState.loadingSections || !riseState.sections.length;
     if (rangePrev) rangePrev.disabled = external.busy || riseState.range <= 1;
     if (rangeNext) rangeNext.disabled = external.busy || riseState.totalUnits === null || riseState.range >= riseState.totalRanges;
@@ -1100,25 +1201,18 @@ function updateExternalProvider() {
     } else {
       syncRiseAddress();
       if (riseState.booksTotal > 0) {
-        const pageLabel = document.getElementById("external-rise-book-page");
-        if (pageLabel) {
-          pageLabel.textContent = t("external.rise.books_page", {
-            page: riseState.booksPage,
-            pages: riseState.booksTotalPages,
-            total: riseState.booksTotal,
-          });
-        }
+        setLiveStatusText(document.getElementById("external-rise-book-page"), riseBooksPageText());
       }
     }
   }
 }
 function showExternalExclusions(details = {}) {
   const excluded = details.excluded || [];
-  document.getElementById("external-excluded-summary").textContent = details.policy ? t("external.excluded", { n: excluded.length }) : "";
-  const reasons = { inline_apparatus_or_note: "external.skip.inline", unsupported_inline: "external.skip.unsupported", nonprose_or_unsupported_container: "external.skip.container", text_outside_units: "external.skip.unstructured", text_outside_paragraphs: "external.skip.unstructured", proofreading_policy: "external.skip.proofreading", original_note_structure: "external.skip.note", mixed_script_or_placeholder_review: "external.skip.mixed", new_character_text: "external.skip.glyph", new_character_title: "external.skip.glyph", new_character_date: "external.skip.glyph", unresolved_glyph: "external.skip.unresolved_glyph", back_matter_unreviewed: "external.skip.back" };
+  document.getElementById("external-excluded-summary").textContent = details.policy ? t("external.excluded", { n: numberText(excluded.length) }, excluded.length) : "";
+  const reasons = { inline_apparatus_or_note: "external.skip.inline", unsupported_inline: "external.skip.unsupported", nonprose_or_unsupported_container: "external.skip.container", text_outside_units: "external.skip.unstructured", text_outside_paragraphs: "external.skip.unstructured", original_note_structure: "external.skip.note", mixed_script_or_placeholder_review: "external.skip.mixed", new_character_text: "external.skip.glyph", new_character_title: "external.skip.glyph", new_character_date: "external.skip.glyph", unresolved_glyph: "external.skip.unresolved_glyph", back_matter_unreviewed: "external.skip.back" };
   document.getElementById("external-excluded").replaceChildren(...excluded.map(item => {
     const li = document.createElement("li");
-    li.textContent = item.id + " · " + t(reasons[item.reason] || "external.skip.unsupported"); return li;
+    li.textContent = joinText([item.id, t(reasons[item.reason] || "external.skip.unsupported")]); return li;
   }));
   const availability = document.getElementById("external-availability");
   availability.value = details.availability || "";
@@ -1136,7 +1230,9 @@ function clearExternalPreview() {
   document.getElementById("external-text").value = "";
   const cov = document.getElementById("external-coverage");
   if (cov) cov.textContent = "";
-  document.getElementById("external-source").removeAttribute("href");
+  const sourceLink = document.getElementById("external-source");
+  sourceLink.removeAttribute("href");
+  sourceLink.classList.add("is-hidden");
   document.getElementById("external-reviewed").checked = false;
   if (oldToken) api().discard_external(oldToken)?.catch?.(() => {});
   updateExternal();
@@ -1144,14 +1240,18 @@ function clearExternalPreview() {
 async function showExternalUnit() {
   if (!external.units.length) return;
   const view = ++external.view;
+  const sourceLink = document.getElementById("external-source");
   document.getElementById("external-text").value = "";
-  document.getElementById("external-source").removeAttribute("href");
+  sourceLink.removeAttribute("href");
+  sourceLink.classList.add("is-hidden");
   try {
     const answer = await api().external_unit(external.token, document.getElementById("external-unit").value);
     if (view !== external.view) return;
     if (answer.error) { externalError(answer); return; }
     document.getElementById("external-text").value = answer.text;
-    document.getElementById("external-source").href = answer.source;
+    const hasWebSource = typeof answer.source === "string" && /^https?:\/\//.test(answer.source);
+    if (hasWebSource) sourceLink.href = answer.source;
+    sourceLink.classList.toggle("is-hidden", !hasWebSource);
     updateExternal();
   } catch {
     if (view !== external.view) return;
@@ -1194,8 +1294,7 @@ function resetExternalInputs() {
   clearExternalPreview();
   document.getElementById("external-address").value = "";
   document.getElementById("external-revision").value = "";
-  const offlineFile = document.getElementById("external-file-name");
-  if (offlineFile) offlineFile.textContent = "";
+  setLiveStatusText(document.getElementById("external-file-name"), "");
   const status = document.getElementById("external-status");
   if (status) {
     status.textContent = "";
@@ -1216,10 +1315,8 @@ function resetExternalInputs() {
   if (bookSelect) bookSelect.replaceChildren();
   const secSelect = document.getElementById("external-rise-section");
   if (secSelect) secSelect.replaceChildren();
-  const bookPage = document.getElementById("external-rise-book-page");
-  if (bookPage) bookPage.textContent = "";
-  const rangeLabel = document.getElementById("external-rise-range-label");
-  if (rangeLabel) rangeLabel.textContent = "";
+  setLiveStatusText(document.getElementById("external-rise-book-page"), "");
+  setLiveStatusText(document.getElementById("external-rise-range-label"), "");
 }
 function openExternal(provider = "") {
   const select = document.getElementById("external-provider");
@@ -1276,7 +1373,7 @@ document.getElementById("ctp-find-link").addEventListener("click", event => {
 document.querySelectorAll("dialog").forEach(dialog => {
 dialog.addEventListener("keydown", event => {
   if (event.key !== "Tab") return;
-  const focusable = [...dialog.querySelectorAll('button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, textarea, a[href]')]
+  const focusable = [...dialog.querySelectorAll('button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, textarea, a[href], [tabindex="0"]')]
     .filter(el => el.getClientRects().length && !el.disabled && el.tabIndex >= 0);
   if (!focusable.length) return;
   const first = focusable[0];
@@ -1345,12 +1442,14 @@ document.getElementById("external-fetch").addEventListener("click", async () => 
       syncRiseAddress();
       const covEl = document.getElementById("external-coverage");
       if (covEl) {
-        covEl.textContent = t("external.rise.coverage", {
+        const coverage = {
           returned: cov.returned_units ?? answer.units.length,
           total_units: cov.total_units ?? answer.units.length,
           accepted: cov.accepted_slices ?? answer.units.length,
           excluded: answer.details.excluded ? answer.details.excluded.length : 0,
-        });
+        };
+        covEl.textContent = t("external.rise.coverage",
+          numberVars(coverage, "returned", "total_units", "accepted", "excluded"), coverage.total_units);
       }
     }
     document.getElementById("external-book").textContent = answer.title;
@@ -1359,8 +1458,8 @@ document.getElementById("external-fetch").addEventListener("click", async () => 
       const option = document.createElement("option"); option.value = unit.id;
       const chars = typeof unit.characters === "number" ? unit.characters : (unit.characters?.length || 0);
       option.textContent = provider === "rise"
-        ? t("external.rise.unit_label", { n: idx + 1, chars })
-        : t("external.unit.label", unit);
+        ? t("external.rise.unit_label", { n: numberText(idx + 1), chars: numberText(chars) }, chars)
+        : t("external.unit.label", numberVars(unit, "characters"), unit.characters);
       return option;
     }));
     const pages = answer.units.filter(unit => Number.isInteger(unit.page)).map(unit => unit.page);
@@ -1484,7 +1583,7 @@ document.getElementById("external-import").addEventListener("click", async () =>
   try {
     const answer = await api().import_external(external.token, [...external.selected], document.getElementById("external-edition").value, document.getElementById("external-reviewed").checked);
     if (answer.error) { externalError(answer); return; }
-    external.token = ""; status.textContent = t("external.done", answer.imported);
+    external.token = ""; status.textContent = t("external.done", numberVars(answer.imported, "units", "skipped"), answer.imported.units);
     if (answer.library && !answer.library.error) { await acceptLibrary(answer.library); clearResults(); }
     else if (answer.library) { await refreshFailedImport(answer.library.error); externalError(answer.library); }
   } catch { externalError({ error: "external_network" }); }
@@ -1505,18 +1604,28 @@ function showExternalHistory() {
   }
   book.receipts.forEach((receipt, index) => {
     const item = document.createElement("li"), heading = document.createElement("p"), selected = document.createElement("p");
-    heading.textContent = t("external.history.part", { n: index + 1, units: receipt.selected.length });
+    heading.textContent = t("external.history.part", { n: numberText(index + 1), units: numberText(receipt.selected.length) }, receipt.selected.length);
     selected.textContent = receipt.selected.join(", "); item.append(heading, selected);
     if (receipt.details) {
       const exclusions = document.createElement("p");
-      exclusions.textContent = t("external.excluded", { n: (receipt.details.excluded || []).length }); item.append(exclusions);
+      const excludedCount = (receipt.details.excluded || []).length;
+      exclusions.textContent = t("external.excluded", { n: numberText(excludedCount) }, excludedCount); item.append(exclusions);
     }
     receipt.downloads.forEach(download => {
-      const link = document.createElement("a"), hash = document.createElement("code"), line = document.createElement("p");
-      link.textContent = download.url; link.href = download.url;
-      link.addEventListener("click", event => { event.preventDefault(); openSourceLink(download.url); });
+      const hash = document.createElement("code"), line = document.createElement("p");
+      const rawUrl = typeof download.url === "string" ? download.url : "";
+      let sourceNode;
+      if (/^https?:\/\//.test(rawUrl)) {
+        sourceNode = document.createElement("a");
+        sourceNode.textContent = rawUrl;
+        sourceNode.href = rawUrl;
+        sourceNode.addEventListener("click", event => { event.preventDefault(); openSourceLink(rawUrl); });
+      } else {
+        sourceNode = document.createElement("span");
+        sourceNode.textContent = rawUrl;
+      }
       hash.textContent = t("external.history.checksum", { sha256: download.sha256 });
-      line.append(link, document.createElement("br"), hash); item.append(line);
+      line.append(sourceNode, document.createElement("br"), hash); item.append(line);
     });
     parts.append(item);
   });
@@ -1650,9 +1759,16 @@ document.getElementById("release-open").addEventListener("click", async () => {
   }
 });
 function formatBytes(bytes) {
+  const locale = (typeof document !== "undefined" && document.documentElement?.lang) || "en";
   const n = Number(bytes) || 0;
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MiB`;
-  if (n >= 1024) return `${Math.round(n / 1024)} KiB`;
+  if (n >= 1024 * 1024) {
+    const scaled = (n / (1024 * 1024)).toLocaleString(locale, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+    return `${scaled} MiB`;
+  }
+  if (n >= 1024) return `${numberText(Math.round(n / 1024))} KiB`;
   return `${numberText(n)} B`;
 }
 function releaseProgressText(state) {
@@ -1663,13 +1779,13 @@ function releaseProgressText(state) {
         received: formatBytes(state.received),
         total: formatBytes(state.total),
       });
-      return state.total >= 50 * 1024 * 1024 ? `${base} · ${t("release.large_notice")}` : base;
+      return state.total >= 50 * 1024 * 1024 ? joinText([base, t("release.large_notice")]) : base;
     }
     return t("release.phase.downloading_unknown", { received: formatBytes(state.received) });
   }
   if (state.phase === "importing") {
     return state.total_files > 0
-      ? t("release.phase.importing_count", { done: numberText(state.done_files), total: numberText(state.total_files) })
+      ? t("release.phase.importing_count", { done: numberText(state.done_files), total: numberText(state.total_files) }, state.total_files)
       : t("release.phase.importing");
   }
   return t("release.phase.reading");
@@ -1699,7 +1815,7 @@ async function waitRelease(jobId) {
     while (true) {
       const state = await api().release_progress(jobId);
       if (state.error) return state;
-      if (state.done) return state.answer || { error: "release_write_failed" };
+      if (state.done) return state.answer || { error: "import_internal" };
       if (progress) {
         if (state.phase === "downloading" && state.size_known && state.total > 0) {
           progress.max = state.total;
@@ -1770,7 +1886,7 @@ async function runReleaseTask(taskText, call, name) {
   try {
     answer = await call();
   } catch {
-    answer = { error: "release_write_failed" };
+    answer = { error: "import_internal" };
   } finally {
     task.classList.add("is-hidden");
   }
@@ -1794,14 +1910,26 @@ async function runReleaseTask(taskText, call, name) {
   }
   if (unopened) {
     status.classList.add("is-error");
-    status.textContent = t("release.unopened", unopened) + " " + errorText(unopened.error, unopened);
+    status.textContent = joinSentences([t("release.unopened", unopened), errorText(unopened.error, unopened)]);
+    syncResultsBar();
+    return;
+  }
+  // A Word import says how many paragraphs with Han characters it left out as
+  // translation or notes (cpe.local.docx_import); each book's report lists them.
+  if (answer.word) {
+    const word = numberVars(answer.word, "files", "kept", "left_out", "glyphs", "references");
+    const lines = [t(answer.word.left_out ? "word.done.left_out" : "word.done", word, answer.word.files)];
+    if (answer.word.glyphs) lines.push(t("word.glyphs", word, answer.word.glyphs));
+    if (answer.word.references) lines.push(t("word.references", word, answer.word.references));
+    status.textContent = joinSentences(lines);
     syncResultsBar();
     return;
   }
   // An institute release may leave out articles it cannot write faithfully
   // (cpe.nikh.importer); the count and the report's place are said with the result.
   const key = answer.imported.skipped_articles ? "release.done.skipped" : "release.done";
-  status.textContent = t(key, { ...answer.imported, book: name || answer.imported.book });
+  status.textContent = t(key, numberVars({ ...answer.imported, book: name || answer.imported.book },
+    "articles", "skipped_articles"), answer.imported.articles);
   syncResultsBar();
 }
 const batchDialog = document.getElementById("batch-dialog");
@@ -1822,8 +1950,8 @@ function batchItem(item) {
   li.append(head);
   const lines = [];
   if (item.status === "failed") lines.push(errorText(item.code, item));
-  else lines.push(t("batch.item.saved", item));
-  if (item.skipped_articles) lines.push(t("batch.item.excluded", item));
+  else lines.push(t("batch.item.saved", numberVars(item, "articles"), item.articles));
+  if (item.skipped_articles) lines.push(t("batch.item.excluded", numberVars(item, "skipped_articles"), item.skipped_articles));
   for (const text of lines) {
     const line = document.createElement("p");
     line.className = "batch-line";
@@ -1839,7 +1967,8 @@ function showBatch(batch, source, unopened) {
   const status = document.getElementById("status");
   const details = document.getElementById("batch-details");
   const summary = batch.total
-    ? t(batch.failed || batch.excluded_articles ? "batch.summary.issues" : "batch.summary", batch)
+    ? t(batch.failed || batch.excluded_articles ? "batch.summary.issues" : "batch.summary",
+      numberVars(batch, "total", "imported", "skipped", "failed", "excluded_articles"), batch.total)
     : t("batch.none", { source });
   document.getElementById("batch-summary").textContent = summary;
   const load = document.getElementById("batch-load");
@@ -1890,20 +2019,17 @@ document.getElementById("release-file").addEventListener("click", async () => {
 
 const form = document.getElementById("search");
 function mode() { return form.querySelector("input[name=mode]:checked").value; }
-// Every searchable source, in menu order. "local" is the text folder; the others are
-// online and each has a catalog name source.<code> and an explanation source.<code>.note.
-// Adding a source here adds its selection and contextual guide controls.
-const SOURCES = ["local", "itkc", "ndl", "cbeta", "cyberseodang", "docusky", "historydb", "sillok", "ith", "nahf", "nrich", "vietdien", "sat", "aksarchive", "ships", "engishiki", "thdl", "csid", "cand", "kyudb"];
+// Generated by scripts.sync_sources. Edit cpe/sources.py.
+const SOURCES = ["local", "itkc", "ndl", "cbeta", "cyberseodang", "docusky", "historydb", "sillok", "ith", "nahf", "nrich", "vietdien", "sat", "aksarchive", "ships", "engishiki", "thdl", "csid", "cand", "kyudb", "woodslip", "mokkanko"];
 const ONLINE = SOURCES.filter(code => code !== "local");
-// Browsing groups follow source/service context, not operator addresses or script.
-// Keep SOURCES order stable for saved choices and result-panel ordering.
 const SOURCE_REGIONS = Object.freeze([
   { id: "korea", label: "sources.region.korea", sources: ["itkc", "cyberseodang", "historydb", "sillok", "nahf", "nrich", "aksarchive", "kyudb"] },
-  { id: "japan", label: "sources.region.japan", sources: ["ndl", "sat", "ships", "engishiki", "cand"] },
+  { id: "japan", label: "sources.region.japan", sources: ["ndl", "sat", "ships", "engishiki", "cand", "mokkanko"] },
   { id: "china", label: "sources.region.china", sources: ["csid"] },
-  { id: "taiwan", label: "sources.region.taiwan", sources: ["cbeta", "docusky", "ith", "thdl"] },
+  { id: "taiwan", label: "sources.region.taiwan", sources: ["cbeta", "docusky", "ith", "thdl", "woodslip"] },
   { id: "vietnam", label: "sources.region.vietnam", sources: ["vietdien"] },
 ]);
+// End generated sources.
 
 // Several sources can be searched at once, each in its own panel (at most four: 田).
 const MAX_SOURCES = 4;
@@ -1917,7 +2043,12 @@ for (const region of SOURCE_REGIONS) {
   section.dataset.sourceRegion = region.id;
   const heading = document.createElement("h4");
   heading.id = `source-region-${region.id}`;
-  heading.dataset.i18n = region.label;
+  const name = document.createElement("span");
+  name.dataset.i18n = region.label;
+  const count = document.createElement("span");
+  count.className = "source-region-count";
+  count.textContent = numberText(region.sources.length);
+  heading.append(name, count);
   section.setAttribute("aria-labelledby", heading.id);
   const grid = document.createElement("div");
   grid.className = "source-region-grid";
@@ -2247,16 +2378,14 @@ const docuskyUnreviewed = new Map();
 function docuskyOption(source, database, reviewed = false) {
   const option = document.createElement("option");
   option.value = source;
-  option.textContent = reviewed
-    ? database
-    : `${database} (${t("source.docusky.unreviewed")})`;
+  option.textContent = reviewed ? database : docuskyUnreviewedName(database);
   docuskySelect.appendChild(option);
   if (!reviewed) docuskyUnreviewed.set(option, database);
   return option;
 }
 function labelDocuskyOptions() {
   for (const [option, database] of docuskyUnreviewed) {
-    option.textContent = `${database} (${t("source.docusky.unreviewed")})`;
+    option.textContent = docuskyUnreviewedName(database);
   }
   const failed = docuskySelect.querySelector("option[data-failed]");
   if (failed) failed.textContent = t("source.docusky.catalog_failed");
@@ -2372,6 +2501,8 @@ const SOURCE_OFFICIAL = {
   nrich: NRICH_OFFICIAL,
   cand: "https://tool.hankeidou.jp/cand/kanshi_search1.php",
   kyudb: "https://kyudb.snu.ac.kr/main.do?mid=GMS",
+  woodslip: "https://wcd-ihp.ascdc.sinica.edu.tw/woodslip/",
+  mokkanko: "https://mokkanko.nabunken.go.jp/ja/",
 };
 let sourceOfficialUrl = "";
 sourceOfficialLink.addEventListener("click", event => {
@@ -2411,6 +2542,12 @@ function updateSourceOfficial(code) {
 }
 
 let sourceGuideCode = "";
+// The same database can be listed in both the finder and its region.
+// Use the initiating button for placement, expanded state and focus return.
+let finderGuideTrigger = null;
+function activeGuideTrigger() {
+  return finderGuideTrigger || sourceHelpButtons.get(sourceGuideCode);
+}
 const modeHelpButton = document.getElementById("mode-help");
 if (modeHelpButton) {
   modeHelpButton.addEventListener("click", () => showSourceGuide(modeHelpKey()));
@@ -2487,7 +2624,7 @@ function refreshSourceGuide() {
     if (modeHelpEntry(code)) continue;
     button.setAttribute("aria-label", code === "local" ? t("library.help.summary")
       : t("source.help_for", { source: t(`source.${code}`) }));
-    button.setAttribute("aria-expanded", String(code === sourceGuideCode));
+    button.setAttribute("aria-expanded", String(code === sourceGuideCode && !finderGuideTrigger));
   }
   updateModeHelpButton();
   if (!sourceGuideCode) return;
@@ -2506,13 +2643,13 @@ function refreshSourceGuide() {
 
 function placeSourceGuide() {
   if (!sourceGuideCode) return;
-  const button = sourceHelpButtons.get(sourceGuideCode);
+  const button = activeGuideTrigger();
   let trigger = button.getBoundingClientRect();
   if (trigger.bottom < 0 || trigger.top > window.innerHeight) {
     button.scrollIntoView({ block: "nearest" });
     trigger = button.getBoundingClientRect();
   }
-  const owner = sourceOptions.get(sourceGuideCode).getBoundingClientRect();
+  const owner = (finderGuideTrigger || sourceOptions.get(sourceGuideCode)).getBoundingClientRect();
   const viewport = window.visualViewport;
   const bounds = { x: viewport?.offsetLeft || 0, y: viewport?.offsetTop || 0,
     width: viewport?.width || window.innerWidth, height: viewport?.height || window.innerHeight };
@@ -2545,13 +2682,32 @@ function placeSourceGuide() {
 }
 
 function mountSourceGuide(code) {
-  const host = modeHelpEntry(code) ? document.body : sourceGuideLayout;
+  const modeHelp = modeHelpEntry(code);
+  const host = modeHelp ? document.body : sourceGuideLayout;
+  sourceGuideTitle.setAttribute("aria-level", modeHelp ? "3" : "4");
   if (sourceGuide.parentElement !== host) host.appendChild(sourceGuide);
+}
+
+let sourceGuidePlacementFrame = 0;
+function scheduleSourceGuidePlacement() {
+  if (!sourceGuideCode) return;
+  if (typeof requestAnimationFrame !== "function") { placeSourceGuide(); return; }
+  if (sourceGuidePlacementFrame) return;
+  sourceGuidePlacementFrame = requestAnimationFrame(() => {
+    sourceGuidePlacementFrame = 0;
+    placeSourceGuide();
+  });
 }
 
 function closeSourceGuide({ restoreFocus = true } = {}) {
   if (!sourceGuideCode) return false;
-  const trigger = sourceHelpButtons.get(sourceGuideCode);
+  if (sourceGuidePlacementFrame && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(sourceGuidePlacementFrame);
+  }
+  sourceGuidePlacementFrame = 0;
+  const trigger = activeGuideTrigger();
+  finderGuideTrigger?.setAttribute("aria-expanded", "false");
+  finderGuideTrigger = null;
   sourceGuideCode = "";
   if (typeof sourceGuide.hidePopover === "function" && sourceGuide.matches(":popover-open")) sourceGuide.hidePopover();
   sourceGuide.classList.add("is-hidden");
@@ -2561,19 +2717,24 @@ function closeSourceGuide({ restoreFocus = true } = {}) {
   return true;
 }
 
-function showSourceGuide(code) {
+function showSourceGuide(code, finderButton = null) {
   if (!sourceHelpButtons.has(code)) return;
-  if (sourceGuideCode === code) { closeSourceGuide(); return; }
+  if (sourceGuideCode === code && finderGuideTrigger === finderButton) { closeSourceGuide(); return; }
+  if (sourceGuideCode) closeSourceGuide({ restoreFocus: false });
+  finderGuideTrigger = finderButton;
+  finderGuideTrigger?.setAttribute("aria-expanded", "true");
   sourceGuideCode = code;
   mountSourceGuide(code);
   sourceGuide.classList.remove("is-hidden");
   refreshSourceGuide();
   sourceGuideTitle.parentElement.scrollTop = 0;
   if (typeof sourceGuide.showPopover === "function") {
-    if (!sourceGuide.matches(":popover-open")) sourceGuide.showPopover({ source: sourceHelpButtons.get(code) });
+    if (!sourceGuide.matches(":popover-open")) sourceGuide.showPopover({ source: activeGuideTrigger() });
   } else sourceGuide.removeAttribute("popover");
   placeSourceGuide();
-  sourceGuideTitle.focus({ preventScroll: true });
+  // Focus the popover container rather than the heading that appears after the
+  // close button in DOM order, so the first Tab lands on #source-guide-close.
+  sourceGuide.focus({ preventScroll: true });
 }
 document.getElementById("source-guide-close").addEventListener("click", () => closeSourceGuide());
 sourceGuide.addEventListener("focusout", event => {
@@ -2587,15 +2748,15 @@ document.addEventListener("pointerdown", event => {
   if (!sourceGuideCode || sourceGuide.contains(event.target) || event.target.closest(".source-help")) return;
   closeSourceGuide({ restoreFocus: false });
 });
-window.addEventListener("resize", placeSourceGuide);
-window.visualViewport?.addEventListener("resize", placeSourceGuide);
-window.visualViewport?.addEventListener("scroll", placeSourceGuide);
+window.addEventListener("resize", scheduleSourceGuidePlacement, { passive: true });
+window.visualViewport?.addEventListener("resize", scheduleSourceGuidePlacement, { passive: true });
+window.visualViewport?.addEventListener("scroll", scheduleSourceGuidePlacement, { passive: true });
 document.addEventListener("scroll", event => {
   if (!sourceGuideCode || sourceGuide.contains(event.target)) return;
-  const rect = sourceHelpButtons.get(sourceGuideCode).getBoundingClientRect();
+  const rect = activeGuideTrigger().getBoundingClientRect();
   if (rect.bottom < 0 || rect.top > window.innerHeight) closeSourceGuide({ restoreFocus: false });
-  else placeSourceGuide();
-}, true);
+  else scheduleSourceGuidePlacement();
+}, { capture: true, passive: true });
 function allSourceBoxes() { return [...localRows.map(row => row.box), ...sourceBoxes]; }
 function sources() { return allSourceBoxes().filter(box => box.checked).map(box => box.value); }
 function selectedLocalReady(code) {
@@ -2646,6 +2807,13 @@ document.querySelectorAll(".top-nav [data-view]").forEach(button => {
   button.addEventListener("click", () => showView(button.dataset.view));
 });
 document.getElementById("import-originals").addEventListener("click", () => showImportProviders(true));
+document.getElementById("import-word").addEventListener("click", async () => {
+  if (isLocalBusy()) return;
+  try {
+    if (!await ensureTargetFolder("settings-status")) return;
+    await runRelease(t("word.background"), () => api().import_word(t("word.filetype"), library.folder), "");
+  } catch { settingsError({ error: "network" }); }
+});
 document.getElementById("import-providers-back")?.addEventListener("click", () => showImportProviders(false));
 document.getElementById("sources-import-route")?.addEventListener("click", () => showView("import"));
 let topFrame = null;
@@ -2692,12 +2860,19 @@ function setExportStatus(messageOrKey, state = null) {
   status.classList.toggle("is-hidden", !messageOrKey);
   status.classList.toggle("is-error", Boolean(state?.isError));
 }
+// The state keeps the bridge's raw values (numbers in vars are counts, count
+// picks the plural form) and is worded here, both when it is set and after a
+// language change. Formatting vars before storing them would keep the first
+// language's plural form and digit grouping after a switch.
+function exportStatusText(state) {
+  if (state.type === "error") return errorText(state.code, state.payload);
+  const vars = state.vars || {};
+  return t(state.key, numberVars(vars, ...Object.keys(vars)), state.count);
+}
 function syncExportStatus() {
   if (!exportStatusState) return;
-  if (exportStatusState.type === "error") {
-    setExportStatus(errorText(exportStatusState.code, exportStatusState.payload), exportStatusState);
-  } else if (exportStatusState.type === "key") {
-    setExportStatus(t(exportStatusState.key, exportStatusState.vars), exportStatusState);
+  if (exportStatusState.type === "error" || exportStatusState.type === "key") {
+    setExportStatus(exportStatusText(exportStatusState), exportStatusState);
   }
 }
 let pendingExportOverwritePath = "";
@@ -2738,11 +2913,16 @@ let patternFile = null;
 function syncPatternFile() {
   const chip = typeof document.getElementById === "function" ? document.getElementById("pattern-file-chip") : null;
   const label = typeof document.getElementById === "function" ? document.getElementById("pattern-file-label") : null;
+  const note = typeof document.getElementById === "function" ? document.getElementById("pattern-file-note") : null;
   const formEl = typeof document.getElementById === "function" ? document.getElementById("search") : null;
   formEl?.classList?.toggle?.("is-pattern-file", Boolean(patternFile));
+  if (note) {
+    const text = patternFile ? t("search.pattern.file_active") : "";
+    if (note.textContent !== text) note.textContent = text;
+  }
   if (!chip || !label) return;
   if (patternFile) {
-    label.textContent = t("search.pattern.file_badge", { name: patternFile.name, count: patternFile.count });
+    label.textContent = t("search.pattern.file_badge", { name: patternFile.name, count: numberText(patternFile.count) }, patternFile.count);
     chip.classList.remove("is-hidden");
   } else {
     label.textContent = "";
@@ -2919,10 +3099,23 @@ function syncPatternExclusionCount() {
   badge.classList.toggle("is-hidden", active === 0);
   btn.classList?.toggle?.("has-active", active > 0);
 }
+function setSearchFieldInvalid(field, invalid) {
+  if (!field) return;
+  if (invalid) field.setAttribute?.("aria-invalid", "true");
+  else field.removeAttribute?.("aria-invalid");
+  const ids = new Set((field.getAttribute?.("aria-describedby") || "").split(/\s+/).filter(Boolean));
+  if (invalid) ids.add("search-validation-detail");
+  else if (!ids.delete("search-validation-detail")) return;
+  if (ids.size) field.setAttribute?.("aria-describedby", [...ids].join(" "));
+  else field.removeAttribute?.("aria-describedby");
+}
+function clearSearchValidation() {
+  form.querySelectorAll('[aria-invalid="true"]').forEach(field => setSearchFieldInvalid(field, false));
+}
 function clearSearchInput(input) {
   if (!input) return;
   input.value = "";
-  input.removeAttribute?.("aria-invalid");
+  setSearchFieldInvalid(input, false);
   if (typeof Event === "function" && typeof input.dispatchEvent === "function") {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   } else if (typeof patternFile !== "undefined" && patternFile && input.closest?.("#view-search .boxes.pattern, #view-search .pattern-options")) {
@@ -3043,6 +3236,10 @@ function addPatternStep({ focus = true } = {}) {
   clearBtn.type = "button";
   clearBtn.className = "clear";
   clearBtn.textContent = "✕";
+  // The marker lets translate() relabel this button on a language switch, as
+  // it does the static clear buttons in index.html; without it the label stays
+  // in the language that was active when the step was built.
+  clearBtn.dataset.i18nAria = "search.clear";
   clearBtn.setAttribute("aria-label", t("search.clear"));
   clearBtn.addEventListener("click", () => {
     clearSearchInput(termInput);
@@ -3083,9 +3280,13 @@ function addPatternStep({ focus = true } = {}) {
     removeBtn.className = "pattern-step-remove";
     removeBtn.textContent = "✕";
     removeBtn.addEventListener("click", () => {
+      const neighbor = step.contains(document.activeElement)
+        ? (step.nextElementSibling || step.previousElementSibling)?.querySelector(".pattern-term-input")
+        : null;
       step.remove();
       syncPatternBuilderControls();
       if (patternFile) clearPatternFileState();
+      neighbor?.focus();
     });
     step.append(removeBtn);
   }
@@ -3129,6 +3330,7 @@ function renderWorkFinder() {
   renderWorkFinderDetail();
 }
 function renderWorkFinderDetail() {
+  if (finderGuideTrigger) closeSourceGuide({ restoreFocus: false });
   const select = document.getElementById("work-finder-select");
   const cardEl = document.getElementById("work-finder-card");
   if (!select || !cardEl) return;
@@ -3162,7 +3364,6 @@ function renderWorkFinderDetail() {
       const note = document.createElement("span");
       note.className = "work-finder-item-note";
       note.textContent = t(match.note_key);
-      text.append(title, note);
       const actions = document.createElement("span");
       actions.className = "work-finder-item-actions";
       const selectBtn = document.createElement("button");
@@ -3173,11 +3374,18 @@ function renderWorkFinderDetail() {
       selectBtn.addEventListener("click", () => { void selectWorkFinderOnline(match); });
       const guideBtn = document.createElement("button");
       guideBtn.type = "button";
-      guideBtn.className = "link-button";
-      guideBtn.textContent = t("work_finder.open_guide");
-      guideBtn.setAttribute("aria-label", t("local.folder_action", { name: title.textContent, action: guideBtn.textContent }));
-      guideBtn.addEventListener("click", () => showSourceGuide(match.source));
-      actions.append(selectBtn, guideBtn);
+      guideBtn.className = "source-help";
+      guideBtn.title = t("work_finder.open_guide");
+      guideBtn.setAttribute("aria-label", t("local.folder_action", { name: title.textContent, action: guideBtn.title }));
+      guideBtn.setAttribute("aria-controls", "source-guide");
+      guideBtn.setAttribute("aria-expanded", "false");
+      guideBtn.appendChild(sourceInfoIcon());
+      guideBtn.addEventListener("click", () => showSourceGuide(match.source, guideBtn));
+      const heading = document.createElement("span");
+      heading.className = "work-finder-item-heading";
+      heading.append(title, guideBtn);
+      text.append(heading, note);
+      actions.appendChild(selectBtn);
       li.append(text, actions);
       list.appendChild(li);
     }
@@ -3240,6 +3448,12 @@ function renderWorkFinderDetail() {
       const extKey = "work_finder.external." + code;
       title.textContent = t(extKey);
       text.appendChild(title);
+      if (code === "ctp") {
+        const note = document.createElement("span");
+        note.className = "work-finder-item-note";
+        note.textContent = t("work_finder.ctp_address");
+        text.appendChild(note);
+      }
       const actions = document.createElement("span");
       actions.className = "work-finder-item-actions";
       const btn = document.createElement("button");
@@ -3337,11 +3551,27 @@ function exportablePanels() {
     const answer = entry?.answer;
     if (!answer || answer.error || answer.stopped) continue;
     if (typeof answer.snapshot_id === "string" && answer.snapshot_id) {
-      panels.push({ source: entry.source, snapshot_id: answer.snapshot_id });
+      const panelEntry = { source: entry.source, snapshot_id: answer.snapshot_id };
+      if (typeof effectivePanelSort === "function") {
+        panelEntry.sort = effectivePanelSort(
+          entry.source,
+          entry,
+          typeof panelDateStats === "function" ? panelDateStats(answer) : null
+        );
+      }
+      panels.push(panelEntry);
     } else if (entry.source === "itkc" && answer.session?.id) {
       const revision = answer.session.displayedRevision ?? answer.session.revision;
       if (Number.isInteger(revision) && revision >= 0) {
-        panels.push({ source: "itkc", session_id: answer.session.id, revision });
+        const panelEntry = { source: "itkc", session_id: answer.session.id, revision };
+        if (typeof effectivePanelSort === "function") {
+          panelEntry.sort = effectivePanelSort(
+            "itkc",
+            entry,
+            typeof panelDateStats === "function" ? panelDateStats(answer) : null
+          );
+        }
+        panels.push(panelEntry);
       }
     }
   }
@@ -3375,6 +3605,7 @@ function syncSearchButton() {
   // handler; disabling the button here would make that feedback unreachable.
   button.disabled = searchBusy;
   document.querySelectorAll("#panels .source-retry").forEach(retry => { retry.disabled = searchBusy; });
+  document.querySelectorAll("#panels .panel-sort-toggle.is-server-requery").forEach(btn => { btn.disabled = searchBusy; });
   document.querySelectorAll("#panels .continuation-advance").forEach(btn => { btn.disabled = searchBusy; });
   document.querySelectorAll("#panels .continuation-apply").forEach(btn => { btn.disabled = searchBusy; });
   document.querySelectorAll("#panels .continuation-retry").forEach(btn => { btn.disabled = searchBusy; });
@@ -3386,6 +3617,7 @@ function syncSearchButton() {
   const clear = typeof document.getElementById === "function" ? document.getElementById("results-clear") : null;
   if (clear) clear.disabled = Boolean(active && !run.stopRequested);
   form.setAttribute("aria-busy", String(searchBusy));
+  globalThis.workspaceUI?.busy(searchBusy);
   syncResultsBar();
 }
 function updateSelectionNotice() {
@@ -3456,6 +3688,7 @@ function syncSourceChoiceReason() {
 }
 
 function clearResults() {
+  clearSearchValidation();
   if (typeof reviewUI !== "undefined") reviewUI.clear();
   const run = typeof activeRun === "undefined" ? null : activeRun;
   if (run && !run.finished) {
@@ -3535,6 +3768,34 @@ function marked(text) {
   return out;
 }
 
+// The `…` a local row carries at a truncated text start or end (spec 11) marks
+// an edge not verified as the work's edge, not cut text, so the window drops
+// it; the row's `edges` flags say which strings carry one, because a source
+// text can hold `…` itself. Whole sentences left out of the shown context are
+// labelled instead. Rows without `edges` (online references) are kept as sent.
+function displayParts(row) {
+  const edges = row && typeof row.edges === "object" && row.edges ? row.edges : {};
+  const trimStart = (text, on) => (on && text.startsWith("…") ? text.slice(1) : text);
+  const trimEnd = (text, on) => (on && text.endsWith("…") ? text.slice(0, -1) : text);
+  const segment = trimStart(String(row?.segment || ""), edges.segment_start_mark === true);
+  return {
+    before: trimStart(String(row?.before || ""), edges.context_start_mark === true),
+    segment: trimEnd(segment, edges.segment_end_mark === true),
+    after: trimEnd(String(row?.after || ""), edges.context_end_mark === true),
+    omittedBefore: edges.omitted_before === true,
+    omittedAfter: edges.omitted_after === true,
+  };
+}
+
+// A UI label inside source text: not Literary Sinitic, and left out of a copy.
+function omissionLabel(key) {
+  const label = document.createElement("span");
+  label.className = "omitted";
+  label.lang = document.documentElement.lang || "";
+  label.textContent = t(key);
+  return label;
+}
+
 const CITATION_FIELDS = Object.freeze([
   ["item_id", "source.vietdien.citation_item"],
   ["title_han", "source.vietdien.citation_title"],
@@ -3560,15 +3821,26 @@ const CITATION_FIELDS = Object.freeze([
   ["csid_date", "source.csid.citation_date"],
   ["csid_kind", "source.csid.citation_kind"],
   ["csid_number", "source.csid.citation_number"],
+  ["woodslip_reg_id", "source.woodslip.citation_reg_id"],
+  ["woodslip_slip_number", "source.woodslip.citation_slip_number"],
+  ["woodslip_site", "source.woodslip.citation_site"],
+  ["woodslip_era", "source.woodslip.citation_era"],
+  ["woodslip_form", "source.woodslip.citation_form"],
+  ["woodslip_material", "source.woodslip.citation_material"],
+  ["woodslip_dimensions", "source.woodslip.citation_dimensions"],
+  ["mokkanko_source", "source.mokkanko.citation_source"],
+  ["mokkanko_site", "source.mokkanko.citation_site"],
+  ["mokkanko_type", "source.mokkanko.citation_type"],
+  ["mokkanko_dimensions", "source.mokkanko.citation_dimensions"],
 ]);
 
 function card(row, number, section) {
   const node = document.getElementById("card").content.firstElementChild.cloneNode(true);
-  if (typeof reviewUI !== "undefined") reviewUI.card(node, row, section);
-  if (typeof row.id === "string" && (row.id.startsWith("csid:") || row.id.startsWith("cand:") || (row.id.startsWith("kyudb:") && !row.segment))) {
+  if (typeof reviewUI !== "undefined") reviewUI.card(node, row, section, number);
+  if (typeof row.id === "string" && (row.id.startsWith("csid:") || row.id.startsWith("cand:") || ((row.id.startsWith("kyudb:") || row.id.startsWith("woodslip:")) && !row.segment))) {
     node.querySelector(".text").hidden = true;
   }
-  if (typeof row.id === "string" && (row.id.indexOf("nrich:") === 0 || row.id.indexOf("vietdien:") === 0 || row.id.indexOf("aksarchive:") === 0 || row.id.indexOf("kyudb:") === 0)) {
+  if (typeof row.id === "string" && (row.id.indexOf("nrich:") === 0 || row.id.indexOf("vietdien:") === 0 || row.id.indexOf("aksarchive:") === 0 || row.id.indexOf("kyudb:") === 0 || row.id.indexOf("woodslip:") === 0 || row.id.indexOf("mokkanko:") === 0)) {
     // Mixed Hanja/Idu (NRICH), Hán/Nôm OCR (Việt Điện) or Korean/Han manuscripts
     // (AKS archive, Kyujanggak): no determined language. Keep the supplied text
     // without assigning a reading language from its characters.
@@ -3611,9 +3883,14 @@ function card(row, number, section) {
     span.textContent = t(`reason.${code}`);
     reasons.appendChild(span);
   });
-  node.querySelector(".before").appendChild(marked(row.before));
-  node.querySelector(".seg").appendChild(marked(row.segment));
-  node.querySelector(".after").appendChild(marked(row.after));
+  const parts = displayParts(row);
+  const before = node.querySelector(".before");
+  if (parts.omittedBefore) before.appendChild(omissionLabel("results.omitted_before"));
+  before.appendChild(marked(parts.before));
+  node.querySelector(".seg").appendChild(marked(parts.segment));
+  const after = node.querySelector(".after");
+  after.appendChild(marked(parts.after));
+  if (parts.omittedAfter) after.appendChild(omissionLabel("results.omitted_after"));
   const citation = node.querySelector(".citation");
   if (citation && row.citation) {
     const parts = [];
@@ -3621,7 +3898,7 @@ function card(row, number, section) {
       if (row.citation[field]) parts.push(t(label, { value: row.citation[field] }));
     }
     if (parts.length) {
-      citation.textContent = parts.join(" · ");
+      citation.textContent = joinText(parts);
       citation.classList.remove("is-hidden");
     }
   }
@@ -3658,6 +3935,30 @@ function card(row, number, section) {
       label.textContent = t(labelKey);
     }
   }
+  const ctxPanel = section?.closest?.(".panel");
+  const ctxSource = ctxPanel?.dataset?.source || "";
+  const ctxAnswer = ctxPanel && typeof panelAnswers !== "undefined" ? panelAnswers.get(ctxPanel) : null;
+  if (
+    typeof LOCAL_SOURCES !== "undefined"
+    && LOCAL_SOURCES.includes(ctxSource)
+    && ctxAnswer?.snapshot_id
+    && row?.id
+  ) {
+    const ctxBtn = document.createElement("button");
+    ctxBtn.type = "button";
+    ctxBtn.className = "link-button card-context-open";
+    const ctxLabel = t("context.open");
+    ctxBtn.textContent = ctxLabel;
+    const itemLabel = joinText([number === undefined ? "" : String(number), row.title || ""].filter(Boolean));
+    ctxBtn.setAttribute("aria-label", itemLabel ? t("review.item_action", { item: itemLabel, action: ctxLabel }) : ctxLabel);
+    ctxBtn.addEventListener("click", () => {
+      if (typeof openLocalContext === "function") {
+        void openLocalContext({ source_id: ctxSource, snapshot_id: ctxAnswer.snapshot_id, row_id: row.id });
+      }
+    });
+    node.querySelector("header")?.append(ctxBtn);
+  }
+  globalThis.workspaceUI?.prepareCard(node);
   return node;
 }
 
@@ -3679,7 +3980,47 @@ function setGroupExpanded(section, expanded) {
   if (expanded) renderGroupPage(section);
 }
 
-function fill(section, rows, labelKey, keepVisibleWhenEmpty = false, keepHidden = false) {
+// Every result panel repeats these group controls with the same visible
+// labels, so each one's accessible name also names its owner (the panel's
+// source) and its group; otherwise a screen reader's control list offers a
+// column of identical "Next page" entries. translate() resets the
+// data-i18n-aria names to the bare label on a language change and renderAll()
+// then refills every group, so this runs on every fill, not once per panel.
+// Without an owner the bare catalog label stays.
+// The group toggle's visible text already names the group (its label and
+// count), so its name puts only the owner before that text. The text is read
+// back from the toggle after the label and count are written, so the name
+// keeps the template's spacing; writing the count after this call would leave
+// the previous count in the name.
+const GROUP_CONTROL_LABELS = Object.freeze([
+  [".jump-to", "jump.label"],
+  [".jump-go", "jump.go"],
+  [".result-pages", "results.page_navigation"],
+  [".page-previous", "results.previous_page"],
+  [".page-next", "results.next_page"],
+  [".page-retry", "itkc.page_retry"],
+]);
+function labelGroup(section, labelKey, owner, count) {
+  const label = t(labelKey);
+  section.querySelector(".label").textContent = label;
+  section.querySelector(".n").textContent = t("results.count", { n: numberText(count) });
+  const toggle = section.querySelector(".group-toggle");
+  if (toggle) {
+    const text = toggle.textContent;
+    toggle.setAttribute("aria-label", owner ? t("review.item_action", { item: owner, action: text }) : text);
+  }
+  const item = owner ? joinText([owner, label]) : "";
+  for (const [selector, key] of GROUP_CONTROL_LABELS) {
+    const control = section.querySelector(selector);
+    if (control) control.setAttribute("aria-label", item ? t("review.item_action", { item, action: t(key) }) : t(key));
+  }
+}
+
+function fill(section, rows, labelKey, keepVisibleWhenEmpty = false, keepHidden = false, owner = "") {
+  section._sessionLoadToken = null;
+  section.setAttribute?.("aria-busy", "false");
+  section.querySelector(".page-error")?.classList.add("is-hidden");
+  section.querySelector(".page-loading")?.classList.add("is-hidden");
   const list = section.querySelector(".list");
   const navigation = section.querySelector(".result-pages");
   if (navigation) {
@@ -3693,8 +4034,7 @@ function fill(section, rows, labelKey, keepVisibleWhenEmpty = false, keepHidden 
   let start = Math.max(0, Math.floor(startValue / PAGE) * PAGE);
   if (start >= rows.length) start = 0;
   list.replaceChildren();
-  section.querySelector(".label").textContent = t(labelKey);
-  section.querySelector(".n").textContent = t("results.count", { n: rows.length });
+  labelGroup(section, labelKey, owner, rows.length);
   section.classList.toggle("is-hidden", keepHidden || (!keepVisibleWhenEmpty && rows.length === 0 && section.classList.contains("less")));
   if (!rows.length) {
     resultPages.delete(section);
@@ -3715,9 +4055,19 @@ function fill(section, rows, labelKey, keepVisibleWhenEmpty = false, keepHidden 
   let shown = start;
   const syncPages = () => {
     if (!navigation) return;
-    navigation.hidden = rows.length <= PAGE;
-    navigation.querySelector(".page-previous").disabled = start === 0;
-    navigation.querySelector(".page-next").disabled = shown >= rows.length;
+    const hideNav = rows.length <= PAGE;
+    const prev = navigation.querySelector(".page-previous");
+    const next = navigation.querySelector(".page-next");
+    const prevDisabled = start === 0;
+    const nextDisabled = shown >= rows.length;
+    const fallback = section.querySelector(".jump-to") || section;
+    if (typeof handoffDisabledControlFocus === "function") {
+      handoffDisabledControlFocus(prev, hideNav || prevDisabled, !hideNav && !nextDisabled ? next : null, fallback);
+      handoffDisabledControlFocus(next, hideNav || nextDisabled, !hideNav && !prevDisabled ? prev : null, fallback);
+    }
+    navigation.hidden = hideNav;
+    prev.disabled = prevDisabled;
+    next.disabled = nextDisabled;
     navigation.querySelector(".page-range").textContent = t("results.page_range", {
       from: numberText(start + 1), to: numberText(shown), total: numberText(rows.length),
     });
@@ -3838,8 +4188,9 @@ function eraText(era) {
   if (era.kind === "source_date") return String(era.label || "");
   if (era.kind === "manifest") {
     // The researcher's own label and years, shown as written: no catalog words.
+    // Only the range punctuation between two years comes from the catalog.
     const years = yearText(era.from) && (yearText(era.to) && era.to !== era.from
-      ? `${yearText(era.from)}–${yearText(era.to)}` : yearText(era.from));
+      ? t("era.manifest_range", { from: yearText(era.from), to: yearText(era.to) }) : yearText(era.from));
     return [era.label, years].filter(Boolean).join(" ");
   }
   return "";
@@ -3908,38 +4259,41 @@ document.getElementById("sort").addEventListener("change", () => {
 function sourceSummary(info) {
   if (!info) return "";
   if (info.name === "itkc") {
-    return info.collections.map(c =>
-      t("source.itkc.collection", { name: t(`source.itkc.${c.code}`), records: c.records, total: c.total })).join(" · ");
+    return joinText(info.collections.map(c => t("source.itkc.collection", {
+      name: t(`source.itkc.${c.code}`), records: numberText(c.records), total: numberText(c.total),
+    }, c.total)));
   }
-  if (info.name === "ndl") return t("source.ndl.summary", info);
-  if (info.name === "cbeta") return t("source.cbeta.summary", info);
-  if (info.name === "cyberseodang") return t("source.cyberseodang.summary", info);
+  if (info.name === "ndl") return summaryText("source.ndl.summary", info);
+  if (info.name === "cbeta") return summaryText("source.cbeta.summary", info);
+  if (info.name === "cyberseodang") return summaryText("source.cyberseodang.summary", info);
   if (info.name === "historydb") {
-    const summary = t("source.historydb.summary", info);
-    const parts = [t(`source.historydb.site.${info.site}`)];
+    const summary = summaryText("source.historydb.summary", info);
+    const parts = [summary, t(`source.historydb.site.${info.site}`)];
     if (info.item_label) parts.push(info.item_label);
-    return `${summary} · ${parts.join(" · ")}`;
+    return joinText(parts);
   }
-  if (info.name === "sillok") return t("source.sillok.summary", info);
-  if (info.name === "ith") return t("source.ith.summary", info);
+  if (info.name === "sillok") return summaryText("source.sillok.summary", info);
+  if (info.name === "ith") return summaryText("source.ith.summary", info);
   if (info.name === "nahf") {
-    const summary = t("source.nahf.summary", info);
-    return info.item_name ? `${summary} · ${info.item_name}` : summary;
+    const summary = summaryText("source.nahf.summary", info);
+    return info.item_name ? joinText([summary, info.item_name]) : summary;
   }
-  if (info.name === "vietdien") return t("source.vietdien.summary", info);
-  if (info.name === "sat") return t("source.sat.summary", info);
-  if (info.name === "aksarchive") return t("source.aksarchive.summary", info);
+  if (info.name === "vietdien") return summaryText("source.vietdien.summary", info);
+  if (info.name === "sat") return summaryText("source.sat.summary", info);
+  if (info.name === "aksarchive") return summaryText("source.aksarchive.summary", info);
   if (info.name === "ships") {
     const summary = t("source.ships.summary", info);
     return info.database
-      ? `${summary} · ${t(`source.ships.database.${info.database}`)}`
+      ? joinText([summary, t(`source.ships.database.${info.database}`)])
       : summary;
   }
   if (info.name === "engishiki") return t("source.engishiki.summary", info);
-  if (info.name === "thdl") return t("source.thdl.summary", info);
-  if (info.name === "csid") return t("source.csid.summary", info);
-  if (info.name === "cand") return t("source.cand.summary", info);
-  if (info.name === "kyudb") return t("source.kyudb.summary", info);
+  if (info.name === "thdl") return summaryText("source.thdl.summary", info);
+  if (info.name === "csid") return summaryText("source.csid.summary", info);
+  if (info.name === "cand") return summaryText("source.cand.summary", info);
+  if (info.name === "kyudb") return summaryText("source.kyudb.summary", info);
+  if (info.name === "woodslip") return summaryText("source.woodslip.summary", info);
+  if (info.name === "mokkanko") return summaryText("source.mokkanko.summary", info);
   if (info.name === "nrich") {
     const coverage = info.coverage || {};
     const key = coverage.capped
@@ -3948,19 +4302,33 @@ function sourceSummary(info) {
         ? "source.nrich.summary_short"
         : "source.nrich.summary";
     return t(key, {
-      items: info.items,
-      rows: coverage.rows ?? info.rows,
-      cap: coverage.row_cap ?? 600,
+      items: numberText(info.items),
+      rows: numberText(coverage.rows ?? info.rows),
+      cap: numberText(coverage.row_cap ?? 600),
       phrase: info.phrase,
-    });
+    }, info.items);
   }
   if (info.name === "docusky") {
-    const summary = t("source.docusky.summary", info);
+    const summary = summaryText("source.docusky.summary", info);
     return info.database && info.reviewed === false
-      ? `${summary} · ${info.database} (${t("source.docusky.unreviewed")})`
+      ? joinText([summary, docuskyUnreviewedName(info.database)])
       : summary;
   }
   return "";
+}
+
+// Counts a source summary may show; each is formatted for the interface language.
+const SUMMARY_COUNTS = ["items", "total", "records", "books", "juans", "accepted", "excluded", "excerpt_items"];
+// The count whose noun the English summary inflects; others are worded so that
+// their noun does not follow the number. CBETA's "juan" does not inflect.
+const SUMMARY_PLURAL = Object.freeze({
+  ndl: "total", cyberseodang: "total", historydb: "total", sillok: "total", nahf: "total", docusky: "total",
+  ith: "items", vietdien: "items", sat: "items", aksarchive: "items", thdl: "items", csid: "items",
+  cand: "items", kyudb: "items", woodslip: "items", mokkanko: "items",
+});
+function summaryText(key, info) {
+  const count = SUMMARY_PLURAL[info.name];
+  return t(key, numberVars(info, ...SUMMARY_COUNTS), count ? info[count] : undefined);
 }
 
 let lastAnswers = []; // [{source, answer, request}] in panel order; null answers are pending
@@ -3989,11 +4357,34 @@ const REFERENCE_SOURCES = Object.freeze({
   csid: { label: "source.csid.candidates", note: "source.csid.candidate_note" },
   cand: { label: "source.cand.candidates", note: "source.cand.candidate_note" },
   kyudb: { label: "source.kyudb.candidates", note: "source.kyudb.candidate_note" },
+  woodslip: { label: "source.woodslip.candidates", note: "source.woodslip.candidate_note" },
+  mokkanko: { label: "source.mokkanko.candidates", note: "source.mokkanko.candidate_note" },
 });
+const panelAnswers = new WeakMap();
+
+// Every result panel repeats its panel-level controls (Retry this source, the
+// sort-scope button, the official-search link, the continuation buttons) with
+// the same visible text, so each one's accessible name also names the panel's
+// source; otherwise a screen reader's control list offers a column of
+// identical entries. The owner is the panel title, which renderPanel() writes
+// before it draws any of these controls; a continuation redraw after an
+// advance or apply reads the title already there. Writing the text and the
+// name together keeps the visible text inside the name; a control whose text
+// is written elsewhere keeps the name of its previous text. translate()
+// rewrites the data-i18n text on a language change and renderAll() then
+// redraws every panel through here. Without an owner the name is the visible
+// text alone.
+function setPanelControlText(panel, control, text) {
+  control.textContent = text;
+  const owner = panel.querySelector(".panel-title")?.textContent || "";
+  control.setAttribute("aria-label", owner ? t("review.item_action", { item: owner, action: text }) : text);
+}
 
 function renderPanel(panel, name, answer, request) {
+  if (typeof panelAnswers !== "undefined") panelAnswers.set(panel, answer);
   if (typeof reviewUI !== "undefined") reviewUI.bind(panel, answer);
-  panel.querySelector(".panel-title").textContent = sourceName(name);
+  const owner = sourceName(name);
+  panel.querySelector(".panel-title").textContent = owner;
   // Reading the live form here would relabel old results after an input edit.
   const query = panel.querySelector(".panel-query");
   if (query) {
@@ -4019,6 +4410,7 @@ function renderPanel(panel, name, answer, request) {
   const less = panel.querySelector(".less");
   const retry = panel.querySelector(".source-retry");
   if (retry) {
+    setPanelControlText(panel, retry, t("search.retry_source"));
     retry.classList.toggle("is-hidden", Boolean(panel.dataset.stopped) || !retryableSourceError(answer));
     retry.disabled = searchBusy;
     retry.onclick = () => retrySource(lastAnswers.findIndex(entry => entry.source === name));
@@ -4031,6 +4423,7 @@ function renderPanel(panel, name, answer, request) {
     link.onclick = null;
   }
   const continuation = panel.querySelector(".panel-continuation");
+  const sortScope = panel.querySelector(".panel-sort-scope");
   status.removeAttribute?.("title");
   if (answer && answer.stopped) {
     status.textContent = t("results.source_stopped");
@@ -4039,6 +4432,7 @@ function renderPanel(panel, name, answer, request) {
     likely.classList.add("is-hidden");
     less.classList.add("is-hidden");
     if (continuation) continuation.classList.add("is-hidden");
+    if (sortScope) sortScope.classList.add("is-hidden");
     return;
   }
   status.classList.toggle("is-error", Boolean(answer && answer.error));
@@ -4048,6 +4442,7 @@ function renderPanel(panel, name, answer, request) {
     likely.classList.add("is-hidden");
     less.classList.add("is-hidden");
     if (continuation) continuation.classList.add("is-hidden");
+    if (sortScope) sortScope.classList.add("is-hidden");
     return;
   }
   if (answer.error) {
@@ -4055,6 +4450,7 @@ function renderPanel(panel, name, answer, request) {
     likely.classList.add("is-hidden");
     less.classList.add("is-hidden");
     if (continuation) continuation.classList.add("is-hidden");
+    if (sortScope) sortScope.classList.add("is-hidden");
     return;
   }
   // A text folder is named as in Sources (its folder name); the full path is
@@ -4067,8 +4463,9 @@ function renderPanel(panel, name, answer, request) {
     likely.classList.add("is-hidden");
     less.classList.add("is-hidden");
     if (continuation) continuation.classList.add("is-hidden");
+    if (sortScope) sortScope.classList.add("is-hidden");
     const link = external.querySelector("a");
-    link.textContent = t("source.external.open");
+    setPanelControlText(panel, link, t("source.external.open"));
     link.href = answer.external_search_url;
     link.onclick = event => {
       event.preventDefault();
@@ -4106,19 +4503,29 @@ function renderPanel(panel, name, answer, request) {
     group.querySelector(".group-toggle").setAttribute("aria-expanded", String(!group.classList.contains("is-closed")));
   });
   panel.dataset.received = "true";
-  const entry = (typeof lastAnswers !== "undefined" && Array.isArray(lastAnswers) ? lastAnswers.find(e => e.source === name) : null) || { source: name, answer, request };
+  const entry = (typeof lastAnswers !== "undefined" && Array.isArray(lastAnswers)
+    ? (lastAnswers.find(e => e.source === name && e.answer === answer) || lastAnswers.find(e => e.source === name))
+    : null) || { source: name, answer, request };
+  const dateStats = typeof panelDateStats === "function" ? panelDateStats(answer) : null;
+  const panelSort = typeof effectivePanelSort === "function" ? effectivePanelSort(name, entry, dateStats) : null;
+  if (typeof renderPanelSortScope === "function") renderPanelSortScope(panel, name, entry, dateStats);
   if (answer.session) {
     renderSessionContinuation(panel, entry);
-    fillSessionGroup(likely, entry, "likely", likelyLabel, false, referenceOnly);
-    fillSessionGroup(less, entry, "less", lessLabel, referenceOnly);
+    fillSessionGroup(likely, entry, "likely", likelyLabel, false, referenceOnly, owner);
+    fillSessionGroup(less, entry, "less", lessLabel, referenceOnly, false, owner);
   } else {
     if (typeof renderPageContinuation === "function") {
       renderPageContinuation(panel, entry);
     } else if (continuation) {
       continuation.classList.add("is-hidden");
     }
-    fill(likely, sorted(answer.likely || []), likelyLabel, false, referenceOnly);
-    fill(less, sorted(answer.less || []), lessLabel, referenceOnly);
+    if (answer.pagination) {
+      fillSessionGroup(likely, entry, "likely", likelyLabel, false, referenceOnly, owner);
+      fillSessionGroup(less, entry, "less", lessLabel, referenceOnly, false, owner);
+    } else {
+      fill(likely, panelSort === "source" ? (answer.likely || []) : sorted(answer.likely || []), likelyLabel, false, referenceOnly, owner);
+      fill(less, panelSort === "source" ? (answer.less || []) : sorted(answer.less || []), lessLabel, referenceOnly, false, owner);
+    }
   }
   if (referenceOnly) likely.classList.add("is-hidden");
 }
@@ -4127,6 +4534,212 @@ function renderAll() {
   lastAnswers.forEach(({ source, answer, request }, index) => {
     if (panels[index]) renderPanel(panels[index], source, answer, request);
   });
+}
+
+const DATE_KIND_KEYS = Object.freeze({
+  published: "sort.date_kind.published",
+  author_life: "sort.date_kind.author_life",
+  dynasty: "sort.date_kind.dynasty",
+  source_date: "sort.date_kind.source_date",
+});
+
+const SERVER_SORT_BASIS_KEYS = Object.freeze({
+  dynasty: "sort.date_kind.dynasty",
+  annals_order: "sort.date_kind.annals_order",
+});
+
+function globalSortOrder() {
+  return typeof document !== "undefined" && typeof document.getElementById === "function"
+    ? (document.getElementById("sort")?.value || "source")
+    : "source";
+}
+
+function panelDateStats(answer) {
+  const session = answer?.session;
+  const pagination = answer?.pagination;
+  if (session || pagination) {
+    const counts = session?.displayedCounts ?? pagination?.counts;
+    const dates = session?.displayedDatedCounts ?? pagination?.dated_counts;
+    const eraKinds = session?.displayedEraKinds ?? pagination?.era_kinds;
+    const total = (counts?.likely || 0) + (counts?.less || 0);
+    const dated = (dates?.likely || 0) + (dates?.less || 0);
+    const kinds = Array.isArray(eraKinds) ? eraKinds : [];
+    return { total, dated, kinds };
+  }
+  const rows = [...(answer?.likely || []), ...(answer?.less || [])];
+  const datedRows = rows.filter(row => row?.era && Number.isFinite(row.era.year));
+  const kinds = [...new Set(datedRows.map(row => row.era?.kind).filter(kind => typeof kind === "string" && kind))];
+  return { total: rows.length, dated: datedRows.length, kinds };
+}
+
+function effectivePanelSort(source, entry, stats) {
+  const order = globalSortOrder();
+  if (order !== "era" && order !== "era-desc") return "source";
+  if (typeof LOCAL_SOURCES !== "undefined" && LOCAL_SOURCES.includes(source)) return order;
+  if (entry?.answer?.server_sort?.applied === order) return "source";
+  if (entry?.sortReceivedOptIn === true && (stats?.dated || 0) > 0) return order;
+  return "source";
+}
+
+function renderPanelSortScope(panel, source, entry, stats) {
+  const scopeEl = panel.querySelector(".panel-sort-scope");
+  if (!scopeEl) return;
+  const noteEl = scopeEl.querySelector(".panel-sort-note");
+  const btnEl = scopeEl.querySelector(".panel-sort-toggle");
+  const order = globalSortOrder();
+  const isLocal = typeof LOCAL_SOURCES !== "undefined" && LOCAL_SOURCES.includes(source);
+  scopeEl.classList.remove("is-partial-active");
+  scopeEl.classList.remove("is-server-sorted");
+  if (btnEl) {
+    btnEl.disabled = false;
+    btnEl.classList?.remove?.("is-server-requery");
+  }
+  const serverSort = !isLocal ? (entry?.answer?.server_sort || null) : null;
+  if (serverSort) {
+    const supported = Array.isArray(serverSort.supported) ? serverSort.supported : [];
+    const basisKey = Object.prototype.hasOwnProperty.call(SERVER_SORT_BASIS_KEYS, serverSort.basis)
+      ? SERVER_SORT_BASIS_KEYS[serverSort.basis]
+      : "";
+    const basis = basisKey ? t(basisKey) : "";
+    const busy = typeof searchBusy === "boolean" && searchBusy;
+    const findEntryIndex = () => {
+      if (typeof lastAnswers === "undefined" || !Array.isArray(lastAnswers)) return -1;
+      const exact = lastAnswers.indexOf(entry);
+      return exact >= 0 ? exact : lastAnswers.findIndex(item => item.source === source);
+    };
+    if (order === "source") {
+      if (serverSort.applied === serverSort.default || !supported.includes("source")) {
+        scopeEl.classList.add("is-hidden");
+        if (btnEl) {
+          btnEl.classList.add("is-hidden");
+          btnEl.onclick = null;
+        }
+        return;
+      }
+      scopeEl.classList.remove("is-hidden");
+      if (noteEl) noteEl.textContent = t("sort.server_stale_source");
+      if (btnEl) {
+        setPanelControlText(panel, btnEl, t("sort.server_requery_source"));
+        btnEl.classList.remove("is-hidden");
+        btnEl.classList?.add?.("is-server-requery");
+        btnEl.disabled = busy;
+        btnEl.onclick = () => {
+          if (typeof requerySourceSort === "function") requerySourceSort(findEntryIndex(), "source");
+        };
+      }
+      return;
+    }
+    if (order === "era" || order === "era-desc") {
+      const hasAny = (stats?.total || 0) > 0 || (entry?.answer?.source?.total || 0) > 0;
+      if (!hasAny) {
+        scopeEl.classList.add("is-hidden");
+        if (btnEl) {
+          btnEl.classList.add("is-hidden");
+          btnEl.onclick = null;
+        }
+        return;
+      }
+      scopeEl.classList.remove("is-hidden");
+      if (serverSort.applied === order) {
+        scopeEl.classList.add("is-server-sorted");
+        if (noteEl) {
+          noteEl.textContent = t(
+            order === "era" ? "sort.server_applied_asc" : "sort.server_applied_desc",
+            { basis }
+          );
+        }
+        if (btnEl) {
+          btnEl.classList.add("is-hidden");
+          btnEl.onclick = null;
+        }
+        return;
+      }
+      if (supported.includes(order)) {
+        if (noteEl) {
+          noteEl.textContent = t(
+            order === "era" ? "sort.server_available_asc" : "sort.server_available_desc",
+            { basis }
+          );
+        }
+        if (btnEl) {
+          setPanelControlText(panel, btnEl, t("sort.server_requery"));
+          btnEl.classList.remove("is-hidden");
+          btnEl.classList?.add?.("is-server-requery");
+          btnEl.disabled = busy;
+          btnEl.onclick = () => {
+            if (typeof requerySourceSort === "function") requerySourceSort(findEntryIndex(), order);
+          };
+        }
+        return;
+      }
+      if (noteEl) noteEl.textContent = t("sort.server_asc_only", { basis });
+      if (btnEl) {
+        btnEl.classList.add("is-hidden");
+        btnEl.onclick = null;
+      }
+      return;
+    }
+  }
+  if (
+    isLocal
+    || (order !== "era" && order !== "era-desc")
+    || !stats
+    || stats.total === 0
+  ) {
+    scopeEl.classList.add("is-hidden");
+    if (btnEl) {
+      btnEl.classList.add("is-hidden");
+      btnEl.onclick = null;
+    }
+    return;
+  }
+  scopeEl.classList.remove("is-hidden");
+  const kindKey = stats.kinds.length === 1 && Object.prototype.hasOwnProperty.call(DATE_KIND_KEYS, stats.kinds[0])
+    ? DATE_KIND_KEYS[stats.kinds[0]]
+    : "";
+  const fmt = value => (typeof numberText === "function" ? numberText(value) : String(value));
+  if (stats.dated === 0) {
+    if (noteEl) noteEl.textContent = t("sort.online_no_dates");
+    scopeEl.classList.remove("is-partial-active");
+    if (btnEl) {
+      btnEl.classList.add("is-hidden");
+      btnEl.onclick = null;
+    }
+    return;
+  }
+  if (entry?.sortReceivedOptIn) {
+    if (noteEl) {
+      noteEl.textContent = kindKey
+        ? t("sort.online_partial_active_kind", { dated: fmt(stats.dated), received: fmt(stats.total), kind: t(kindKey) })
+        : t("sort.online_partial_active", { dated: fmt(stats.dated), received: fmt(stats.total) });
+    }
+    scopeEl.classList.add("is-partial-active");
+    if (btnEl) {
+      setPanelControlText(panel, btnEl, t("sort.online_restore_source"));
+      btnEl.classList.remove("is-hidden");
+      btnEl.onclick = () => {
+        entry.sortReceivedOptIn = false;
+        panel.querySelectorAll(".group").forEach(group => { group.dataset.start = "0"; });
+        renderPanel(panel, source, entry.answer, entry.request);
+      };
+    }
+    return;
+  }
+  if (noteEl) {
+    noteEl.textContent = kindKey
+      ? t("sort.online_kept_source_kind", { dated: fmt(stats.dated), received: fmt(stats.total), kind: t(kindKey) })
+      : t("sort.online_kept_source", { dated: fmt(stats.dated), received: fmt(stats.total) });
+  }
+  scopeEl.classList.remove("is-partial-active");
+  if (btnEl) {
+    setPanelControlText(panel, btnEl, t("sort.online_apply_received", { received: fmt(stats.total) }));
+    btnEl.classList.remove("is-hidden");
+    btnEl.onclick = () => {
+      entry.sortReceivedOptIn = true;
+      panel.querySelectorAll(".group").forEach(group => { group.dataset.start = "0"; });
+      renderPanel(panel, source, entry.answer, entry.request);
+    };
+  }
 }
 
 form.addEventListener("keydown", event => {
@@ -4231,6 +4844,7 @@ function finishRun(run) {
     activeRun = null;
   }
   syncSearchButton();
+  globalThis.workspaceUI?.finish(run);
 }
 function maybeFinishRun(run) {
   if (!run || run.finished || activeRun !== run) return;
@@ -4306,6 +4920,10 @@ async function receiveSource(run, entry, index, token) {
               next_collection: meta.next_collection,
               counts: meta.counts,
               displayedCounts: { ...meta.counts },
+              datedCounts: meta.dated_counts || null,
+              displayedDatedCounts: meta.dated_counts ? { ...meta.dated_counts } : null,
+              eraKinds: Array.isArray(meta.era_kinds) ? [...meta.era_kinds] : [],
+              displayedEraKinds: Array.isArray(meta.era_kinds) ? [...meta.era_kinds] : [],
               warnings: meta.warnings || [],
               error: meta.error,
             },
@@ -4321,7 +4939,9 @@ async function receiveSource(run, entry, index, token) {
       }
     } else {
       try {
-        answer = await api().search(entry.request);
+        const bridge = api();
+        answer = typeof bridge.result_snapshot_page === "function"
+          ? await bridge.search(entry.request, true) : await bridge.search(entry.request);
       } catch {
         answer = { error: "network" };
       }
@@ -4380,13 +5000,41 @@ async function retrySource(index) {
   }
 }
 
+async function requerySourceSort(index, targetSort) {
+  const run = typeof activeRun === "undefined" ? null : activeRun;
+  const entry = lastAnswers[index];
+  if (!run || !run.finished || searchBusy || run.stopRequested || run.cleared) return;
+  if (!entry?.request || !["source", "era", "era-desc"].includes(targetSort)) return;
+  entry.request = { ...entry.request, sort: targetSort, generation: run.version };
+  entry.sortReceivedOptIn = false;
+  run.finished = false;
+  run.stopAck = "none";
+  run.presentationFailed = false;
+  searchBusy = true;
+  terminalStatusKey = "";
+  setStatusKey("");
+  syncSearchButton();
+  try {
+    entry.answer = null;
+    const panel = document.querySelectorAll("#panels > .panel")[index];
+    panel?.querySelectorAll?.(".group")?.forEach?.(group => { group.dataset.start = "0"; });
+    if (panel) renderPanel(panel, entry.source, null, entry.request);
+    const token = trackPending(run);
+    await receiveSource(run, entry, index, token);
+  } catch (error) {
+    run.presentationFailed = true;
+    if (run.pending.size === 0) maybeFinishRun(run);
+    throw error;
+  }
+}
+
 const sessionPageCache = new Map();
 
 function sessionPageKey(sessionId, revision, sort, group, start) {
   return `${sessionId}:${revision}:${sort}:${group}:${start}`;
 }
 
-function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty = false, keepHidden = false) {
+function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty = false, keepHidden = false, owner = "") {
   section._sessionLoadToken = null;
   section.setAttribute("aria-busy", "false");
   const list = section.querySelector(".list");
@@ -4396,12 +5044,21 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
   if (pageErrorEl) pageErrorEl.classList.add("is-hidden");
   if (loadingEl) loadingEl.classList.add("is-hidden");
 
-  const session = entry.answer?.session;
+  const answer = entry.answer;
+  const session = answer?.session;
+  const snapshotId = session?.id ?? answer?.snapshot_id;
   const displayedRev = session ? (session.displayedRevision ?? session.revision) : 0;
-  const total = session && session.displayedCounts ? (session.displayedCounts[group] || 0) : 0;
+  const counts = session?.displayedCounts ?? answer?.pagination?.counts;
+  const total = counts?.[group] || 0;
   const sortSelect = typeof document !== "undefined" && typeof document.getElementById === "function"
     ? document.getElementById("sort") : null;
-  const currentSort = sortSelect ? sortSelect.value : "source";
+  const currentSort = typeof effectivePanelSort === "function"
+    ? effectivePanelSort(
+      entry.source,
+      entry,
+      typeof panelDateStats === "function" ? panelDateStats(entry.answer) : null
+    )
+    : (sortSelect ? sortSelect.value : "source");
   const currentLang = typeof currentLanguage === "string" ? currentLanguage : "en";
 
   let startValue = Number(section.dataset.start || 0);
@@ -4410,8 +5067,7 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
   if (start >= total) start = 0;
 
   list.replaceChildren();
-  section.querySelector(".label").textContent = t(labelKey);
-  section.querySelector(".n").textContent = t("results.count", { n: total });
+  labelGroup(section, labelKey, owner, total);
   section.classList.toggle("is-hidden", keepHidden || (!keepVisibleWhenEmpty && total === 0 && section.classList.contains("less")));
 
   if (!total) {
@@ -4435,11 +5091,19 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
   let shown = start;
   const syncPages = () => {
     if (!navigation) return;
-    navigation.hidden = total <= PAGE;
+    const hideNav = total <= PAGE;
     const prev = navigation.querySelector(".page-previous");
-    if (prev) prev.disabled = start === 0;
     const next = navigation.querySelector(".page-next");
-    if (next) next.disabled = shown >= total;
+    const prevDisabled = start === 0;
+    const nextDisabled = shown >= total;
+    const fallback = section.querySelector(".jump-to") || section;
+    if (typeof handoffDisabledControlFocus === "function") {
+      handoffDisabledControlFocus(prev, hideNav || prevDisabled, !hideNav && !nextDisabled ? next : null, fallback);
+      handoffDisabledControlFocus(next, hideNav || nextDisabled, !hideNav && !prevDisabled ? prev : null, fallback);
+    }
+    navigation.hidden = hideNav;
+    if (prev) prev.disabled = prevDisabled;
+    if (next) next.disabled = nextDisabled;
     const range = navigation.querySelector(".page-range");
     if (range) {
       range.textContent = t("results.page_range", {
@@ -4466,7 +5130,7 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
     }
 
     page.dirty = false;
-    const cacheKey = sessionPageKey(session.id, displayedRev, currentSort, group, start);
+    const cacheKey = sessionPageKey(snapshotId, displayedRev, currentSort, group, start);
     if (sessionPageCache.has(cacheKey)) {
       const rows = sessionPageCache.get(cacheKey);
       sessionPageCache.delete(cacheKey);
@@ -4477,7 +5141,7 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
       return;
     }
 
-    const reqToken = { session, displayedRev, currentSort, currentLang, group, start };
+    const reqToken = {};
     section._sessionLoadToken = reqToken;
 
     try {
@@ -4489,18 +5153,22 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
       }
       list.replaceChildren();
       const apiObj = typeof api === "function" ? api() : null;
-      if (!apiObj || typeof apiObj.itkc_search_page !== "function") {
-        page.dirty = true;
-        return;
-      }
-      const res = await apiObj.itkc_search_page(session.id, displayedRev, group, start, currentSort);
+      const res = session
+        ? await apiObj.itkc_search_page(snapshotId, displayedRev, group, start, currentSort)
+        : await apiObj.result_snapshot_page(snapshotId, group, start, currentSort);
 
       if (section._sessionLoadToken !== reqToken) return;
       if (section.isConnected === false || !lastAnswers.includes(entry)) return;
-      if (entry.answer?.session !== session) return;
-      if ((session.displayedRevision ?? session.revision) !== displayedRev) return;
-      const liveSort = typeof document !== "undefined" && typeof document.getElementById === "function"
-        ? (document.getElementById("sort")?.value || "source") : "source";
+      if (entry.answer !== answer) return;
+      if (session && (session.displayedRevision ?? session.revision) !== displayedRev) return;
+      const liveSort = typeof effectivePanelSort === "function"
+        ? effectivePanelSort(
+          entry.source,
+          entry,
+          typeof panelDateStats === "function" ? panelDateStats(entry.answer) : null
+        )
+        : (typeof document !== "undefined" && typeof document.getElementById === "function"
+          ? (document.getElementById("sort")?.value || "source") : "source");
       if (liveSort !== currentSort) return;
       if ((typeof currentLanguage === "string" ? currentLanguage : "en") !== currentLang) return;
 
@@ -4526,7 +5194,7 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
       if (move) section.scrollIntoView?.({ block: "start" });
     } catch {
       if (section._sessionLoadToken !== reqToken) return;
-      if (section.isConnected === false || !lastAnswers.includes(entry)) return;
+      if (section.isConnected === false || !lastAnswers.includes(entry) || entry.answer !== answer) return;
       page.dirty = true;
       if (pageErrorEl) {
         const msgEl = pageErrorEl.querySelector(".page-error-message");
@@ -4602,7 +5270,7 @@ function renderSessionContinuation(panel, entry) {
 
   const progressEl = continuation.querySelector(".continuation-progress");
   if (progressEl) {
-    progressEl.textContent = t("itkc.progress", { completed: session.completed, total: session.total });
+    progressEl.textContent = t("itkc.progress", { completed: numberText(session.completed), total: numberText(session.total) });
   }
 
   const statusEl = continuation.querySelector(".continuation-status");
@@ -4635,7 +5303,7 @@ function renderSessionContinuation(panel, entry) {
     const dispTotal = (session.displayedCounts?.likely || 0) + (session.displayedCounts?.less || 0);
     const curTotal = (session.counts?.likely || 0) + (session.counts?.less || 0);
     const diff = curTotal - dispTotal;
-    applyBtn.textContent = diff > 0 ? t("itkc.apply", { n: diff }) : t("itkc.apply_same");
+    setPanelControlText(panel, applyBtn, diff > 0 ? t("itkc.apply", { n: numberText(diff) }) : t("itkc.apply_same"));
     applyBtn.classList.remove("is-hidden");
     applyBtn.disabled = Boolean(session.advancing);
     applyBtn.onclick = () => applySessionResults(entry, panel);
@@ -4648,6 +5316,7 @@ function renderSessionContinuation(panel, entry) {
 
   if (session.advancing) {
     if (advanceBtn) {
+      setPanelControlText(panel, advanceBtn, t("itkc.advance"));
       advanceBtn.classList.remove("is-hidden");
       advanceBtn.disabled = true;
     }
@@ -4676,7 +5345,7 @@ function renderSessionContinuation(panel, entry) {
       } else {
         const c = { code: session.next_collection };
         const nextName = c.code ? t(`source.itkc.${c.code}`) : "";
-        retryBtn.textContent = t("itkc.advance_retry", { name: nextName });
+        setPanelControlText(panel, retryBtn, t("itkc.advance_retry", { name: nextName }));
         retryBtn.classList.remove("is-hidden");
         retryBtn.disabled = searchBusy;
         retryBtn.onclick = () => advanceItkcSession(entry, panel);
@@ -4690,7 +5359,7 @@ function renderSessionContinuation(panel, entry) {
   if (isComplete) {
     if (advanceBtn) advanceBtn.classList.add("is-hidden");
     if (statusEl) {
-      statusEl.textContent = t("itkc.complete", { total: session.total });
+      statusEl.textContent = t("itkc.complete", { total: numberText(session.total) });
       statusEl.classList.remove("is-error");
     }
   } else {
@@ -4698,7 +5367,7 @@ function renderSessionContinuation(panel, entry) {
     if (advanceBtn) {
       advanceBtn.classList.remove("is-hidden");
       advanceBtn.disabled = searchBusy;
-      advanceBtn.textContent = t("itkc.advance");
+      setPanelControlText(panel, advanceBtn, t("itkc.advance"));
       advanceBtn.title = t("itkc.advance_hint");
       advanceBtn.onclick = () => advanceItkcSession(entry, panel);
     }
@@ -4742,6 +5411,8 @@ async function advanceItkcSession(entry, panel) {
       session.completed = res.completed;
       session.next_collection = res.next_collection;
       session.counts = res.counts;
+      session.datedCounts = res.dated_counts || null;
+      session.eraKinds = Array.isArray(res.era_kinds) ? [...res.era_kinds] : [];
       session.source = res.source;
       session.advanceError = res.state === "failed" ? res.error : null;
     } else if (res && res.error) {
@@ -4773,6 +5444,8 @@ function applySessionResults(entry, panel) {
   if (!session || session.state === "cancelled") return;
   session.displayedRevision = session.revision;
   session.displayedCounts = { ...session.counts };
+  session.displayedDatedCounts = session.datedCounts ? { ...session.datedCounts } : null;
+  session.displayedEraKinds = Array.isArray(session.eraKinds) ? [...session.eraKinds] : [];
   if (session.source) {
     entry.answer.source = session.source;
   }
@@ -4829,11 +5502,11 @@ function renderPageContinuation(panel, entry) {
   const pending = cont.pendingPage;
   if (pending && applyBtn) {
     const diff = (pending.likely?.length || 0) + (pending.less?.length || 0);
-    applyBtn.textContent = diff > 0
+    setPanelControlText(panel, applyBtn, diff > 0
       ? t("continuation.page_apply", { n: fmt(diff) })
-      : t("continuation.page_apply_same");
+      : t("continuation.page_apply_same"));
     applyBtn.classList.remove("is-hidden");
-    applyBtn.disabled = Boolean(cont.advancing);
+    applyBtn.disabled = Boolean(cont.advancing || cont.applying);
     applyBtn.onclick = () => applyDocuSkyPage(entry, panel);
   } else if (applyBtn) {
     applyBtn.classList.add("is-hidden");
@@ -4848,7 +5521,7 @@ function renderPageContinuation(panel, entry) {
     if (advanceBtn) {
       advanceBtn.classList.remove("is-hidden");
       advanceBtn.disabled = true;
-      advanceBtn.textContent = t("continuation.page_next", { next: fmt(nextNum), max: fmt(cont.max_pages || 5) });
+      setPanelControlText(panel, advanceBtn, t("continuation.page_next", { next: fmt(nextNum), max: fmt(cont.max_pages || 5) }));
     }
     if (retryBtn) retryBtn.classList.add("is-hidden");
     if (statusEl) {
@@ -4879,7 +5552,7 @@ function renderPageContinuation(panel, entry) {
       if (isTerminal) {
         retryBtn.classList.add("is-hidden");
       } else {
-        retryBtn.textContent = t("continuation.page_retry", { page: fmt(nextNum), max: fmt(cont.max_pages || 5) });
+        setPanelControlText(panel, retryBtn, t("continuation.page_retry", { page: fmt(nextNum), max: fmt(cont.max_pages || 5) }));
         retryBtn.classList.remove("is-hidden");
         retryBtn.disabled = busy;
         retryBtn.onclick = () => advanceDocuSkyPage(entry, panel);
@@ -4912,7 +5585,7 @@ function renderPageContinuation(panel, entry) {
     if (advanceBtn) {
       advanceBtn.classList.remove("is-hidden");
       advanceBtn.disabled = busy;
-      advanceBtn.textContent = t("continuation.page_next", { next: fmt(nextNum), max: fmt(cont.max_pages || 5) });
+      setPanelControlText(panel, advanceBtn, t("continuation.page_next", { next: fmt(nextNum), max: fmt(cont.max_pages || 5) }));
       advanceBtn.title = t("continuation.page_next_hint", { max: fmt(cont.max_pages || 5) });
       advanceBtn.onclick = () => advanceDocuSkyPage(entry, panel);
     }
@@ -4980,19 +5653,32 @@ async function applyDocuSkyPage(entry, panel) {
   if (panel?.dataset.stopped) return;
   const cont = entry.answer?.continuation;
   const pending = cont?.pendingPage;
-  if (!cont || !pending) return;
+  if (!cont || !pending || cont.applying) return;
   const apiObj = typeof api === "function" ? api() : null;
   if (apiObj && typeof apiObj.apply_docusky_page === "function"
     && entry.answer.snapshot_id && pending.page_token) {
+    // The first call replaces the snapshot and drops the staged page token
+    // (Api.apply_docusky_page); a second call made before it answers gets
+    // bad_request, shown as an error over a page that was applied.
+    // cont.applying holds the button disabled until the first call answers.
+    const answer = entry.answer;
     let merged;
+    cont.applying = true;
+    renderPageContinuation(panel, entry);
     try {
-      merged = await apiObj.apply_docusky_page(entry.answer.snapshot_id, pending.page_token);
+      merged = answer.pagination
+        ? await apiObj.apply_docusky_page(answer.snapshot_id, pending.page_token, true)
+        : await apiObj.apply_docusky_page(answer.snapshot_id, pending.page_token);
     } catch {
-      cont.advanceError = "source_internal";
-      renderPageContinuation(panel, entry);
+      cont.applying = false;
+      if (panel?.isConnected !== false && entry.answer === answer) {
+        cont.advanceError = "source_internal";
+        renderPageContinuation(panel, entry);
+      }
       return;
     }
-    if (panel?.dataset.stopped) return;
+    cont.applying = false;
+    if (panel?.dataset.stopped || panel?.isConnected === false || entry.answer !== answer) return;
     if (merged && merged.error) {
       cont.advanceError = merged.error;
       if (merged.error === "page_repeated") {
@@ -5008,6 +5694,12 @@ async function applyDocuSkyPage(entry, panel) {
       renderPanel(panel, entry.source, entry.answer, entry.request);
       return;
     }
+  }
+
+  if (entry.answer.pagination) {
+    cont.advanceError = "source_internal";
+    renderPageContinuation(panel, entry);
+    return;
   }
 
   const seen = new Set((cont.identities || []).map(String));
@@ -5056,6 +5748,7 @@ form.addEventListener("submit", async event => {
   // Validate the active controls here so hidden inputs cannot block submission.
   event.preventDefault();
   if (searchBusy) return;
+  clearSearchValidation();
   if (typeof setExportStatus === "function") setExportStatus("", null);
   if (!hasUsableSources()) {
     // The reason belongs to this submit, so it is shown only here; the Sources
@@ -5068,15 +5761,17 @@ form.addEventListener("submit", async event => {
   let patternExpr = "";
   const failValidation = (field, key, vars) => {
     terminalStatusKey = "";
-    document.getElementById("status").textContent = t(key, vars);
-    document.getElementById("status").classList?.add("is-error");
-    field?.setAttribute?.("aria-invalid", "true");
+    const message = t(key, vars);
+    const status = document.getElementById("status");
+    status.textContent = message;
+    status.classList?.add("is-error");
+    document.getElementById("search-validation-detail").textContent = message;
+    globalThis.workspaceUI?.reveal(field);
+    setSearchFieldInvalid(field, true);
     document.getElementById("results-bar").classList.remove("is-hidden");
     field?.focus?.();
   };
   if (currentMode === "pattern") {
-    document.querySelectorAll("#view-search .boxes.pattern input, #view-search .pattern-options input")
-      .forEach(el => el.removeAttribute?.("aria-invalid"));
     if (!patternFile) {
       const built = buildPatternExpression();
       if (built.errorKey) {
@@ -5087,7 +5782,6 @@ form.addEventListener("submit", async event => {
     }
   } else {
     const fields = currentMode === "pair" ? ["first", "second"] : ["query"];
-    fields.forEach(id => document.getElementById(id).removeAttribute?.("aria-invalid"));
     const missing = fields.find(id => !document.getElementById(id).value.trim());
     if (missing) {
       failValidation(document.getElementById(missing), "error.empty");
@@ -5114,10 +5808,13 @@ form.addEventListener("submit", async event => {
           ? { item: nahfItem }
           : source === "ships"
             ? { database: shipsDatabase }
-            : {};
+            : source === "cbeta"
+              ? { sort: globalSortOrder() }
+              : {};
       return { source, answer: null, request: { ...body, ...extra, source, generation: version } };
     });
     run = beginSearchRun(version, lastAnswers);
+    globalThis.workspaceUI?.begin(run);
     setStatusKey("");
     renderAll();
     updateSelectionNotice();
@@ -5139,7 +5836,10 @@ form.addEventListener("submit", async event => {
   }
 });
 
-form.querySelectorAll("input[name=mode]").forEach(r => r.addEventListener("change", updateHint));
+form.querySelectorAll("input[name=mode]").forEach(r => r.addEventListener("change", () => {
+  clearSearchValidation();
+  updateHint();
+}));
 document.getElementById("pattern-scope")?.addEventListener("change", () => {
   syncPatternScopeWindow();
   if (patternFile) clearPatternFileState();
@@ -5161,15 +5861,24 @@ document.getElementById("pattern-toggle-exclusions")?.addEventListener("click", 
 });
 document.getElementById("pattern-exclusions")?.addEventListener("input", syncPatternExclusionCount);
 form.addEventListener("input", event => {
-  event.target?.removeAttribute?.("aria-invalid");
+  setSearchFieldInvalid(event.target, false);
 });
 const clearPatternFileOnInput = () => {
   if (patternFile) clearPatternFileState();
 };
 document.querySelector("#view-search .boxes.pattern")?.addEventListener("input", clearPatternFileOnInput);
 document.querySelector("#view-search .pattern-options")?.addEventListener("input", clearPatternFileOnInput);
+let patternPickSeq = 0;
 document.getElementById("pattern-file-pick")?.addEventListener("click", async () => {
-  const res = await api().pick_pattern_file?.(t("search.pattern.filetype"));
+  if (searchBusy) return;
+  const seq = ++patternPickSeq;
+  let res;
+  try {
+    res = await api().pick_pattern_file?.(t("search.pattern.filetype"));
+  } catch {
+    res = { error: "network" };
+  }
+  if (seq !== patternPickSeq || searchBusy) return;
   if (!res || res.cancelled) return;
   if (res.error) {
     terminalStatusKey = "";
@@ -5190,8 +5899,7 @@ document.getElementById("pattern-file-pick")?.addEventListener("click", async ()
   });
   document.querySelectorAll("#pattern-exclusions .pattern-exclusion-input")
     .forEach(input => { input.value = ""; });
-  document.querySelectorAll("#view-search .boxes.pattern input, #view-search .pattern-options input")
-    .forEach(el => el.removeAttribute?.("aria-invalid"));
+  clearSearchValidation();
   syncPatternExclusionCount();
   patternFile = { token: res.token, name: res.name, count: res.count };
   syncPatternFile();
@@ -5243,8 +5951,11 @@ async function exportSnapshots(request, report = setExportStatus) {
       report(errorText(code, res), { type: "error", code, payload: res, isError: true });
       return;
     }
-    const vars = { rows: res.rows, panels: res.panels, path: res.path };
-    report(t("export.done", vars), { type: "key", key: "export.done", vars, isError: false });
+    const done = {
+      type: "key", key: "export.done", vars: { rows: res.rows, panels: res.panels, path: res.path },
+      count: res.rows, isError: false,
+    };
+    report(exportStatusText(done), done);
   } catch {
     report(errorText("export_failed"), { type: "error", code: "export_failed", isError: true });
   } finally {
@@ -5281,6 +5992,546 @@ document.querySelectorAll(".clear").forEach(button => button.addEventListener("c
   clearSearchInput(button.previousElementSibling);
 }));
 
+let normSettingsState = null;
+let normBusy = false;
+let patternPresetsState = [];
+let patternPresetBusy = false;
+
+function setInlineStatus(el, text, isError = false) {
+  if (!el) return;
+  el.textContent = text || "";
+  el.classList.toggle("is-hidden", !text);
+  el.classList.toggle("is-error", Boolean(isError && text));
+}
+
+// Transfer focus before hiding the active control. An asynchronous response
+// must leave focus where the user moved it in the meantime.
+function handoffControlFocus(target, ...from) {
+  if (from.includes(document.activeElement)) target?.focus?.({ preventScroll: true });
+}
+
+function setPendingControl(control, pending) {
+  if (pending) control?.setAttribute("aria-disabled", "true");
+  else control?.removeAttribute?.("aria-disabled");
+}
+
+function syncNormalizationLabels() {
+  const nameEl = document.getElementById("norm-variants-name");
+  const clearBtn = document.getElementById("norm-variants-clear");
+  if (!nameEl) return;
+  const vt = normSettingsState?.variant_table || null;
+  if (vt) {
+    nameEl.textContent = t("norm.variants_active", {
+      id: vt.id,
+      version: vt.version,
+      count: numberText(vt.count || 0),
+    });
+    clearBtn?.classList.remove("is-hidden");
+  } else {
+    nameEl.textContent = t("norm.variants_none");
+    handoffControlFocus(document.getElementById("norm-variants-pick"), clearBtn);
+    clearBtn?.classList.add("is-hidden");
+  }
+}
+
+function applyNormalizationUIState(settings) {
+  normSettingsState = settings || null;
+  if (!settings) return;
+  const byId = id => document.getElementById(id);
+  if (byId("norm-variation-selectors")) byId("norm-variation-selectors").value = settings.variation_selectors || "keep";
+  if (byId("norm-whitespace")) byId("norm-whitespace").value = settings.whitespace || "keep";
+  if (byId("norm-line-breaks")) byId("norm-line-breaks").value = settings.line_breaks || "delete";
+  if (byId("norm-notes")) byId("norm-notes").value = settings.notes || "barrier";
+  if (byId("norm-note-open")) byId("norm-note-open").value = settings.note_open || "";
+  if (byId("norm-note-close")) byId("norm-note-close").value = settings.note_close || "";
+  syncNormalizationLabels();
+  if (settings.variants_missing) {
+    setInlineStatus(byId("norm-status"), t("norm.variants_missing"), true);
+  }
+}
+
+function normalizationBlocked() {
+  return normBusy || searchBusy || isLocalBusy();
+}
+
+function syncNormalizationButtons() {
+  const blocked = normalizationBlocked();
+  for (const id of ["norm-apply", "norm-reset", "norm-variants-pick", "norm-variants-clear"]) {
+    setPendingControl(document.getElementById(id), blocked);
+  }
+}
+
+async function commitNormalizationResponse(res) {
+  if (!res || res.error) {
+    setInlineStatus(
+      document.getElementById("norm-status"),
+      errorText(res?.error || "normalization_conflict", res),
+      true
+    );
+    if (normSettingsState) applyNormalizationUIState(normSettingsState);
+    return false;
+  }
+  if (res.library) library = res.library;
+  if (res.local) localState = res.local;
+  if (res.settings) applyNormalizationUIState(res.settings);
+  searchVersion += 1;
+  showLibrary();
+  updateSource();
+  setInlineStatus(document.getElementById("norm-status"), t("norm.saved"), false);
+  return true;
+}
+
+async function submitNormalizationForm() {
+  if (normalizationBlocked()) return;
+  const bridge = api();
+  if (typeof bridge.update_normalization_settings !== "function") return;
+  const byId = id => document.getElementById(id);
+  const payload = {
+    variation_selectors: byId("norm-variation-selectors")?.value || "keep",
+    whitespace: byId("norm-whitespace")?.value || "keep",
+    line_breaks: byId("norm-line-breaks")?.value || "delete",
+    notes: byId("norm-notes")?.value || "barrier",
+    note_open: byId("norm-note-open")?.value || "",
+    note_close: byId("norm-note-close")?.value || "",
+  };
+  normBusy = true;
+  syncNormalizationButtons();
+  try {
+    const res = await bridge.update_normalization_settings(payload);
+    await commitNormalizationResponse(res);
+  } catch {
+    setInlineStatus(byId("norm-status"), errorText("normalization_conflict"), true);
+  } finally {
+    normBusy = false;
+    syncNormalizationButtons();
+  }
+}
+
+function renderPatternPresets() {
+  const select = document.getElementById("pattern-preset-select");
+  if (!select) return;
+  const previous = select.value;
+  const opts = [];
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = t("search.pattern.preset_placeholder");
+  opts.push(placeholder);
+  for (const preset of patternPresetsState) {
+    const opt = document.createElement("option");
+    opt.value = preset.id;
+    opt.textContent = preset.name;
+    opts.push(opt);
+  }
+  select.replaceChildren(...opts);
+  if (previous && patternPresetsState.some(p => p.id === previous)) {
+    select.value = previous;
+  } else {
+    select.value = "";
+  }
+  syncPatternPresetButtons();
+}
+
+function syncPatternPresetButtons() {
+  const select = document.getElementById("pattern-preset-select");
+  const selected = Boolean(select?.value);
+  const loadBtn = document.getElementById("pattern-preset-load");
+  const delBtn = document.getElementById("pattern-preset-delete");
+  const saveToggle = document.getElementById("pattern-preset-save-toggle");
+  const saveConfirm = document.getElementById("pattern-preset-save-confirm");
+  if (!selected) handoffControlFocus(select, loadBtn, delBtn);
+  const pending = patternPresetBusy || searchBusy;
+  for (const control of [loadBtn, delBtn]) {
+    if (control) control.disabled = !selected;
+    setPendingControl(control, selected && pending);
+  }
+  setPendingControl(saveToggle, pending);
+  setPendingControl(saveConfirm, pending);
+}
+
+function showPresetSaveRow(show) {
+  const row = document.getElementById("pattern-preset-save-row");
+  if (!row) return;
+  const toggle = document.getElementById("pattern-preset-save-toggle");
+  const name = document.getElementById("pattern-preset-name");
+  if (!show) {
+    handoffControlFocus(toggle, name, document.getElementById("pattern-preset-save-confirm"),
+      document.getElementById("pattern-preset-save-cancel"));
+  }
+  row.classList.toggle("is-hidden", !show);
+  toggle?.setAttribute("aria-expanded", String(show));
+  if (show) name?.focus();
+}
+
+function captureCurrentPatternBuilder() {
+  const stepsEl = document.getElementById("pattern-builder-steps");
+  if (!stepsEl) return { steps: [], scope: "sentence", window: "" };
+  const exclByStepId = new Map();
+  if (typeof document.querySelectorAll === "function") {
+    document.querySelectorAll("#pattern-exclusions .pattern-exclusion-input").forEach(input => {
+      if (input.dataset?.stepId) exclByStepId.set(input.dataset.stepId, input);
+    });
+  }
+  const steps = [...stepsEl.querySelectorAll(".pattern-step")].map((step, index) => {
+    const stepId = step.dataset?.stepId || "";
+    const exclEl = (stepId && exclByStepId.get(stepId)) || document.getElementById(`pattern-exclusion-${index}`);
+    return {
+      term: step.querySelector(".pattern-term-input")?.value || "",
+      min: step.querySelector(".pattern-gap-min")?.value || "",
+      max: step.querySelector(".pattern-gap-max")?.value || "",
+      exclusion: exclEl?.value || "",
+    };
+  });
+  return {
+    steps,
+    scope: document.getElementById("pattern-scope")?.value || "sentence",
+    window: document.getElementById("pattern-window")?.value || "",
+  };
+}
+
+function applyPatternPreset(preset) {
+  if (!preset || !preset.builder?.steps?.length) return false;
+  const stepsEl = document.getElementById("pattern-builder-steps");
+  const exclElRoot = document.getElementById("pattern-exclusions");
+  if (!stepsEl) return false;
+  stepsEl.replaceChildren();
+  exclElRoot?.replaceChildren();
+  for (const entry of preset.builder.steps) {
+    const step = addPatternStep({ focus: false });
+    if (!step) continue;
+    const termIn = step.querySelector(".pattern-term-input");
+    const minIn = step.querySelector(".pattern-gap-min");
+    const maxIn = step.querySelector(".pattern-gap-max");
+    if (termIn) termIn.value = entry.term || "";
+    if (minIn) minIn.value = entry.min || "";
+    if (maxIn) maxIn.value = entry.max || "";
+    const stepId = step.dataset?.stepId || "";
+    const exclInput = stepId && exclElRoot
+      ? [...exclElRoot.querySelectorAll(".pattern-exclusion-input")].find(el => el.dataset?.stepId === stepId)
+      : null;
+    if (exclInput) exclInput.value = entry.exclusion || "";
+  }
+  syncPatternExclusionCount();
+  const scopeEl = document.getElementById("pattern-scope");
+  const winEl = document.getElementById("pattern-window");
+  if (scopeEl) scopeEl.value = preset.builder.scope || "sentence";
+  if (winEl) winEl.value = preset.builder.window ?? "";
+  syncPatternScopeWindow();
+  if (patternFile) clearPatternFileState();
+  return true;
+}
+
+async function savePatternPresetFromForm() {
+  if (patternPresetBusy || searchBusy) return;
+  const bridge = api();
+  if (typeof bridge.save_pattern_preset !== "function") return;
+  const statusEl = document.getElementById("pattern-preset-status");
+  const nameInput = document.getElementById("pattern-preset-name");
+  const name = (nameInput?.value || "").trim();
+  if (!name) {
+    setInlineStatus(statusEl, t("search.pattern.preset_empty"), true);
+    nameInput?.focus?.();
+    return;
+  }
+  const built = buildPatternExpression();
+  if (!built || built.errorKey || !built.expression) {
+    setInlineStatus(statusEl, t(built?.errorKey || "error.bad_preset"), true);
+    return;
+  }
+  patternPresetBusy = true;
+  syncPatternPresetButtons();
+  try {
+    const res = await bridge.save_pattern_preset({
+      name,
+      expression: built.expression,
+      builder: captureCurrentPatternBuilder(),
+    });
+    if (!res || res.error) {
+      setInlineStatus(statusEl, errorText(res?.error || "bad_preset", res), true);
+      return;
+    }
+    patternPresetsState = Array.isArray(res.presets) ? res.presets : [];
+    renderPatternPresets();
+    if (res.preset?.id && document.getElementById("pattern-preset-select")) {
+      document.getElementById("pattern-preset-select").value = res.preset.id;
+      syncPatternPresetButtons();
+    }
+    showPresetSaveRow(false);
+    if (nameInput) nameInput.value = "";
+    setInlineStatus(statusEl, t("search.pattern.preset_saved", { name }), false);
+  } catch {
+    setInlineStatus(statusEl, errorText("bad_preset"), true);
+  } finally {
+    patternPresetBusy = false;
+    syncPatternPresetButtons();
+  }
+}
+
+document.getElementById("norm-apply")?.addEventListener("click", () => submitNormalizationForm());
+document.getElementById("norm-reset")?.addEventListener("click", async () => {
+  if (normalizationBlocked()) return;
+  const bridge = api();
+  if (typeof bridge.update_normalization_settings !== "function") return;
+  normBusy = true;
+  syncNormalizationButtons();
+  try {
+    const res = await bridge.update_normalization_settings({
+      variation_selectors: "keep",
+      whitespace: "keep",
+      line_breaks: "delete",
+      notes: "barrier",
+      note_open: "",
+      note_close: "",
+      clear_variants: true,
+    });
+    await commitNormalizationResponse(res);
+  } finally {
+    normBusy = false;
+    syncNormalizationButtons();
+  }
+});
+document.getElementById("norm-variants-pick")?.addEventListener("click", async () => {
+  if (normalizationBlocked()) return;
+  const bridge = api();
+  if (typeof bridge.pick_normalization_variants !== "function") return;
+  normBusy = true;
+  syncNormalizationButtons();
+  try {
+    const res = await bridge.pick_normalization_variants(t("review.compare_variant_filetype"));
+    if (res?.cancelled) return;
+    await commitNormalizationResponse(res);
+  } finally {
+    normBusy = false;
+    syncNormalizationButtons();
+  }
+});
+document.getElementById("norm-variants-clear")?.addEventListener("click", async () => {
+  if (normalizationBlocked()) return;
+  const bridge = api();
+  if (typeof bridge.clear_normalization_variants !== "function") return;
+  normBusy = true;
+  syncNormalizationButtons();
+  try {
+    const res = await bridge.clear_normalization_variants();
+    await commitNormalizationResponse(res);
+  } finally {
+    normBusy = false;
+    syncNormalizationButtons();
+  }
+});
+document.getElementById("pattern-preset-select")?.addEventListener("change", () => {
+  syncPatternPresetButtons();
+});
+document.getElementById("pattern-preset-load")?.addEventListener("click", () => {
+  if (patternPresetBusy || searchBusy) return;
+  const select = document.getElementById("pattern-preset-select");
+  const preset = patternPresetsState.find(item => item.id === select?.value);
+  if (preset && applyPatternPreset(preset)) {
+    setInlineStatus(
+      document.getElementById("pattern-preset-status"),
+      t("search.pattern.preset_loaded", { name: preset.name }),
+      false
+    );
+  }
+});
+document.getElementById("pattern-preset-save-toggle")?.addEventListener("click", () => {
+  if (patternPresetBusy || searchBusy) return;
+  const row = document.getElementById("pattern-preset-save-row");
+  if (row) showPresetSaveRow(row.classList.contains("is-hidden"));
+});
+document.getElementById("pattern-preset-save-cancel")?.addEventListener("click", () => {
+  showPresetSaveRow(false);
+});
+document.getElementById("pattern-preset-save-row")?.addEventListener("keydown", event => {
+  if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    if (!event.repeat) showPresetSaveRow(false);
+  } else if (event.key === "Enter" && event.target === document.getElementById("pattern-preset-name")) {
+    event.preventDefault();
+    if (!event.repeat) return savePatternPresetFromForm();
+  }
+});
+document.getElementById("pattern-preset-save-confirm")?.addEventListener("click", () => savePatternPresetFromForm());
+document.getElementById("pattern-preset-delete")?.addEventListener("click", async () => {
+  if (patternPresetBusy || searchBusy) return;
+  const bridge = api();
+  const select = document.getElementById("pattern-preset-select");
+  const id = select?.value;
+  if (!id || typeof bridge.delete_pattern_preset !== "function") return;
+  const preset = patternPresetsState.find(item => item.id === id);
+  patternPresetBusy = true;
+  syncPatternPresetButtons();
+  try {
+    const res = await bridge.delete_pattern_preset(id);
+    if (!res || res.error) {
+      setInlineStatus(
+        document.getElementById("pattern-preset-status"),
+        errorText(res?.error || "bad_preset", res),
+        true
+      );
+      return;
+    }
+    patternPresetsState = Array.isArray(res.presets) ? res.presets : [];
+    renderPatternPresets();
+    setInlineStatus(
+      document.getElementById("pattern-preset-status"),
+      t("search.pattern.preset_deleted", { name: preset?.name || "" }),
+      false
+    );
+  } finally {
+    patternPresetBusy = false;
+    syncPatternPresetButtons();
+  }
+});
+
+async function loadNormalizationAndPresets() {
+  const bridge = api();
+  try {
+    if (typeof bridge.normalization_settings === "function") {
+      applyNormalizationUIState(await bridge.normalization_settings());
+    }
+    if (typeof bridge.pattern_presets === "function") {
+      const res = await bridge.pattern_presets();
+      patternPresetsState = Array.isArray(res?.presets) ? res.presets : [];
+      renderPatternPresets();
+    }
+  } catch { /* Non-fatal enhancement load failure leaves controls at defaults. */ }
+}
+
+const DEFAULT_CONTEXT_RADIUS = 1200;
+const STEP_CONTEXT_RADIUS = 2400;
+const MAX_CONTEXT_RADIUS = 20000;
+let activeContextState = null;
+let localContextSeq = 0;
+
+function clearLocalContextBody() {
+  const ids = ["local-context-title", "local-context-meta", "local-context-before", "local-context-match", "local-context-after"];
+  for (const id of ids) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = "";
+  }
+  document.getElementById("local-context-more-before")?.classList.add("is-hidden");
+  document.getElementById("local-context-more-after")?.classList.add("is-hidden");
+}
+
+function renderLocalContextView(data, state, { centerMatch = false } = {}) {
+  const byId = id => document.getElementById(id);
+  const titleEl = byId("local-context-title");
+  if (titleEl) titleEl.textContent = data.title || data.text_id || "";
+  const metaParts = [
+    data.source_id ? (typeof sourceName === "function" ? sourceName(data.source_id) : data.source_id) : "",
+    data.text_id || "",
+    data.work_source || "",
+    data.edition || "",
+    t("context.range", {
+      start: numberText((data.window_start || 0) + 1),
+      end: numberText(data.window_end || 0),
+      total: numberText(data.total_chars || 0),
+    }),
+  ].filter(Boolean);
+  const metaEl = byId("local-context-meta");
+  if (metaEl) metaEl.textContent = joinText(metaParts);
+
+  const beforeEl = byId("local-context-before");
+  const matchEl = byId("local-context-match");
+  const afterEl = byId("local-context-after");
+  if (beforeEl) beforeEl.textContent = data.before_text || "";
+  if (matchEl) matchEl.textContent = data.match_text || "";
+  if (afterEl) afterEl.textContent = data.after_text || "";
+
+  const canExpandBefore = Boolean(data.has_more_before) && state.beforeChars < MAX_CONTEXT_RADIUS;
+  const canExpandAfter = Boolean(data.has_more_after) && state.afterChars < MAX_CONTEXT_RADIUS;
+  const beforeBtn = byId("local-context-more-before");
+  const afterBtn = byId("local-context-more-after");
+  if (beforeBtn) {
+    if (!canExpandBefore) handoffControlFocus(byId("local-context-body"), beforeBtn);
+    beforeBtn.classList.toggle("is-hidden", !canExpandBefore);
+  }
+  if (afterBtn) {
+    if (!canExpandAfter) handoffControlFocus(byId("local-context-body"), afterBtn);
+    afterBtn.classList.toggle("is-hidden", !canExpandAfter);
+  }
+  const hitCap = (data.has_more_before && state.beforeChars >= MAX_CONTEXT_RADIUS)
+    || (data.has_more_after && state.afterChars >= MAX_CONTEXT_RADIUS);
+  setInlineStatus(
+    byId("local-context-status"),
+    hitCap ? t("context.cap_reached", { max: numberText(MAX_CONTEXT_RADIUS) }) : "",
+    false
+  );
+  if (centerMatch) matchEl?.scrollIntoView?.({ block: "center" });
+}
+
+async function fetchLocalContext(state, { centerMatch = false } = {}) {
+  const bridge = api();
+  if (state.loading || typeof bridge.read_local_context !== "function") return;
+  state.loading = true;
+  const seq = ++localContextSeq;
+  const statusEl = document.getElementById("local-context-status");
+  const beforeBtn = document.getElementById("local-context-more-before");
+  const afterBtn = document.getElementById("local-context-more-after");
+  setPendingControl(beforeBtn, true);
+  setPendingControl(afterBtn, true);
+  setInlineStatus(statusEl, t("sources.loading"), false);
+  try {
+    const res = await bridge.read_local_context({
+      source_id: state.source_id,
+      snapshot_id: state.snapshot_id,
+      row_id: state.row_id,
+      before_chars: state.beforeChars,
+      after_chars: state.afterChars,
+    });
+    const dialog = document.getElementById("local-context-dialog");
+    if (seq !== localContextSeq || !dialog?.open) return;
+    if (!res || res.error) {
+      setInlineStatus(statusEl, errorText(res?.error || "local_context_unavailable", res), true);
+      return;
+    }
+    renderLocalContextView(res, state, { centerMatch });
+  } catch {
+    if (seq !== localContextSeq) return;
+    setInlineStatus(statusEl, errorText("local_context_unavailable"), true);
+  } finally {
+    state.loading = false;
+    if (seq === localContextSeq) {
+      setPendingControl(beforeBtn, false);
+      setPendingControl(afterBtn, false);
+    }
+  }
+}
+
+async function openLocalContext({ source_id, snapshot_id, row_id }) {
+  const dialog = document.getElementById("local-context-dialog");
+  if (!dialog) return;
+  clearLocalContextBody();
+  activeContextState = {
+    source_id,
+    snapshot_id,
+    row_id,
+    beforeChars: DEFAULT_CONTEXT_RADIUS,
+    afterChars: DEFAULT_CONTEXT_RADIUS,
+  };
+  if (!dialog.open && typeof dialog.showModal === "function") {
+    if (globalThis.openReadingPane?.()) dialog.show();
+    else dialog.showModal();
+  }
+  await fetchLocalContext(activeContextState, { centerMatch: true });
+}
+
+document.getElementById("local-context-more-before")?.addEventListener("click", () => {
+  if (!activeContextState || activeContextState.loading) return;
+  activeContextState.beforeChars = Math.min(MAX_CONTEXT_RADIUS, activeContextState.beforeChars + STEP_CONTEXT_RADIUS);
+  return fetchLocalContext(activeContextState);
+});
+document.getElementById("local-context-more-after")?.addEventListener("click", () => {
+  if (!activeContextState || activeContextState.loading) return;
+  activeContextState.afterChars = Math.min(MAX_CONTEXT_RADIUS, activeContextState.afterChars + STEP_CONTEXT_RADIUS);
+  return fetchLocalContext(activeContextState);
+});
+document.getElementById("local-context-dialog")?.addEventListener("close", () => {
+  localContextSeq += 1;
+  activeContextState = null;
+});
+
 // A failed start leaves every label empty if the catalog never arrived, so the
 // error card reuses the catalog when it exists and otherwise shows its keys.
 function showStartupError() {
@@ -5314,6 +6565,7 @@ function languageRow(code, name) {
   button.type = "button";
   button.className = "language-row";
   button.dataset.code = code;
+  button.setAttribute("lang", code);
   button.setAttribute("role", "radio");
   button.setAttribute("aria-checked", String(code === currentLanguage));
   button.tabIndex = code === currentLanguage ? 0 : -1;
@@ -5339,6 +6591,7 @@ function updateLanguageList() {
   languages.forEach(({ code, name }) => {
     const button = [...list.querySelectorAll(".language-row")].find(item => item.dataset.code === code);
     if (!button) return;
+    button.setAttribute("lang", code);
     button.setAttribute("aria-checked", String(code === currentLanguage));
     button.tabIndex = code === currentLanguage ? 0 : -1;
     const label = button.querySelector(".language-label");
@@ -5348,6 +6601,7 @@ function updateLanguageList() {
   });
 }
 let languageSaveRequestId = 0;
+let languageSaveQueue = Promise.resolve();
 async function chooseLanguage(code) {
   if (code === currentLanguage) return;
   const status = document.getElementById("language-status");
@@ -5363,7 +6617,14 @@ async function chooseLanguage(code) {
     const button = [...document.querySelectorAll("#language-list .language-row")]
       .find(item => item.dataset.code === code);
     button?.focus();
-    const saved = await api().save_language(code);
+    // Writes run one after another in the order the languages were applied,
+    // so the last language shown is the last one written; parallel writes can
+    // finish out of order and persist an earlier pick. Every applied pick is
+    // written, not only the newest: a later pick whose catalog fails never
+    // writes, and the language left on screen must still be the saved one.
+    const write = languageSaveQueue.then(() => api().save_language(code));
+    languageSaveQueue = write.catch(() => {});
+    const saved = await write;
     if (saveReqId !== languageSaveRequestId) return;
     if (!saved) throw new Error("language preference could not be saved");
   } catch (error) {
@@ -5402,16 +6663,22 @@ async function initialize() {
   void restoreSort();
   void loadHomeIcon();
   if (typeof loadWorkFinder === "function") void loadWorkFinder();
+  let reviewed = [];
   const [generation, loaded, locals, options] = await Promise.all([
-    api().search_generation(), api().library(), api().local_libraries(), api().source_options(),
+    api().search_generation(),
+    api().library(),
+    api().local_libraries(),
+    api().source_options(),
+    typeof api().docusky_reviewed === "function"
+      ? Promise.resolve(api().docusky_reviewed()).then(items => { reviewed = items || []; })
+      : Promise.resolve(),
   ]);
   searchVersion = Math.max(searchVersion, generation);
   library = loaded;
   localState = locals;
   applySourceOptions(options);
-  if (typeof api().docusky_reviewed === "function") {
-    for (const db of (await api().docusky_reviewed()) || []) reviewedDocusky.add(db);
-  }
+  if (typeof loadNormalizationAndPresets === "function") void loadNormalizationAndPresets();
+  for (const db of reviewed) reviewedDocusky.add(db);
   restoreSources();
   showLibrary();
   updateSource();

@@ -15,11 +15,11 @@ import re
 import threading
 import time
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from cpe.http import content_length
+from cpe.http import NoRedirectHandler, content_length, open_url
 from cpe.local.external import Download, DownloadControl, ExternalError, Unit
 
 BASE = "https://rise.mpiwg-berlin.mpg.de/api"
@@ -34,7 +34,6 @@ PB = "<pb />"
 UUID = r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"
 ADDRESS = re.compile(rf"({UUID})/({UUID})/([1-9][0-9]{{0,3}})")
 ALLOWED = (f"{BASE}/collections", f"{BASE}/resources", f"{BASE}/sections")
-TAG = re.compile(r"<[^>]*>")
 SEPARATOR = re.compile(r"<pb />|[ \t\r\n]+")
 
 
@@ -47,18 +46,21 @@ class Response:
 Transport = Callable[[str, float], Response]
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(
-        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
-    ) -> None:
-        # The fixed catalog and body endpoints must not redirect elsewhere.
-        return None
+# The fixed catalog and body endpoints must not redirect elsewhere.
+_NoRedirect = NoRedirectHandler
 
 
-def urllib_transport(url: str, timeout: float) -> Response:
+def urllib_transport(
+    url: str, timeout: float, control: DownloadControl | None = None
+) -> Response:
     request = urllib.request.Request(url, headers={"User-Agent": AGENT})
-    with urllib.request.build_opener(_NoRedirect()).open(
-        request, timeout=timeout
+    with open_url(
+        request,
+        timeout=timeout,
+        allowed_hosts=("rise.mpiwg-berlin.mpg.de",),
+        require_https=True,
+        max_redirects=0,
+        redirect_handler=_NoRedirect,
     ) as response:
         try:
             total = content_length(response.headers.get("Content-Length"), MAX_JSON)
@@ -69,6 +71,8 @@ def urllib_transport(url: str, timeout: float) -> Response:
         chunks: list[bytes] = []
         received = 0
         while True:
+            if control:
+                control.checkpoint()
             chunk = response.read(min(64 * 1024, MAX_JSON + 1 - received))
             if not chunk:
                 break
@@ -121,7 +125,10 @@ class RiseClient:
                     phase="requesting", received=0, total=0, requests=self.calls
                 )
             try:
-                answer = self.transport(url, self.timeout)
+                if self.transport is urllib_transport:
+                    answer = urllib_transport(url, self.timeout, control)
+                else:
+                    answer = self.transport(url, self.timeout)
             except (OSError, http.client.HTTPException):
                 if control:
                     control.checkpoint()
@@ -223,7 +230,9 @@ def _flatten(
     found: list[dict[str, Any]],
     seen: set[str],
 ) -> None:
-    for item in items:
+    stack: list[tuple[Any, str]] = [(item, parent) for item in reversed(items)]
+    while stack:
+        item, item_parent = stack.pop()
         if not isinstance(item, dict):
             raise ExternalError("external_format")
         uuid, name = item.get("uuid"), item.get("name")
@@ -243,14 +252,15 @@ def _flatten(
             {
                 "uuid": uuid,
                 "name": name,
-                "parent_uuid": parent,
+                "parent_uuid": item_parent,
                 "id": numeric,
             }
         )
         children = item.get("children", [])
         if not isinstance(children, list):
             raise ExternalError("external_format")
-        _flatten(children, uuid, found, seen)
+        for child in reversed(children):
+            stack.append((child, uuid))
 
 
 def _resource(
@@ -330,10 +340,26 @@ def _metadata(
     return result, answer.body, url
 
 
+def _tags(content: str) -> Iterator[str]:
+    """The matches of the regex `<[^>]*>` in `content`, found in linear time.
+
+    A tag runs from a `<` to the first `>` after it. When no `>` follows a `<`,
+    none follows any later `<` either, so the scan stops there. The regex
+    instead retries at every later `<` and scans to the end each time, which is
+    quadratic on server content with many `<` and no `>`.
+    """
+    position = 0
+    while (start := content.find("<", position)) >= 0:
+        end = content.find(">", start)
+        if end < 0:
+            return
+        yield content[start : end + 1]
+        position = end + 1
+
+
 def _unsupported(content: str) -> str:
     """Reason code for a unit this importer must not flatten."""
-    for match in TAG.finditer(content):
-        tag = match.group(0)
+    for tag in _tags(content):
         if tag == PB:
             continue
         if tag.startswith("<char"):

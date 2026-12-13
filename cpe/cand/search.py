@@ -6,7 +6,6 @@ retains bibliographic headings only. See docs/research/cand-search-window.md.
 
 from __future__ import annotations
 
-import http.client
 import re
 import threading
 import time
@@ -15,8 +14,9 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from typing import Any
 
-from cpe.http import content_length
+from cpe.http import NoRedirectHandler, RateLimitedSession, open_url
 
 BASE = "https://tool.hankeidou.jp/"
 SEARCH_URL = BASE + "cand/kanshi_search2.php"
@@ -130,6 +130,7 @@ def parse(raw: bytes, term: str) -> Fetched:
     page = _Results()
     try:
         page.feed(raw.decode("utf-8"))
+        page.close()
     except UnicodeError as error:
         raise CandError("search_layout") from error
     conditions = {line.strip() for line in "".join(page.conditions).splitlines()}
@@ -152,17 +153,7 @@ def parse(raw: bytes, term: str) -> Fetched:
     return Fetched(tuple(page.items), page.seen)
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: object,
-        code: int,
-        msg: str,
-        headers: object,
-        newurl: str,
-    ) -> None:
-        return None
+_NoRedirect = NoRedirectHandler
 
 
 class CandClient:
@@ -177,16 +168,56 @@ class CandClient:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.transport = transport
-        self.min_interval = max(1.0, min_interval)
+        self._lock = threading.Lock()
+        self._session = RateLimitedSession(
+            user_agent=AGENT,
+            max_bytes=MAX_BYTES,
+            cap_error=CandCapReached,
+            transport_error=CandError,
+            transport=transport,
+            min_interval=min_interval,
+            max_calls=max_calls,
+            timeout=timeout,
+            clock=clock,
+            sleep=sleep,
+            lock=self._lock,
+        )
+        self.min_interval = self._session.min_interval
         self.max_calls = max_calls
         self.timeout = timeout
         self.clock = clock
         self.sleep = sleep
-        self.calls = 0
-        self._last: float | None = None
-        self._lock = threading.Lock()
-        self._opener = (
-            urllib.request.build_opener(_NoRedirect()) if transport is None else None
+        self._opener: urllib.request.OpenerDirector | None = None
+
+    @property
+    def calls(self) -> int:
+        return self._session.calls
+
+    @calls.setter
+    def calls(self, value: int) -> None:
+        self._session.calls = value
+
+    def _send(
+        self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
+    ) -> bytes:
+        def _open(req: urllib.request.Request, timeout: float) -> Any:
+            if self._opener is not None:
+                return self._opener.open(req, timeout=timeout)
+            return open_url(
+                req,
+                timeout=timeout,
+                allowed_hosts=("tool.hankeidou.jp",),
+                require_https=True,
+                max_redirects=0,
+                redirect_handler=_NoRedirect,
+            )
+
+        return self._session.send(
+            request,
+            open_response=_open,
+            checkpoint=checkpoint,
+            lock=self._lock,
+            transport=self.transport,
         )
 
     def search(
@@ -217,41 +248,7 @@ class CandClient:
             },
             method="POST",
         )
-        with self._lock:
-            if self.calls >= self.max_calls:
-                raise CandCapReached
-            if checkpoint:
-                checkpoint()
-            if self._last is not None:
-                wait = self.min_interval - (self.clock() - self._last)
-                if wait > 0:
-                    self.sleep(wait)
-                    if checkpoint:
-                        checkpoint()
-            self._last = self.clock()
-            self.calls += 1
-            total: int | None = None
-            try:
-                if self.transport is not None:
-                    raw = self.transport(request, self.timeout)
-                else:
-                    assert self._opener is not None
-                    with self._opener.open(request, timeout=self.timeout) as response:
-                        total = content_length(
-                            response.headers.get("Content-Length"), MAX_BYTES
-                        )
-                        raw = response.read(MAX_BYTES + 1)
-            except (
-                OSError,
-                http.client.HTTPException,
-                ValueError,
-                OverflowError,
-            ) as error:
-                raise CandError("search_failed") from error
-            if len(raw) > MAX_BYTES:
-                raise CandError("search_large")
-            if total is not None and len(raw) != total:
-                raise CandError("search_failed")
-            if checkpoint:
-                checkpoint()
-            return parse(raw, term)
+        raw = self._send(request, checkpoint)
+        if checkpoint:
+            checkpoint()
+        return parse(raw, term)

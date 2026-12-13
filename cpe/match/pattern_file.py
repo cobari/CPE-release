@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cpe.match.dsl import Pattern, Slot, parse
+from cpe.match.dsl import DslError, Pattern, Slot, parse
 
 RULE_IDS = ("clause_boundary", "connective", "final_particle", "segment_end")
 
@@ -118,7 +118,14 @@ def from_mapping(entry: dict[str, Any], path: str = "<input>") -> PatternSpec:
         raise PatternFileError(f"{path}: pattern id must be a non-empty string")
     if not isinstance(expr, str):
         raise PatternFileError(f"{path}: {pattern_id}: pattern expr must be a string")
-    pattern = parse(expr)
+    try:
+        pattern = parse(expr)
+    except DslError as error:
+        # Kept a DslError so callers that catch it still do; the message gains
+        # the file and pattern id like the other entry errors here.
+        raise DslError(
+            error.rule, error.message, where=f"{path}: {pattern_id}"
+        ) from None
     diagnostics = []
     for item in _array(
         entry.get("diagnostics", []), path, f"{pattern_id}: diagnostics"

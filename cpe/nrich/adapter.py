@@ -21,7 +21,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from cpe.http import content_length
+from cpe.cancellation import pause
+from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
+from cpe.http import (
+    UnsafeRedirectError,
+    has_xml_dtd_or_entity,
+    open_url,
+    read_bounded_response,
+)
 
 API_URL = "https://portal.nrich.go.kr/kor/openapi.do"
 DATASET_IDX = "67"
@@ -124,8 +131,7 @@ def _page(raw: bytes, start: int, end: int) -> list[NrichRow]:
         raise NrichError(f"malformed XML UTF-8: {error}") from None
     if "\x00" in text:
         raise NrichError("malformed XML: NUL bytes are forbidden")
-    upper = text.upper()
-    if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
+    if has_xml_dtd_or_entity(text):
         raise NrichError("DOCTYPE and entity declarations are forbidden")
     try:
         root = ET.fromstring(text)
@@ -201,8 +207,11 @@ def _page(raw: bytes, start: int, end: int) -> list[NrichRow]:
     return rows
 
 
-class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+class SafeRedirectHandler(_HttpSafeRedirectHandler):
     """Only same-host HTTPS redirects are followed; everything else is rejected."""
+
+    def __init__(self) -> None:
+        super().__init__(allowed_hosts=("portal.nrich.go.kr",), require_https=True)
 
     def redirect_request(
         self,
@@ -214,19 +223,9 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         newurl: str,
     ) -> urllib.request.Request | None:
         try:
-            parts = urllib.parse.urlsplit(newurl)
-            port = parts.port
-        except ValueError:
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+        except UnsafeRedirectError:
             return None
-        if (
-            parts.scheme != "https"
-            or (parts.hostname or "").lower() != "portal.nrich.go.kr"
-            or parts.username
-            or parts.password
-            or port not in (None, 443)
-        ):
-            return None
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
@@ -237,18 +236,28 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
         headers={"User-Agent": AGENT},
     )
     try:
-        with urllib.request.build_opener(SafeRedirectHandler()).open(
-            request, timeout=timeout
+        with open_url(
+            request,
+            timeout=timeout,
+            allowed_hosts=("portal.nrich.go.kr",),
+            require_https=True,
+            redirect_handler=SafeRedirectHandler,
         ) as response:
-            total = content_length(response.headers.get("Content-Length"), MAX_BYTES)
-            data: bytes = response.read(MAX_BYTES + 1)
-    except (OSError, http.client.HTTPException, ValueError, OverflowError) as error:
+            return read_bounded_response(response, MAX_BYTES)
+    except OverflowError:
+        raise NrichError("response exceeded size limit") from None
+    except (OSError, http.client.HTTPException, ValueError) as error:
         raise NrichError(str(error)) from None
-    if len(data) > MAX_BYTES:
-        raise NrichError("response exceeded size limit")
-    if total is not None and len(data) != total:
-        raise NrichError("response length does not match Content-Length")
-    return data
+
+
+@dataclass
+class _Progress:
+    """Validated pages of an unfinished snapshot; never more than MAX_ROWS rows."""
+
+    rows: list[NrichRow] = field(default_factory=list)
+    seen: set[str] = field(default_factory=set)
+    pages: int = 0
+    stopped_short: bool = False
 
 
 @dataclass
@@ -265,6 +274,12 @@ class NrichClient:
     _last: float | None = field(default=None, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _snapshot: Snapshot | None = field(default=None, repr=False)
+    _progress: _Progress | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
+        # value would send requests to the provider faster than that spacing.
+        self.min_interval = max(1.0, self.min_interval)
 
     def snapshot(self, checkpoint: Callable[[], None] | None = None) -> Snapshot:
         with self._lock:
@@ -272,12 +287,12 @@ class NrichClient:
                 checkpoint()
             if self._snapshot is not None:
                 return self._snapshot
-            rows: list[NrichRow] = []
-            seen: set[str] = set()
-            pages = 0
-            stopped_short = False
-            capped = False
-            while len(rows) < MAX_ROWS:
+            # Pages already paid for by a cancelled or failed attempt; the
+            # next attempt continues after them instead of from row 1.
+            progress = self._progress
+            if progress is None:
+                progress = self._progress = _Progress()
+            while not progress.stopped_short and len(progress.rows) < MAX_ROWS:
                 if checkpoint:
                     checkpoint()
                 if self.calls >= self.max_calls:
@@ -286,12 +301,12 @@ class NrichClient:
                 if self._last is not None:
                     wait = self.min_interval - (self.clock() - self._last)
                 if wait > 0:
-                    self.sleep(wait)
+                    pause(wait, self.sleep, checkpoint)
                 if checkpoint:
                     checkpoint()
                 self._last = self.clock()
                 self.calls += 1
-                start = len(rows) + 1
+                start = len(progress.rows) + 1
                 end = min(start + PAGE_ROWS - 1, MAX_ROWS)
                 try:
                     raw = self.transport(
@@ -303,29 +318,38 @@ class NrichClient:
                         },
                         self.timeout,
                     )
-                except (OSError, http.client.HTTPException, ValueError) as error:
+                except (
+                    OSError,
+                    http.client.HTTPException,
+                    ValueError,
+                    OverflowError,
+                ) as error:
                     raise NrichError(str(error)) from None
-                if checkpoint:
-                    checkpoint()
                 page = _page(raw, start, end)
+                if any(row.stable_id in progress.seen for row in page):
+                    # The server's paging no longer matches the stored pages
+                    # (rows moved between requests), so none of them is kept.
+                    self._progress = None
+                    raise NrichError("duplicate stable identity across pages")
+                # A page is stored only whole and validated, and before the
+                # checkpoint, so a cancel here does not discard a paid call.
+                progress.seen.update(row.stable_id for row in page)
+                progress.rows.extend(page)
+                progress.pages += 1
+                progress.stopped_short = len(page) < end - start + 1
                 if checkpoint:
                     checkpoint()
-                pages += 1
-                if not page:
-                    stopped_short = True
-                    break
-                for row in page:
-                    if row.stable_id in seen:
-                        raise NrichError("duplicate stable identity across pages")
-                    seen.add(row.stable_id)
-                rows.extend(page)
-                if len(page) < end - start + 1:
-                    stopped_short = True
-                    break
-            if len(rows) >= MAX_ROWS:
-                capped = True
             if checkpoint:
                 checkpoint()
-            snapshot = Snapshot(tuple(rows), pages, stopped_short, capped)
+            # Completeness comes only from a finished page sequence: a short or
+            # empty last page, or the row cap. An interrupted attempt raised
+            # above and never builds a Snapshot from its stored pages.
+            snapshot = Snapshot(
+                tuple(progress.rows),
+                progress.pages,
+                progress.stopped_short,
+                len(progress.rows) >= MAX_ROWS,
+            )
             self._snapshot = snapshot
+            self._progress = None
             return snapshot

@@ -6,7 +6,7 @@ import bisect
 import csv
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from functools import cache
+from functools import lru_cache
 from pathlib import Path
 
 from cpe.match import segment as seg
@@ -98,9 +98,16 @@ COLUMNS = (
 )
 
 
+MARKUP = "【】〖〗\\"
+
+
 def display(text: str) -> str:
     """Text as shown to the researcher: line breaks are layout, not shown."""
     return text.replace("\r", "").replace("\n", "")
+
+
+def _display_escape(text: str) -> str:
+    return escape(display(text))
 
 
 def hidden_spans(normalized: NormalizedText) -> tuple[tuple[int, int], ...]:
@@ -113,21 +120,39 @@ def hidden_spans(normalized: NormalizedText) -> tuple[tuple[int, int], ...]:
     return tuple(sorted((start, end) for _, start, end in found))
 
 
+def _hidden_range(hidden: Spans, start: int, end: int) -> tuple[int, int]:
+    """Slice bounds `(first, last)` of `hidden` spans overlapping `[start, end)`."""
+    if not hidden or start >= end:
+        return 0, 0
+    first = bisect.bisect_right(hidden, (start, start))
+    while first > 0 and hidden[first - 1][1] > start:
+        first -= 1
+    last = bisect.bisect_left(hidden, (end, 0))
+    return first, last
+
+
 def shown(reference: str, start: int, end: int, hidden: Spans = ()) -> str:
     """`reference[start:end]` as shown: hidden spans and line breaks left out.
 
     `hidden` must be sorted and non-overlapping, as `hidden_spans` returns it.
     """
-    parts = []
+    if start >= end:
+        return ""
+    if not hidden:
+        return display(reference[start:end])
+    first, last = _hidden_range(hidden, start, end)
+    if first >= last:
+        return display(reference[start:end])
+    parts: list[str] = []
     cursor = start
-    first = bisect.bisect_right(hidden, start, key=lambda span: span[1])
-    last = bisect.bisect_left(hidden, end, key=lambda span: span[0])
     for span_start, span_end in hidden[first:last]:
         if span_end <= cursor or span_start >= end:
             continue
-        parts.append(reference[cursor:span_start])
+        if span_start > cursor:
+            parts.append(reference[cursor:span_start])
         cursor = min(span_end, end)
-    parts.append(reference[cursor:end])
+    if cursor < end:
+        parts.append(reference[cursor:end])
     return display("".join(parts))
 
 
@@ -174,26 +199,34 @@ def text_view(
     )
 
 
-def context(
-    view: TextView, norm_start: int, norm_end: int, src_start: int, src_end: int
-) -> tuple[str, str]:
-    """Source text before and after a segment, one sentence each way (spec 11).
+@dataclass(frozen=True)
+class ContextEdges:
+    """Where the context of a segment stops, for screens that draw their own edges.
 
-    Before: from the start of the sentence preceding the one that holds the
-    segment start, up to the segment. After: from the segment end through the
-    sentence following the one that holds its last code point, with the
-    boundary after it (delimiter and closing quotation marks, spec 3.2). Only
-    text the source holds is shown: at an edge of the obtained text there is
-    nothing more, and a truncated edge gets `…`.
+    ``start_edge``/``end_edge``: the context reaches a truncated start/end of the
+    obtained text, which is exactly when ``context`` adds `…` to a non-empty
+    ``before``/``after``. ``omitted_before``/``omitted_after``: whole sentences
+    of the text lie beyond the shown context and are left out of it.
     """
+
+    start_edge: bool = False
+    end_edge: bool = False
+    omitted_before: bool = False
+    omitted_after: bool = False
+
+
+def _context_bounds(
+    view: TextView, norm_start: int, norm_end: int, src_start: int, src_end: int
+) -> tuple[int, int, ContextEdges] | None:
     sentences = view.sentences
     if not sentences:
-        return "", ""
+        return None
     norm = view.normalized
     starts = view.starts
     first = max(bisect.bisect_right(starts, norm_start) - 1, 0)
     last = max(bisect.bisect_right(starts, max(norm_start, norm_end - 1)) - 1, 0)
-    opening = sentences[max(first - 1, 0)]
+    opening_index = max(first - 1, 0)
+    opening = sentences[opening_index]
     after_closing = min(last + 2, len(sentences))
     closing = sentences[after_closing - 1]
     begin = min(norm.src_start(opening.start), src_start)
@@ -203,19 +236,57 @@ def context(
         else len(norm.text)
     )
     finish = max(norm.src_end(stop), src_end)
+    edges = ContextEdges(
+        start_edge=opening.boundary_start == "truncated"
+        or (view.text_start == "truncated" and begin <= 0),
+        end_edge=closing.boundary_end == "truncated"
+        or (view.text_end == "truncated" and stop >= len(norm.text)),
+        omitted_before=opening_index > 0,
+        omitted_after=after_closing < len(sentences),
+    )
+    return begin, finish, edges
+
+
+def context_edges(
+    view: TextView, norm_start: int, norm_end: int, src_start: int, src_end: int
+) -> ContextEdges:
+    """The edges ``context`` reaches for the same segment, without its text."""
+    bounds = _context_bounds(view, norm_start, norm_end, src_start, src_end)
+    return ContextEdges() if bounds is None else bounds[2]
+
+
+def context(
+    view: TextView, norm_start: int, norm_end: int, src_start: int, src_end: int
+) -> tuple[str, str]:
+    before, after, _ = context_with_edges(
+        view, norm_start, norm_end, src_start, src_end
+    )
+    return before, after
+
+
+def context_with_edges(
+    view: TextView, norm_start: int, norm_end: int, src_start: int, src_end: int
+) -> tuple[str, str, ContextEdges]:
+    """Source text before and after a segment, one sentence each way (spec 11).
+
+    Before: from the start of the sentence preceding the one that holds the
+    segment start, up to the segment. After: from the segment end through the
+    sentence following the one that holds its last code point, with the
+    boundary after it (delimiter and closing quotation marks, spec 3.2). Only
+    text the source holds is shown: at an edge of the obtained text there is
+    nothing more, and a truncated edge gets `…`.
+    """
+    bounds = _context_bounds(view, norm_start, norm_end, src_start, src_end)
+    if bounds is None:
+        return "", "", ContextEdges()
+    begin, finish, edges = bounds
     before = escape(shown(view.reference, begin, src_start, view.hidden))
     after = escape(shown(view.reference, src_end, finish, view.hidden))
-    if before and (
-        opening.boundary_start == "truncated"
-        or (view.text_start == "truncated" and begin <= 0)
-    ):
+    if before and edges.start_edge:
         before = "…" + before
-    if after and (
-        closing.boundary_end == "truncated"
-        or (view.text_end == "truncated" and stop >= len(norm.text))
-    ):
+    if after and edges.end_edge:
         after = after + "…"
-    return before, after
+    return before, after, edges
 
 
 def row(
@@ -227,6 +298,8 @@ def row(
     paired: frozenset[tuple[int, int]] = frozenset(),
     hidden: Spans = (),
     around: tuple[str, str] = ("", ""),
+    *,
+    marked_segment: str | None = None,
 ) -> dict[str, str]:
     open_slot = result.open_slot
     values: dict[str, str] = {column: "" for column in COLUMNS}
@@ -241,7 +314,11 @@ def row(
         pattern_id=result.pattern_id,
         pattern=result.pattern,
         context_before=around[0],
-        segment=segment_display(result, reference, paired, hidden),
+        segment=(
+            segment_display(result, reference, paired, hidden)
+            if marked_segment is None
+            else marked_segment
+        ),
         context_after=around[1],
         alt_count=str(result.alt_count),
         title=title,
@@ -294,7 +371,80 @@ def segment_display(
     return text
 
 
-MARKUP = "【】〖〗\\"
+def render_marked(
+    reference: str,
+    start: int,
+    end: int,
+    marks: Sequence[tuple[int, int, str, str]],
+    hidden: Spans = (),
+) -> str:
+    """Render `reference[start:end]` with sorted non-overlapping marked spans.
+
+    Each mark is `(span_start, span_end, opening, closing)`. Hidden spans and
+    line breaks are left out, and source markup characters are escaped while
+    walking `hidden` once across all slices.
+    """
+    if not marks:
+        if start >= end:
+            return ""
+        if not hidden:
+            return _display_escape(reference[start:end])
+        return escape(shown(reference, start, end, hidden))
+    if hidden:
+        low = min(start, marks[0][0])
+        high = max(end, marks[-1][1])
+        first, last = _hidden_range(hidden, low, high)
+    else:
+        first = last = 0
+    if first >= last:
+        parts: list[str] = []
+        cursor = start
+        for span_start, span_end, opening, closing in marks:
+            if span_start > cursor:
+                parts.append(_display_escape(reference[cursor:span_start]))
+            parts.append(opening)
+            if span_end > span_start:
+                parts.append(_display_escape(reference[span_start:span_end]))
+            parts.append(closing)
+            cursor = span_end
+        if end > cursor:
+            parts.append(_display_escape(reference[cursor:end]))
+        return "".join(parts)
+
+    parts = []
+    hidden_index = first
+
+    def emit(slice_start: int, slice_end: int) -> None:
+        nonlocal hidden_index
+        if slice_start >= slice_end:
+            return
+        while hidden_index < last and hidden[hidden_index][1] <= slice_start:
+            hidden_index += 1
+        cursor = slice_start
+        index = hidden_index
+        while index < last:
+            h_start, h_end = hidden[index]
+            if h_start >= slice_end:
+                break
+            if h_end > cursor:
+                if h_start > cursor:
+                    parts.append(_display_escape(reference[cursor:h_start]))
+                cursor = h_end if h_end < slice_end else slice_end
+            index += 1
+        if cursor < slice_end:
+            parts.append(_display_escape(reference[cursor:slice_end]))
+        while hidden_index < last and hidden[hidden_index][1] <= slice_end:
+            hidden_index += 1
+
+    cursor = start
+    for span_start, span_end, opening, closing in marks:
+        emit(cursor, span_start)
+        parts.append(opening)
+        emit(span_start, span_end)
+        parts.append(closing)
+        cursor = span_end
+    emit(cursor, end)
+    return "".join(parts)
 
 
 def mark_terms(
@@ -318,33 +468,37 @@ def mark_terms(
     is any occurrence inside a hidden span.
     """
     strong_spans = _merge(span for span in strong if start <= span[0] < end)
-    first_hidden = bisect.bisect_right(hidden, start, key=lambda span: span[1])
-    last_hidden = bisect.bisect_left(hidden, end, key=lambda span: span[0])
-    overlaps = _merge([*strong_spans, *hidden[first_hidden:last_hidden]])
+    first_hidden, last_hidden = _hidden_range(hidden, start, end)
+    overlaps = (
+        _merge([*strong_spans, *hidden[first_hidden:last_hidden]])
+        if strong_spans or first_hidden < last_hidden
+        else []
+    )
+    overlap_ends = [item[1] for item in overlaps]
+    n_overlaps = len(overlaps)
     weak: set[tuple[int, int]] = set()
     body = reference[start:end]
     for literal in literals:
+        lit_len = len(literal)
+        overlap_idx = 0
         index = body.find(literal)
         while index >= 0:
-            span = (start + index, start + index + len(literal))
-            index_after = bisect.bisect_right(
-                overlaps, span[0], key=lambda item: item[1]
-            )
-            if index_after == len(overlaps) or overlaps[index_after][0] >= span[1]:
-                weak.add(span)
+            span_start = start + index
+            span_end = span_start + lit_len
+            if n_overlaps:
+                overlap_idx = bisect.bisect_right(overlap_ends, span_start, overlap_idx)
+                if overlap_idx == n_overlaps or overlaps[overlap_idx][0] >= span_end:
+                    weak.add((span_start, span_end))
+            else:
+                weak.add((span_start, span_end))
             index = body.find(literal, index + 1)
-    marks = [(s, e, True) for s, e in strong_spans]
-    marks += [(s, e, False) for s, e in _merge(weak)]
-    parts = []
-    cursor = start
-    for span_start, span_end, is_strong in sorted(marks):
-        opening, closing = ("【", "】") if is_strong else ("〖", "〗")
-        parts.append(escape(shown(reference, cursor, span_start, hidden)))
-        inner = shown(reference, span_start, span_end, hidden)
-        parts.append(opening + escape(inner) + closing)
-        cursor = span_end
-    parts.append(escape(shown(reference, cursor, end, hidden)))
-    return "".join(parts)
+    marks: list[tuple[int, int, str, str]] = [
+        (s, e, "【", "】") for s, e in strong_spans
+    ]
+    if weak:
+        marks.extend((s, e, "〖", "〗") for s, e in _merge(weak))
+        marks.sort()
+    return render_marked(reference, start, end, marks, hidden)
 
 
 def _merge(spans: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -359,12 +513,14 @@ def _merge(spans: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
 
 def escape(text: str) -> str:
     """Source markup characters preceded by a backslash (spec 11)."""
-    if not any(c in text for c in MARKUP):
-        return text
-    return "".join("\\" + c if c in MARKUP else c for c in text)
+    # Escape existing backslashes before inserting new ones.
+    text = text.replace("\\", "\\\\")
+    for char in MARKUP[:-1]:
+        text = text.replace(char, "\\" + char)
+    return text
 
 
-@cache
+@lru_cache(maxsize=256)
 def first_internal_slot(pattern: str) -> str | None:
     """Name of the pattern's first internal slot, or None without one."""
     return next(
@@ -377,7 +533,7 @@ def first_internal_slot(pattern: str) -> str | None:
     )
 
 
-@cache
+@lru_cache(maxsize=256)
 def pattern_literals(pattern: str) -> tuple[str, ...]:
     """Every option of every fixed element, from the parsed expression.
 
@@ -410,34 +566,44 @@ def write(
         paired.setdefault(key, set()).update(
             (hit.src.start, hit.src.end) for hit in result.fixed
         )
-    rows = [
-        row(
-            result,
-            views[result.text_id].reference,
-            run_id,
-            titles.get(result.text_id, ""),
-            (normalizations or {}).get(result.text_id, normalization),
-            frozenset(
-                paired[
-                    (
-                        result.text_id,
-                        result.pattern_id,
-                        result.segment.start,
-                        result.segment.end,
-                    )
-                ]
-            ),
-            views[result.text_id].hidden,
-            context(
-                views[result.text_id],
+    rows = []
+    previous_key = None
+    around = ("", "")
+    marked = ""
+    for result in results:
+        view = views[result.text_id]
+        segment_key = (
+            result.text_id,
+            result.pattern_id,
+            result.segment.start,
+            result.segment.end,
+        )
+        # Consecutive placements share the union of their marked spans. Use
+        # exact source bounds and edge labels even when normalized bounds agree.
+        render_key = (segment_key, result.segment, result.segment_src, result.pattern)
+        if render_key != previous_key:
+            paired_spans = frozenset(paired[segment_key])
+            around = context(
+                view,
                 result.segment.start,
                 result.segment.end,
                 result.segment_src.start,
                 result.segment_src.end,
-            ),
+            )
+            marked = segment_display(result, view.reference, paired_spans, view.hidden)
+            previous_key = render_key
+        rows.append(
+            row(
+                result,
+                view.reference,
+                run_id,
+                titles.get(result.text_id, ""),
+                (normalizations or {}).get(result.text_id, normalization),
+                hidden=view.hidden,
+                around=around,
+                marked_segment=marked,
+            )
         )
-        for result in results
-    ]
     # utf-8-sig writes the BOM that lets Excel detect UTF-8 (plan 9).
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(

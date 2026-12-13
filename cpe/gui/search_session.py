@@ -9,21 +9,20 @@ revision. No later offset is requested and no provider-wide end is claimed.
 from __future__ import annotations
 
 import copy
-import math
 import threading
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 
 from cpe.gui import online
+from cpe.gui.sort_scope import SORTS, date_coverage, era_year
 from cpe.itkc import adapter
 from cpe.match.engine import Settings
 
 TOTAL_COLLECTIONS = len(adapter.COLLECTIONS)
 PAGE_ROWS = 100
 GROUPS = ("likely", "less")
-SORTS = ("source", "era", "era-desc")
 
 
 @dataclass(frozen=True)
@@ -34,6 +33,14 @@ class Snapshot:
     less: tuple[dict[str, Any], ...]
     source: tuple[dict[str, Any], ...]
     state: str
+    coverage: dict[str, Any] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        # A revision's rows never change after publication (readers deep-copy
+        # them), so their date coverage is derived once here instead of on
+        # every page() and metadata() call. Mutating a published row in place
+        # would leave this count stale.
+        object.__setattr__(self, "coverage", date_coverage(self.likely, self.less))
 
 
 def _decorate_rows(
@@ -49,16 +56,6 @@ def _decorate_rows(
     return likely, less
 
 
-def _era_year(row: dict[str, Any]) -> int | float | None:
-    era = row.get("era")
-    if not isinstance(era, dict):
-        return None
-    year = era.get("year")
-    if isinstance(year, bool) or not isinstance(year, (int, float)):
-        return None
-    return year if math.isfinite(year) else None
-
-
 def sorted_rows(rows: Sequence[dict[str, Any]], order: str) -> list[dict[str, Any]]:
     """Source order is stable; era orders put unknown years last in both directions."""
     if order == "source":
@@ -67,7 +64,7 @@ def sorted_rows(rows: Sequence[dict[str, Any]], order: str) -> list[dict[str, An
 
     def key(item: tuple[int, dict[str, Any]]) -> tuple[int, float, int]:
         index, row = item
-        year = _era_year(row)
+        year = era_year(row)
         if year is None:
             return 1, 0.0, index
         return 0, direction * year, index
@@ -114,6 +111,8 @@ class ItkcSearchSession:
     def cancel(self) -> None:
         with self._snapshot_lock:
             self._cancelled.set()
+            self._state = "cancelled"
+            self._error = "search_cancelled"
 
     @property
     def revision(self) -> int:
@@ -152,6 +151,7 @@ class ItkcSearchSession:
             "next_collection": self._next_collection(snapshot.completed),
             "source": {"name": "itkc", "collections": collections},
             "counts": {"likely": len(snapshot.likely), "less": len(snapshot.less)},
+            **copy.deepcopy(snapshot.coverage),
             "warnings": [],
         }
         if current and self._error and state == "failed":
@@ -164,6 +164,7 @@ class ItkcSearchSession:
 
     def _cancel_metadata_locked(self) -> dict[str, Any]:
         with self._snapshot_lock:
+            self._cancelled.set()
             self._state = "cancelled"
             self._error = "search_cancelled"
             return self._metadata_for(self._current_snapshot(), current=True)
@@ -212,6 +213,7 @@ class ItkcSearchSession:
             try:
                 self._checkpoint()
             except InterruptedError:
+                self._cancelled.set()
                 self._state = "cancelled"
                 self._error = "search_cancelled"
                 return self._metadata_for(self._current_snapshot(), current=True)
@@ -248,8 +250,14 @@ class ItkcSearchSession:
             with self._snapshot_lock:
                 if not self._current_generation(generation):
                     self._cancelled.set()
+                    self._state = "cancelled"
+                    self._error = "search_cancelled"
                     return self._metadata_for(self._current_snapshot(), current=True)
-                if self._cancelled.is_set() or self._completed >= TOTAL_COLLECTIONS:
+                if (
+                    self._cancelled.is_set()
+                    or self._state == "cancelled"
+                    or self._completed >= TOTAL_COLLECTIONS
+                ):
                     return self._metadata_for(self._current_snapshot(), current=True)
             return self._step_locked()
         finally:

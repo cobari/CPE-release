@@ -14,7 +14,6 @@ between starts, has a session cap and a response-size cap, and stores nothing.
 from __future__ import annotations
 
 import html
-import http.client
 import re
 import threading
 import time
@@ -23,7 +22,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from cpe.http import open_url
+from cpe.http import RateLimitedSession, open_url
 
 SEARCH_URL = "https://sillok.history.go.kr/search/searchResultList.do"
 VIEW_URL = "https://sillok.history.go.kr/record/recordView.do?id="
@@ -33,7 +32,7 @@ AGENT = "classic-pattern-explorer (research tool; personal non-commercial use)"
 
 Transport = Callable[[urllib.request.Request, float], bytes]
 _TAG = re.compile(r"<[^>]+>")
-_COUNT_W = re.compile(r'name=["\']countW["\']\s+value=["\'](\d+)["\']')
+_COUNT_W = re.compile(r'name=["\']countW["\']\s+value=["\']([0-9]+)["\']')
 _RESULT = re.compile(
     r'<div class="result-box">\s*'
     r'<a href="javascript:goView\(\'([A-Za-z0-9_]+)\',\s*\d+\);" '
@@ -80,7 +79,13 @@ def parse(raw: bytes) -> Fetched:
     match = _COUNT_W.search(text)
     if not match:
         raise SillokError("search_result_layout")
-    total = int(match.group(1))
+    digits = match.group(1)
+    if len(digits) > 12:
+        raise SillokError("search_result_layout")
+    try:
+        total = int(digits)
+    except ValueError:
+        raise SillokError("search_result_layout") from None
     items: list[Item] = []
     for found in _RESULT.finditer(text):
         article_id, title, snippet = found.groups()
@@ -108,54 +113,62 @@ class SillokClient:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.transport = transport
-        self.min_interval = min_interval
+        self._lock = threading.Lock()
+        self._session = RateLimitedSession(
+            user_agent=AGENT,
+            max_bytes=MAX_RESPONSE_BYTES,
+            cap_error=SillokCapReached,
+            transport_error=SillokError,
+            transport=transport,
+            min_interval=min_interval,
+            max_calls=max_calls,
+            timeout=timeout,
+            clock=clock,
+            sleep=sleep,
+            lock=self._lock,
+        )
+        self.min_interval = self._session.min_interval
         self.max_calls = max_calls
         self.timeout = timeout
         self.clock = clock
         self.sleep = sleep
-        self.calls = 0
-        self._last: float | None = None
-        self._lock = threading.Lock()
+
+    @property
+    def calls(self) -> int:
+        return self._session.calls
+
+    @calls.setter
+    def calls(self, value: int) -> None:
+        self._session.calls = value
 
     def _send(
         self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
     ) -> bytes:
-        with self._lock:
-            if self.calls >= self.max_calls:
-                raise SillokCapReached
-            if checkpoint is not None:
-                checkpoint()
-            if self._last is not None:
-                wait = self.min_interval - (self.clock() - self._last)
-                if wait > 0:
-                    self.sleep(wait)
-                    if checkpoint is not None:
-                        checkpoint()
-            self._last = self.clock()
-            self.calls += 1
-            request.add_header("User-Agent", AGENT)
-            try:
-                if self.transport is not None:
-                    data = self.transport(request, self.timeout)
-                else:
-                    with open_url(
-                        request,
-                        timeout=self.timeout,
-                        allowed_hosts=("sillok.history.go.kr",),
-                        require_https=True,
-                    ) as answer:
-                        data = answer.read(MAX_RESPONSE_BYTES + 1)
-            except (OSError, http.client.HTTPException, ValueError) as error:
-                raise SillokError("search_failed") from error
-            if len(data) > MAX_RESPONSE_BYTES:
-                raise SillokError("search_large")
-            return data
+        return self._session.send(
+            request,
+            open_response=lambda req, timeout: open_url(
+                req,
+                timeout=timeout,
+                allowed_hosts=("sillok.history.go.kr",),
+                require_https=True,
+            ),
+            checkpoint=checkpoint,
+            lock=self._lock,
+            transport=self.transport,
+        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None
     ) -> Fetched:
         """One original-text query; at most the first page of results."""
-        if not term or len(term) > 100 or any(char in term for char in "\r\n"):
+        if (
+            not term
+            or len(term) > 100
+            or any(
+                ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF or ord(char) == 0x7F
+                for char in term
+            )
+        ):
             raise SillokError("search_query")
         fields = {
             "topSearchWord": term,

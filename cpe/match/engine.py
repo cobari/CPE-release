@@ -8,6 +8,7 @@ import itertools
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 from cpe.cancellation import Checkpoint
 from cpe.match import segment as seg
@@ -21,6 +22,7 @@ from cpe.match.pattern_file import (
 from cpe.match.result import (
     Adjacency,
     Boundary,
+    BoundaryRange,
     FixedHit,
     OpenSlotHit,
     Representative,
@@ -57,6 +59,17 @@ class Settings:
                     f"variant {key!r} -> {value!r} involves a delimiter"
                 )
 
+    def to_mapping(self) -> dict[str, Any]:
+        """Serialize settings with sorted delimiters and plain variant mappings."""
+        return {
+            "sentence_delimiters": sorted(self.sentence_delimiters),
+            "clause_delimiters": sorted(self.clause_delimiters),
+            "state_limit": self.state_limit,
+            "result_limit": self.result_limit,
+            "long_segment_threshold": self.long_segment_threshold,
+            "normalization": self.normalization.to_mapping(),
+        }
+
 
 @dataclass(frozen=True)
 class TextInput:
@@ -83,15 +96,35 @@ class TextInput:
         default_factory=dict, compare=False, repr=False, hash=False
     )
 
+    _segment_maxes: dict[frozenset[str], int] = field(
+        default_factory=dict, compare=False, repr=False, hash=False
+    )
+
+    def _ensure_segment_stats(self, delimiters: frozenset[str]) -> None:
+        if delimiters in self._segment_means:
+            return
+        segments = self.segments(delimiters)
+        if not segments:
+            self._segment_means[delimiters] = 0
+            self._segment_maxes[delimiters] = 0
+            return
+        total = 0
+        maximum = 0
+        for item in segments:
+            length = item.end - item.start
+            total += length
+            if length > maximum:
+                maximum = length
+        self._segment_means[delimiters] = total / len(segments)
+        self._segment_maxes[delimiters] = maximum
+
     def mean_segment_length(self, delimiters: frozenset[str]) -> float:
-        if delimiters not in self._segment_means:
-            segments = self.segments(delimiters)
-            self._segment_means[delimiters] = (
-                sum(item.end - item.start for item in segments) / len(segments)
-                if segments
-                else 0
-            )
+        self._ensure_segment_stats(delimiters)
         return self._segment_means[delimiters]
+
+    def max_segment_length(self, delimiters: frozenset[str]) -> int:
+        self._ensure_segment_stats(delimiters)
+        return self._segment_maxes[delimiters]
 
     def segments(self, delimiters: frozenset[str]) -> tuple[seg.Segment, ...]:
         """Reuse segmentation only within this unchanged text and edge policy."""
@@ -122,6 +155,9 @@ class _Branch:
     require_tail: bool = True
 
 
+_CACHE_SEGMENT_THRESHOLD = 4096
+
+
 @dataclass
 class _Search:
     """One pattern's search of one segment; branches share the budget (spec 8.1)."""
@@ -131,6 +167,27 @@ class _Search:
     segment_src: SourceSpan | None = None
     states: int = 0
     found: list[Result] = field(default_factory=list)
+    positions: dict[tuple[str, ...], tuple[list[int], list[tuple[int, str]], bool]] = (
+        field(default_factory=dict)
+    )
+    seen_options: set[tuple[str, ...]] = field(default_factory=set)
+
+
+@dataclass(frozen=True)
+class _EdgeLiterals:
+    single: frozenset[str]
+    longer: dict[str, tuple[str, ...]]
+
+    @classmethod
+    def prepare(cls, literals: Sequence[str], edge: int) -> _EdgeLiterals:
+        longer: dict[str, list[str]] = {}
+        for literal in literals:
+            if len(literal) > 1:
+                longer.setdefault(literal[edge], []).append(literal)
+        return cls(
+            frozenset(literal for literal in literals if len(literal) == 1),
+            {key: tuple(values) for key, values in longer.items()},
+        )
 
 
 @dataclass(frozen=True)
@@ -139,8 +196,13 @@ class PreparedPattern:
 
     pattern: Pattern
     heuristics: Heuristics
+    connectives: _EdgeLiterals
+    final_particles: _EdgeLiterals
     branches: tuple[_Branch, ...]
     canonical: str
+    min_lows: tuple[int, ...] = ()
+    max_spans: tuple[int, ...] = ()
+    first_options_reused: bool = False
 
 
 def prepare_pattern(spec: PatternSpec, options: Options) -> PreparedPattern:
@@ -156,12 +218,191 @@ def prepare_pattern(spec: PatternSpec, options: Options) -> PreparedPattern:
         branches.append(
             _Branch("adjacent", between, diagnostic, diagnostic.require_tail)
         )
+    num_between = len(pattern.between)
+    min_lows = tuple(
+        min(_distance_range(branch.between[i])[0] for branch in branches)
+        for i in range(num_between)
+    )
+    max_spans = tuple(
+        max(
+            _distance_range(branch.between[i])[1]
+            - _distance_range(branch.between[i])[0]
+            + 1
+            for branch in branches
+        )
+        for i in range(num_between)
+    )
+    first_options = pattern.fixed[0].options
+    first_options_reused = any(
+        element.options == first_options for element in pattern.fixed[1:]
+    )
     return PreparedPattern(
         pattern=pattern,
         heuristics=heuristics,
+        connectives=_EdgeLiterals.prepare(heuristics.connectives, 0),
+        final_particles=_EdgeLiterals.prepare(heuristics.final_particles, -1),
         branches=tuple(branches),
         canonical=spec.pattern.canonical(),
+        min_lows=min_lows,
+        max_spans=max_spans,
+        first_options_reused=first_options_reused,
     )
+
+
+def _segment_start(segment: seg.Segment) -> int:
+    return segment.start
+
+
+def _safe_prefilter_depth(
+    pattern: Pattern,
+    prepared: PreparedPattern,
+    seg_len: int,
+    state_limit: int,
+    *,
+    window: bool,
+) -> int:
+    """Largest fixed index `d` whose absence cannot exceed `state_limit`.
+
+    Skipping a segment missing `fixed[j]` (`j <= d`) drops states counted at
+    levels `0..j-1` across all branches. That is exact only when those worst-case
+    states cannot exceed `state_limit`; otherwise the segment could still emit
+    `state_budget`.
+    """
+    num_fixed = len(pattern.fixed)
+    if num_fixed <= 1:
+        return 0
+    num_branches = len(prepared.branches)
+    level_max = (
+        len(pattern.fixed[0].options)
+        if window
+        else seg_len * len(pattern.fixed[0].options)
+    )
+    prefix_states = level_max
+    depth = 0
+    for index in range(1, num_fixed):
+        if num_branches * prefix_states > state_limit:
+            break
+        depth = index
+        if index + 1 < num_fixed:
+            span = min(seg_len, prepared.max_spans[index - 1])
+            level_max *= span * len(pattern.fixed[index].options)
+            prefix_states += level_max
+    return depth
+
+
+def _containing_ordered(
+    text: str,
+    fixed: Sequence[Fixed],
+    min_lows: Sequence[int],
+    segments: Sequence[seg.Segment],
+    checkpoint: Checkpoint = None,
+) -> Iterator[int]:
+    """Indices, ascending, of segments holding `fixed[0..d]` in non-overlapping order.
+
+    Every omitted segment has no chain `p_0, ..., p_d` inside `[segment.start,
+    segment.end)` with `p_j >= p_{j-1} + len(opt_{j-1}) + min_lows[j-1]`.
+    `upcoming` stores each option's first occurrence at or after a position
+    `<= segment.start` (or `-1` if none, `-2` if not queried yet). Clamping
+    queries to `segment.end` keeps that invariant across non-overlapping segments.
+    """
+    if not segments:
+        return
+    upcoming: list[list[int]] = [[-2] * len(element.options) for element in fixed]
+    index = 0
+    num_segments = len(segments)
+    num_fixed = len(fixed)
+    while index < num_segments:
+        segment = segments[index]
+        seg_start = segment.start
+        seg_end = segment.end
+        search_start = seg_start
+        nearest = -1
+        for elem_idx in range(num_fixed):
+            options = fixed[elem_idx].options
+            elem_upcoming = upcoming[elem_idx]
+            query_start = search_start if search_start < seg_end else seg_end
+            best_end = -1
+            elem_nearest = -1
+            for opt_idx, literal in enumerate(options):
+                pos = elem_upcoming[opt_idx]
+                if pos == -2 or (0 <= pos < query_start):
+                    pos = elem_upcoming[opt_idx] = text.find(literal, query_start)
+                if pos < 0:
+                    continue
+                if search_start < seg_end and pos + len(literal) <= seg_end:
+                    end_pos = pos + len(literal)
+                    if best_end < 0 or end_pos < best_end:
+                        best_end = end_pos
+                elif elem_nearest < 0 or pos < elem_nearest:
+                    elem_nearest = pos
+            if best_end < 0:
+                nearest = elem_nearest
+                break
+            if elem_idx + 1 < num_fixed:
+                search_start = best_end + min_lows[elem_idx]
+        else:
+            yield index
+            index += 1
+            continue
+        if nearest < 0:
+            return
+        if checkpoint:
+            checkpoint()
+        index = max(
+            index + 1,
+            bisect.bisect_right(segments, nearest, key=_segment_start) - 1,
+        )
+
+
+def _segment_can_match(
+    text: str,
+    pattern: Pattern,
+    prepared: PreparedPattern,
+    segment: seg.Segment,
+    state_limit: int,
+    *,
+    window: bool,
+) -> bool:
+    """Whether `segment` holds `fixed[0..depth]` in order within safe depth."""
+    seg_start = segment.start
+    seg_end = segment.end
+    depth = _safe_prefilter_depth(
+        pattern, prepared, seg_end - seg_start, state_limit, window=window
+    )
+    if depth == 0:
+        return True
+    fixed = pattern.fixed
+    best_end = -1
+    if window:
+        for literal in fixed[0].options:
+            end_pos = seg_start + len(literal)
+            if end_pos <= seg_end and text.startswith(literal, seg_start, seg_end):
+                if best_end < 0 or end_pos < best_end:
+                    best_end = end_pos
+    else:
+        for literal in fixed[0].options:
+            pos = text.find(literal, seg_start, seg_end)
+            if pos >= 0:
+                end_pos = pos + len(literal)
+                if best_end < 0 or end_pos < best_end:
+                    best_end = end_pos
+    if best_end < 0:
+        return False
+    min_lows = prepared.min_lows
+    for elem_idx in range(1, depth + 1):
+        search_start = best_end + min_lows[elem_idx - 1]
+        if search_start >= seg_end:
+            return False
+        best_end = -1
+        for literal in fixed[elem_idx].options:
+            pos = text.find(literal, search_start, seg_end)
+            if pos >= 0:
+                end_pos = pos + len(literal)
+                if best_end < 0 or end_pos < best_end:
+                    best_end = end_pos
+        if best_end < 0:
+            return False
+    return True
 
 
 def match_text(
@@ -186,10 +427,23 @@ def match_text(
         text.halfwidth,
         prepared=text,
     )
+    num_fixed = len(pattern.fixed)
+    prefilter_depth = 0
+    is_window = pattern.scope.mode == "window"
     segments: Iterable[seg.Segment]
-    if pattern.scope.mode == "window":
+    if is_window:
         size = pattern.scope.window
         assert size is not None
+        window_depth = _safe_prefilter_depth(
+            pattern, prepared, size, settings.state_limit, window=True
+        )
+        # No window can match or hit a budget when a budget-safe fixed element
+        # is completely absent from the text.
+        if window_depth > 0 and any(
+            all(norm.text.find(opt) < 0 for opt in pattern.fixed[i].options)
+            for i in range(1, window_depth + 1)
+        ):
+            return []
         anchors = itertools.groupby(
             _occurrences(norm.text, pattern.fixed[0].options), key=lambda hit: hit[0]
         )
@@ -203,14 +457,44 @@ def match_text(
             if pattern.scope.mode == "sentence"
             else clause_delimiters(settings, text.punctuation, text.halfwidth)
         )
-        segments = text.segments(delimiters)
+        split = text.segments(delimiters)
+        max_len = text.max_segment_length(delimiters)
+        prefilter_depth = _safe_prefilter_depth(
+            pattern, prepared, max_len, settings.state_limit, window=False
+        )
+        # Skip segments missing fixed elements within the budget-safe depth:
+        # missing fixed[0] always returns [], and missing fixed[j] (j <= depth)
+        # cannot exceed state_limit before level j.
+        if prefilter_depth == 0:
+            indices = seg.containing(
+                norm.text, pattern.fixed[0].options, split, checkpoint
+            )
+        else:
+            indices = _containing_ordered(
+                norm.text,
+                pattern.fixed[: prefilter_depth + 1],
+                prepared.min_lows,
+                split,
+                checkpoint,
+            )
+        segments = (split[index] for index in indices)
 
     matcher = _Matcher(spec, prepared, text, settings, long_warning)
     matcher.checkpoint = checkpoint
+    check_per_segment = num_fixed > 1 and (is_window or prefilter_depth < num_fixed - 1)
     results: list[Result] = []
     for segment in segments:
         if checkpoint:
             checkpoint()
+        if check_per_segment and not _segment_can_match(
+            norm.text,
+            pattern,
+            prepared,
+            segment,
+            settings.state_limit,
+            window=is_window,
+        ):
+            continue
         results.extend(matcher.search(segment, prepared.branches))
     _set_alt_counts(results)
     return results
@@ -369,7 +653,38 @@ def long_segment_warning(
     return mean > settings.long_segment_threshold
 
 
-def assign_ids(results: Iterable[tuple[int, int, Result]]) -> list[Result]:
+def match_batches(
+    inputs: Iterable[TextInput],
+    specs: Sequence[PatternSpec],
+    prepared: Sequence[PreparedPattern],
+    settings: Settings,
+    checkpoint: Checkpoint = None,
+) -> Iterator[tuple[int, list[Result]]]:
+    """Yield nonempty input batches in spec 8.6 order across all patterns."""
+    start = 1
+    for index, text in enumerate(inputs):
+        if checkpoint:
+            checkpoint()
+        found: list[tuple[int, int, Result]] = []
+        for pattern_index, (spec, plan) in enumerate(zip(specs, prepared, strict=True)):
+            if checkpoint:
+                checkpoint()
+            matches = match_text(
+                spec, text, settings, checkpoint=checkpoint, prepared=plan
+            )
+            found.extend((index, pattern_index, result) for result in matches)
+            del matches
+        if found:
+            results = assign_ids(found, start=start)
+            del found
+            start += len(results)
+            yield index, results
+            del results
+
+
+def assign_ids(
+    results: Iterable[tuple[int, int, Result]], *, start: int = 1
+) -> list[Result]:
     """Sort `(input index, pattern index, result)` and number them (spec 8.6)."""
     ordered = sorted(
         results,
@@ -383,7 +698,7 @@ def assign_ids(results: Iterable[tuple[int, int, Result]]) -> list[Result]:
         ),
     )
     numbered = []
-    for rank, (_, _, result) in enumerate(ordered, start=1):
+    for rank, (_, _, result) in enumerate(ordered, start=start):
         result.result_id = f"r{rank:06d}"
         numbered.append(result)
     return numbered
@@ -443,22 +758,30 @@ class _Matcher:
     ) -> None:
         self.spec = spec
         self.pattern = prepared.pattern
-        self.heuristics = prepared.heuristics
+        self.prepared = prepared
         self.text = text
         self.norm = text.normalized
         self.settings = settings
+        self.clauses = clause_delimiters(settings, text.punctuation, text.halfwidth)
         self.barriers = self.norm.sorted_barriers
         self.long_warning = long_warning
         self.canonical = prepared.canonical
 
     def search(self, segment: seg.Segment, branches: Sequence[_Branch]) -> list[Result]:
+        search = _Search(segment, branches[0])
         if self.pattern.scope.mode == "window":
-            firsts = self._in_range(0, segment.start, segment.start, segment)
+            firsts = self._in_range_direct(0, segment.start, segment.start, segment)
         else:
-            firsts = self._in_range(0, segment.start, segment.end, segment)
+            firsts = self._in_range_direct(0, segment.start, segment.end, segment)
+            if firsts and self.prepared.first_options_reused:
+                options = self.pattern.fixed[0].options
+                search.positions[options] = (
+                    [position for position, _ in firsts],
+                    firsts,
+                    len(firsts) <= self.settings.state_limit,
+                )
         if not firsts:
             return []
-        search = _Search(segment, branches[0])
         try:
             for branch in branches:
                 search.branch = branch
@@ -474,10 +797,10 @@ class _Matcher:
             return [self._interruption(search, stop.reason)]
         return search.found
 
-    def _in_range(
+    def _in_range_direct(
         self, index: int, low: int, high: int, segment: seg.Segment
     ) -> list[tuple[int, str]]:
-        """Occurrences of element `index` starting in `[low, high]`, inside segment."""
+        """Direct bounded occurrence scan without touching the segment cache."""
         found = _occurrences(
             self.norm.text,
             self.pattern.fixed[index].options,
@@ -488,6 +811,56 @@ class _Matcher:
         # One extra candidate is enough to trigger the existing segment budget;
         # materializing the full occurrence list would bypass that memory guard.
         return list(itertools.islice(found, self.settings.state_limit + 1))
+
+    def _in_range(
+        self, index: int, low: int, high: int, search: _Search
+    ) -> list[tuple[int, str]]:
+        """Occurrences of element `index` starting in `[low, high]`, inside segment."""
+        segment = search.segment
+        if low < segment.start:
+            low = segment.start
+        if low > high or low >= segment.end:
+            return []
+        options = self.pattern.fixed[index].options
+        cached = search.positions.get(options)
+        if cached is None:
+            # On very long segments, wait until an option tuple is queried more
+            # than once so single-hit segments do not pay for a full-segment scan.
+            if (
+                segment.end - segment.start > _CACHE_SEGMENT_THRESHOLD
+                and options not in search.seen_options
+            ):
+                search.seen_options.add(options)
+                return self._in_range_direct(index, low, high, segment)
+            limit = self.settings.state_limit
+            hits = list(
+                itertools.islice(
+                    _occurrences(
+                        self.norm.text,
+                        options,
+                        segment.start,
+                        segment.end,
+                        segment.end,
+                    ),
+                    limit + 1,
+                )
+            )
+            cached = (
+                [position for position, _ in hits],
+                hits,
+                len(hits) <= limit,
+            )
+            search.positions[options] = cached
+        starts, hits, complete = cached
+        if not hits:
+            return []
+        # A truncated cache is complete only for positions strictly before its
+        # last hit (because multiple alt options may share that position).
+        if not complete and high >= starts[-1]:
+            return self._in_range_direct(index, low, high, segment)
+        lo = bisect.bisect_left(starts, low)
+        hi = bisect.bisect_right(starts, high)
+        return [] if lo >= hi else hits[lo:hi]
 
     def _count(self, search: _Search, added: int) -> None:
         previous = search.states
@@ -516,7 +889,7 @@ class _Matcher:
             element = search.branch.between[index - 1]
             low, high = _distance_range(element)
             candidates = self._in_range(
-                index, previous_end + low, previous_end + high, search.segment
+                index, previous_end + low, previous_end + high, search
             )
             self._count(search, len(candidates))
             anchor = placed[0][0]
@@ -576,15 +949,15 @@ class _Matcher:
         upper = observed
         forbidden_in_text = False
         for literal in open_slot.nots:
-            # Only occurrences ending by t can lower `upper` (never above t) or
-            # make the literal forbidden in this segment, so the search stops at t
+            # find(literal, b, t) returns only occurrences ending by t. One that
+            # ends later could neither lower `upper` (never above t) nor make the
+            # literal forbidden in this segment, so the search stops at t
             # instead of scanning the rest of the text for every placement.
             found = text.find(literal, b, t)
             if found >= 0:
                 # Ends from found + len(literal) on contain the literal.
                 upper = min(upper, found + len(literal) - 1)
-                if found + len(literal) <= t:
-                    forbidden_in_text = True
+                forbidden_in_text = True
         # A barrier exactly at t also blocks extension (spec 4.6): text added
         # after t would lie on the far side of it.
         could_extend = (
@@ -607,23 +980,35 @@ class _Matcher:
                 b,
                 ends,
                 segment.end,
-                self.heuristics,
-                clause_delimiters(
-                    self.settings, self.text.punctuation, self.text.halfwidth
-                ),
+                self.prepared,
+                self.clauses,
             )
         )
         b_start = Boundary(b, norm.src_start(b), norm.is_exact(b))
         return OpenSlotHit(
             name=open_slot.name,
             b_start=b_start,
-            ends=tuple(self._end(e) for e in ends),
+            ends=self._endpoints(ends),
             # An empty observable range maps like b_start (spec 1.7 "Roles"):
             # mapping it as an end could put it before b_start in the source.
             observed_end=b_start if observed == b else self._end(observed),
             truncated=segment.boundary_end == "truncated" and observed == segment.end,
             representatives=representatives,
         )
+
+    def _endpoints(self, ends: range) -> BoundaryRange | tuple[Boundary, ...]:
+        norm = self.norm
+        if (
+            len(ends) > 1
+            and ends[0] > 0
+            and (norm._identity_spans or norm._strict_units)
+        ):
+            # In strictly increasing unit spans, equal outer deltas prove
+            # that no deletion separates any two candidate endpoints.
+            offset = norm.src_end(ends[0]) - ends[0]
+            if norm.src_end(ends[-1]) - ends[-1] == offset:
+                return BoundaryRange(ends, offset)
+        return tuple(self._end(e) for e in ends)
 
     def _end(self, position: int) -> Boundary:
         norm = self.norm
@@ -741,49 +1126,128 @@ def _representatives(
     b: int,
     ends: range,
     t: int,
-    heuristics: Heuristics,
+    prepared: PreparedPattern,
     clause_delimiters: frozenset[str],
 ) -> list[tuple[int, str, tuple[str, ...]]]:
     """Up to three representative ends, ascending (spec 6.2)."""
     if not ends:
         return []
-    proposals: dict[str, list[int]] = {
-        "clause_boundary": [e for e in ends if e < t and text[e] in clause_delimiters],
-        "connective": [
-            e
-            for e in ends
-            if any(
-                text.startswith(c, e) and e + len(c) <= t
-                for c in heuristics.connectives
-            )
-        ],
-        "final_particle": [
-            e
-            for e in ends
-            if any(
-                e - len(f) >= b and text[e - len(f) : e] == f
-                for f in heuristics.final_particles
-            )
-        ],
-        "segment_end": [t] if t in ends else [],
-    }
+    connectives = prepared.connectives
+    particles = prepared.final_particles
+    conn_single = connectives.single
+    conn_longer = connectives.longer
+    part_single = particles.single
+    part_longer = particles.longer
+    order = prepared.heuristics.order
+
+    clause_hits: list[int] = []
+    conn_hits: list[int] = []
+    part_hits: list[int] = []
+    # At most two ends can already be taken when a rule selects its next end.
+    clause_left = 3 if (clause_delimiters and "clause_boundary" in order) else 0
+    conn_left = 3 if ((conn_single or conn_longer) and "connective" in order) else 0
+    part_left = 3 if ((part_single or part_longer) and "final_particle" in order) else 0
+    unsatisfied = (clause_left > 0) + (conn_left > 0) + (part_left > 0)
+
+    if unsatisfied:
+        for end in ends:
+            if end < t and (clause_left or conn_left):
+                following = text[end]
+                if clause_left and following in clause_delimiters:
+                    clause_hits.append(end)
+                    clause_left -= 1
+                    if clause_left == 0:
+                        unsatisfied -= 1
+                if conn_left:
+                    if following in conn_single:
+                        conn_hits.append(end)
+                        conn_left -= 1
+                        if conn_left == 0:
+                            unsatisfied -= 1
+                    elif conn_longer:
+                        opens = conn_longer.get(following)
+                        if opens is not None and text.startswith(opens, end, t):
+                            conn_hits.append(end)
+                            conn_left -= 1
+                            if conn_left == 0:
+                                unsatisfied -= 1
+            if part_left and end > b:
+                preceding = text[end - 1]
+                if preceding in part_single:
+                    part_hits.append(end)
+                    part_left -= 1
+                    if part_left == 0:
+                        unsatisfied -= 1
+                elif part_longer:
+                    closes = part_longer.get(preceding)
+                    if closes is not None and text.endswith(closes, b, end):
+                        part_hits.append(end)
+                        part_left -= 1
+                        if part_left == 0:
+                            unsatisfied -= 1
+            if unsatisfied == 0:
+                break
+
+    seg_hits = [t] if t in ends else []
     selected: dict[int, str] = {}
     progress = True
     while len(selected) < 3 and progress:
         progress = False
-        for rule in heuristics.order:
+        for rule in order:
             if len(selected) >= 3:
                 break
-            fresh = [e for e in proposals[rule] if e not in selected]
-            if fresh:
-                selected[fresh[0]] = rule
-                progress = True
+            if rule == "clause_boundary":
+                hits = clause_hits
+            elif rule == "connective":
+                hits = conn_hits
+            elif rule == "final_particle":
+                hits = part_hits
+            elif rule == "segment_end":
+                hits = seg_hits
+            else:
+                raise KeyError(rule)
+            for e in hits:
+                if e not in selected:
+                    selected[e] = rule
+                    progress = True
+                    break
     maximum = ends[-1]
     if len(selected) < 3 and maximum not in selected:
         selected[maximum] = "max_end"
-    output = []
+    output: list[tuple[int, str, tuple[str, ...]]] = []
     for e in sorted(selected):
-        rules = [rule for rule in heuristics.order if e in proposals[rule]]
+        rules: list[str] = []
+        following = text[e] if e < t else ""
+        preceding = text[e - 1] if e > b else ""
+        for rule in order:
+            if rule == "clause_boundary":
+                if following and following in clause_delimiters:
+                    rules.append(rule)
+            elif rule == "connective":
+                if following and (
+                    following in conn_single
+                    or (
+                        conn_longer
+                        and (opens := conn_longer.get(following)) is not None
+                        and text.startswith(opens, e, t)
+                    )
+                ):
+                    rules.append(rule)
+            elif rule == "final_particle":
+                if preceding and (
+                    preceding in part_single
+                    or (
+                        part_longer
+                        and (closes := part_longer.get(preceding)) is not None
+                        and text.endswith(closes, b, e)
+                    )
+                ):
+                    rules.append(rule)
+            elif rule == "segment_end":
+                if e == t:
+                    rules.append(rule)
+            else:
+                raise KeyError(rule)
         if e == maximum:
             rules.append("max_end")
         output.append((e, selected[e], tuple(rules)))

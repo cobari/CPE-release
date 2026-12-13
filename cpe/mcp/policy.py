@@ -7,7 +7,8 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
-from cpe.local.paths import is_directory_link, is_within
+from cpe.local.paths import is_directory_link, is_file_link, is_within
+from cpe.local.txt import BUNDLE_SUFFIX, MANIFEST_SUFFIX, manifest_path
 
 _WINDOWS_RESERVED = re.compile(
     r"^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$|CLOCK\$)(?:\..*)?$",
@@ -16,8 +17,8 @@ _WINDOWS_RESERVED = re.compile(
 _LIBRARY_SUFFIXES = (
     ".txt",
     ".md",
-    ".texts.jsonl",
-    ".manifest.toml",
+    BUNDLE_SUFFIX,
+    MANIFEST_SUFFIX,
     ".toml",
 )
 
@@ -201,13 +202,15 @@ class PathPolicy:
             *(host_path(path, allow_unc=True) for path in read_roots),
             *self.write_roots,
         ]
-        # An explicit text file includes its exact, conventionally named sidecar,
-        # never its whole parent. Keep the sidecar's lexical path: resolving an
-        # existing metadata symlink here would silently grant its outside target.
+        # An explicit non-bundle file includes its exact, conventionally named
+        # sidecar (matching cpe.local.txt.read), never its whole parent. Keep the
+        # sidecar's lexical path: resolving an existing metadata symlink here would
+        # silently grant its outside target.
         sidecars = [
-            path.with_name(path.name + ".manifest.toml")
+            manifest_path(path)
             for path in roots
-            if path.suffix.lower() in {".txt", ".md"} and not path.is_dir()
+            if not _safe_is_dir(path)
+            and not path.name.lower().endswith((BUNDLE_SUFFIX, MANIFEST_SUFFIX))
         ]
         self.read_roots = tuple(dict.fromkeys([*roots, *sidecars]))
         self._write_unc_roots = _unc_root_entries(self.write_roots, dir_only=True)
@@ -231,7 +234,7 @@ class PathPolicy:
             path = host_path(value, allow_unc=bool(unc_roots))
         roots = self.write_roots if write else self.read_roots
         if not any(
-            path == root or (root.is_dir() and path.is_relative_to(root))
+            path == root or (_safe_is_dir(root) and path.is_relative_to(root))
             for root in roots
         ):
             raise PolicyError("write_not_allowed" if write else "path_not_allowed")
@@ -251,32 +254,52 @@ class PathPolicy:
         except OSError:
             raise PolicyError("path_not_allowed") from None
         if not is_directory:
-            if root.name.lower().endswith((".txt", ".md")):
-                sidecar = root.with_name(root.name + ".manifest.toml")
+            raw = Path(value).expanduser()
+            # Metadata sidecars are never primary library inputs; allowing one
+            # here would let cpe.local.txt.read probe <name>.manifest.toml.
+            if root.name.lower().endswith(MANIFEST_SUFFIX) or raw.name.lower().endswith(
+                MANIFEST_SUFFIX
+            ):
+                raise PolicyError("path_not_allowed")
+            if not root.name.lower().endswith(BUNDLE_SUFFIX):
+                sidecar = manifest_path(root)
                 if sidecar.exists() or sidecar.is_symlink():
                     self.check(sidecar)
+                if raw != root and not raw.name.lower().endswith(BUNDLE_SUFFIX):
+                    raw_sidecar = manifest_path(raw)
+                    if raw_sidecar != sidecar and (
+                        raw_sidecar.exists() or raw_sidecar.is_symlink()
+                    ):
+                        self.check(raw_sidecar)
             return root
 
-        def prune(error: OSError) -> None:
-            raise PolicyError("path_not_allowed") from error
-
+        pending = [root]
         try:
-            for current, directories, files in os.walk(
-                root, followlinks=False, onerror=prune
-            ):
-                parent = Path(current)
-                directories[:] = [
-                    name
-                    for name in directories
-                    if not name.startswith(".")
-                    and not is_directory_link(parent / name)
-                    and is_within(root, parent / name)
-                ]
-                for name in files:
-                    if name.startswith("."):
-                        continue
-                    if name.lower().endswith(_LIBRARY_SUFFIXES):
-                        self.check(parent / name)
+            while pending:
+                parent = pending.pop()
+                with os.scandir(parent) as listing:
+                    for entry in listing:
+                        name = entry.name
+                        if name.startswith("."):
+                            continue
+                        path = parent / name
+                        if entry.is_dir():
+                            link_stat = entry.stat(follow_symlinks=False)
+                            if not is_directory_link(path, link_stat) and is_within(
+                                root, path
+                            ):
+                                if os.name == "nt" and _platform_component_problem(
+                                    name
+                                ):
+                                    raise PolicyError("path_not_allowed")
+                                pending.append(path)
+                            continue
+                        if not name.lower().endswith(_LIBRARY_SUFFIXES):
+                            continue
+                        if os.name == "nt" and _platform_component_problem(name):
+                            raise PolicyError("path_not_allowed")
+                        if is_file_link(entry, path):
+                            self.check(path)
         except (OSError, RuntimeError) as error:
             raise PolicyError("path_not_allowed") from error
         return root

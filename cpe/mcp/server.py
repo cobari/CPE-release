@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from threading import Event
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeVar
 
 import anyio
 from mcp.server import MCPServer
 from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field
 
+from cpe.gui.sort_scope import SortOrder
 from cpe.mcp.disclosure import DisclosurePolicy
 from cpe.mcp.evidence import RESEARCH_CONTEXT
+from cpe.mcp.onboarding import _FALLBACK_VERSION
 from cpe.mcp.response import (
     RESPONSE_LIMIT,
     bounded_result_payload,
+    response_limit_error,
     result_payload,
 )
 from cpe.mcp.service import SearchService
@@ -29,21 +33,19 @@ def _result(payload: dict[str, Any]) -> CallToolResult:
     size, envelope = bounded_result_payload(payload)
     if size > RESPONSE_LIMIT:
         envelope = result_payload(
-            {
-                "error": "response_limit",
-                "bytes": size,
-                "limit": RESPONSE_LIMIT,
-                **{
-                    key: payload[key]
-                    for key in ("search_id", "id", "job")
-                    if isinstance(payload.get(key), str) and len(payload[key]) <= 128
-                },
-            }
+            response_limit_error(payload, size=size, limit=RESPONSE_LIMIT)
         )
     return CallToolResult.model_validate(envelope)
 
 
 async def _search(service: SearchService, **arguments: Any) -> dict[str, Any]:
+    return await _search_call(service, partial(service.search_pattern, **arguments))
+
+
+T = TypeVar("T")
+
+
+async def _search_call(service: SearchService, function: Callable[..., T]) -> T:
     stopped = Event()
 
     def checkpoint() -> None:
@@ -55,7 +57,7 @@ async def _search(service: SearchService, **arguments: Any) -> dict[str, Any]:
         # the bounded worker finishes its current unit; it cannot publish a job
         # after observing cancellation. Each lease owns only its foreground guard.
         return await anyio.to_thread.run_sync(
-            partial(service.search_pattern, checkpoint=checkpoint, **arguments),
+            partial(function, checkpoint=checkpoint),
             abandon_on_cancel=True,
         )
     except BaseException:
@@ -79,9 +81,20 @@ def create_server(
     def present(payload: dict[str, Any]) -> CallToolResult:
         return _result(policy.present(payload))
 
+    def present_page(payload: dict[str, Any]) -> CallToolResult:
+        # Only for a payload a SearchService page call returned to this tool call:
+        # its rows are copies made for this response (SearchService._page_locked),
+        # so projecting them in place skips a second deep copy. A payload whose
+        # rows a snapshot or job still holds must use present().
+        return _result(policy.present(payload, owned_rows=True))
+
+    try:
+        cpe_version = version("classic-pattern-explorer")
+    except PackageNotFoundError:
+        cpe_version = _FALLBACK_VERSION
     server: MCPServer[Any] = MCPServer(
         "Classic Pattern Explorer",
-        version=version("classic-pattern-explorer"),
+        version=cpe_version,
         instructions=(
             "Search Literary Sinitic source text using CPE's shared GUI engine. "
             "Call list_sources and get_source_details before choosing a source. "
@@ -117,21 +130,24 @@ def create_server(
     @server.tool(annotations=local_read)
     async def list_sources() -> CallToolResult:
         """List this MCP server's sources, enabled state, scope and limitations."""
-        answer = await anyio.to_thread.run_sync(service.list_sources)
-        return present({**answer, "research_context": RESEARCH_CONTEXT})
+        return await anyio.to_thread.run_sync(
+            lambda: present(
+                {**service.list_sources(), "research_context": RESEARCH_CONTEXT}
+            )
+        )
 
     @server.tool(annotations=local_read)
     async def get_source_details(source_id: str) -> CallToolResult:
         """Read source metadata and limits; never fetch or invent a full article."""
-        return present(
-            await anyio.to_thread.run_sync(
-                partial(service.get_source_details, source_id)
-            )
+        return await anyio.to_thread.run_sync(
+            lambda: present(service.get_source_details(source_id))
         )
 
+    # Not read-only: each call publishes a new snapshot, and publishing may
+    # evict the least recently used one (SearchService._publish).
     @server.tool(
         annotations=ToolAnnotations(
-            read_only_hint=True,
+            read_only_hint=False,
             destructive_hint=False,
             idempotent_hint=False,
             open_world_hint=True,
@@ -145,7 +161,8 @@ def create_server(
         query: str = "",
         page_size: Annotated[int, Field(strict=True, ge=1, le=100)] = 20,
         options: dict[str, str] | None = None,
-        sort: Literal["source", "era", "era-desc"] | None = None,
+        sort: SortOrder | None = None,
+        sort_received: bool = False,
     ) -> CallToolResult:
         """Search one enabled source and retain a bounded, immutable result snapshot.
 
@@ -155,8 +172,22 @@ def create_server(
         opt-in and retain provider request caps. Follow next_cursor for more
         collected candidates, not more provider requests. Inspect warnings,
         omitted rows, source scope and counts before interpreting results.
+        sort sorts local results fully; CBETA/Sillok apply it on the provider
+        server (server_sort); other online rows keep provider order unless
+        sort_received=true sorts only the received sample (sort_scope.partial).
         """
-        return present(
+        effective_options: dict[str, str] | None
+        if workspace is not None:
+            _, default_options, default_sort = await anyio.to_thread.run_sync(
+                workspace.search_defaults
+            )
+            effective_options = {**default_options, **(options or {})}
+            effective_sort = sort or default_sort
+        else:
+            effective_options = options
+            effective_sort = sort or "source"
+        return await anyio.to_thread.run_sync(
+            present_page,
             await _search(
                 service,
                 source_id=source_id,
@@ -165,11 +196,10 @@ def create_server(
                 second=second,
                 query=query,
                 page_size=page_size,
-                options={**workspace.api.source_options(), **(options or {})}
-                if workspace
-                else options,
-                sort=sort or (workspace.api.saved_sort() if workspace else "source"),
-            )
+                options=effective_options,
+                sort=effective_sort,
+                sort_received=sort_received,
+            ),
         )
 
     @server.tool(annotations=local_read)
@@ -179,10 +209,12 @@ def create_server(
         This does not fetch more source pages or repeat analysis. Expired or
         evicted searches must be started again; never invent missing results.
         """
-        return present(service.get_search_results(search_id, cursor))
+        return await anyio.to_thread.run_sync(
+            lambda: present_page(service.get_search_results(search_id, cursor))
+        )
 
     if workspace is not None:
         from cpe.mcp.tools import register
 
-        register(server, service, workspace, present=present)
+        register(server, service, workspace, present=present, present_page=present_page)
     return server

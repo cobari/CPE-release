@@ -10,12 +10,12 @@ from typing import Any
 
 from cpe.cancellation import Checkpoint
 from cpe.export import csv_out, jsonl
-from cpe.gui.service import Library, indeterminate_reason_code
+from cpe.gui.service import Library, Text, edge_flags, indeterminate_reason_code
 from cpe.match.dsl import DslError, Pattern, Slot
 from cpe.match.engine import (
-    assign_ids,
+    Settings,
     clause_delimiters,
-    match_text,
+    match_batches,
     prepare_pattern,
 )
 from cpe.match.pattern_file import PatternFileError, PatternSpec, from_mapping, loads
@@ -45,6 +45,7 @@ def search(
     pattern_content: bytes | None = None,
     checkpoint: Checkpoint = None,
     inline_id: str = "mcp-pattern",
+    include_records: bool = True,
 ) -> dict[str, Any]:
     """Search local texts using an inline DSL expression or TOML pattern content.
 
@@ -88,25 +89,6 @@ def search(
         prepared_specs = (
             [prepare_pattern(spec, options) for spec in specs] if library.texts else []
         )
-        found: list[tuple[int, int, Result]] = []
-        for text_index, text in enumerate(library.texts):
-            if checkpoint:
-                checkpoint()
-            matcher_input = text.matcher_input(settings)
-            for pattern_index, (spec, prepared) in enumerate(
-                zip(specs, prepared_specs, strict=True)
-            ):
-                if checkpoint:
-                    checkpoint()
-                for result in match_text(
-                    spec,
-                    matcher_input,
-                    settings,
-                    checkpoint=checkpoint,
-                    prepared=prepared,
-                ):
-                    found.append((text_index, pattern_index, result))
-
         # Cache second fixed literals for pair-like patterns to detect skips_nearer.
         # Normalized inside this try block so invalid literals fail with "normalization"
         # even when the library has no texts.
@@ -122,6 +104,24 @@ def search(
                         )
                     normalized_seconds.add(lit)
                 spec_seconds[spec.id] = normalized_seconds
+        likely: list[dict[str, Any]] = []
+        less: list[dict[str, Any]] = []
+        candidates = library.pattern_candidates(prepared_specs, checkpoint)
+        inputs = (text.matcher_input(settings) for text in candidates)
+        for index, results in match_batches(
+            inputs, specs, prepared_specs, settings, checkpoint
+        ):
+            _render_batch(
+                candidates[index],
+                results,
+                settings,
+                spec_seconds,
+                include_records,
+                checkpoint,
+                likely,
+                less,
+            )
+            del results
     except NormalizationError:
         return {"error": "normalization"}
     except PatternFileError:
@@ -130,8 +130,26 @@ def search(
     if checkpoint:
         checkpoint()
 
-    results = assign_ids(found)
+    return {
+        "mode": "pattern",
+        "patterns": [
+            {"id": spec.id, "canonical": spec.pattern.canonical()} for spec in specs
+        ],
+        "likely": likely,
+        "less": less,
+    }
 
+
+def _render_batch(
+    text: Text,
+    results: list[Result],
+    settings: Settings,
+    spec_seconds: dict[str, set[str]],
+    include_records: bool,
+    checkpoint: Checkpoint,
+    likely: list[dict[str, Any]],
+    less: list[dict[str, Any]],
+) -> None:
     # Pre-collect fixed hits per (pattern_id, text_id, segment.start, segment.end)
     # to keep 【】 highlight markers uniform across placements in the same segment.
     paired: dict[tuple[str, str, int, int], set[tuple[int, int]]] = {}
@@ -146,16 +164,14 @@ def search(
             (hit.src.start, hit.src.end) for hit in result.fixed
         )
 
-    by_id = {text.local.text_id: text for text in library.texts}
-    likely: list[dict[str, Any]] = []
-    less: list[dict[str, Any]] = []
-    rendered: dict[tuple[str, str, int, int], tuple[str, str, str]] = {}
+    rendered: dict[
+        tuple[str, str, int, int], tuple[str, str, str, csv_out.ContextEdges]
+    ] = {}
 
     for result in results:
         if checkpoint:
             checkpoint()
 
-        text = by_id[result.text_id]
         view = text.view
         key = (
             result.pattern_id,
@@ -165,7 +181,7 @@ def search(
         )
 
         if key not in rendered:
-            before, after = csv_out.context(
+            before, after, edges = csv_out.context_with_edges(
                 view,
                 result.segment.start,
                 result.segment.end,
@@ -178,8 +194,9 @@ def search(
                     result, view.reference, frozenset(paired[key]), view.hidden
                 ),
                 after,
+                edges,
             )
-        before, segment_shown, after = rendered[key]
+        before, segment_shown, after, edges = rendered[key]
 
         reasons: list[str] = []
         if result.kind == ADJACENT:
@@ -255,26 +272,20 @@ def search(
             "before": before,
             "segment": segment_shown,
             "after": after,
+            "edges": edge_flags(
+                edges,
+                result.segment.boundary_start,
+                result.segment.boundary_end,
+            ),
             "a": a_shown,
             "b": b_shown,
             "slots": slots_shown,
             "reasons": reasons,
-            "record": jsonl.to_record(result),
         }
+        if include_records:
+            row["record"] = jsonl.to_record(result)
 
         if reasons:
             less.append(row)
         else:
             likely.append(row)
-
-    if checkpoint:
-        checkpoint()
-
-    return {
-        "mode": "pattern",
-        "patterns": [
-            {"id": spec.id, "canonical": spec.pattern.canonical()} for spec in specs
-        ],
-        "likely": likely,
-        "less": less,
-    }

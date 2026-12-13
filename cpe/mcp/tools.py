@@ -1,12 +1,10 @@
-"""Structured MCP equivalents of the 3.3 workspace, import and export actions."""
+"""Structured MCP equivalents of the workspace, import and export actions."""
 
 from __future__ import annotations
 
 import copy
-import json
 from collections.abc import Callable
 from functools import partial
-from threading import Event
 from typing import Annotated, Any, Literal
 
 import anyio
@@ -14,14 +12,24 @@ from mcp.server import MCPServer
 from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field
 
-from cpe.mcp.response import RESPONSE_LIMIT, wire_size
-from cpe.mcp.server import _result, _search
+from cpe.gui.sort_scope import SortOrder
+from cpe.mcp.response import (
+    RESPONSE_LIMIT,
+    response_limit_error,
+    wire_fragment_size,
+    wire_size,
+)
+from cpe.mcp.server import _result, _search_call
 from cpe.mcp.service import SearchService
 from cpe.mcp.workspace import Workspace
 
 PageSize = Annotated[int, Field(strict=True, ge=1, le=100)]
 Start = Annotated[int, Field(strict=True, ge=0)]
-Sort = Literal["source", "era", "era-desc"]
+Sort = SortOrder
+# Pair slot lengths: the DSL requires 1 <= min <= max (cpe.match.dsl R6) and
+# the CLI's --a/--b accept at most six digits per bound (cpe.cli _pair). A wider
+# schema lets MCP run a pair search the CLI refuses.
+SlotBound = Annotated[int, Field(strict=True, ge=1, le=999_999)]
 BUDGET = RESPONSE_LIMIT
 
 
@@ -29,35 +37,91 @@ def _size(value: Any) -> int:
     return wire_size(value)
 
 
-def _item_wire_bytes(item: Any) -> int:
-    """Return exact UTF-8 byte delta of one item in structuredContent and text JSON."""
-    raw = json.dumps(item, ensure_ascii=False, separators=(",", ":"))
-    escaped = json.dumps(raw, ensure_ascii=False)
-    return len(raw.encode("utf-8")) + len(escaped.encode("utf-8")) - 2
-
-
 def bounded(payload: dict[str, Any]) -> dict[str, Any]:
     size = _size(payload)
     if size <= BUDGET:
         return payload
-    return {
-        "error": "response_limit",
-        "bytes": size,
-        "limit": BUDGET,
-        **{
-            key: payload[key]
-            for key in ("id", "job", "search_id", "done")
-            if key in payload
-        },
-    }
+    return response_limit_error(payload, size=size, limit=BUDGET)
 
 
-def page(payload: dict[str, Any], start: int, limit: int) -> dict[str, Any]:
+def _over_limit(result: CallToolResult) -> bool:
+    """Whether present() replaced the whole payload with a response_limit error."""
+    content = result.structured_content
+    return isinstance(content, dict) and content.get("error") == "response_limit"
+
+
+def _present_sources(
+    results: list[dict[str, Any]],
+    present: Callable[[dict[str, Any]], CallToolResult],
+    present_page: Callable[[dict[str, Any]], CallToolResult],
+) -> CallToolResult:
+    # Judge the combined budget after projection because it may withhold text.
+    full = present_page({"results": results})
+    if not _over_limit(full):
+        return full
+
+    def first_page(result: dict[str, Any]) -> dict[str, bool]:
+        return {
+            "first_page_omitted": "search_id" in result,
+            "retrieve_first_page_with_empty_cursor": "search_id" in result,
+        }
+
+    metadata = present(
+        {
+            "results": [
+                {
+                    key: value
+                    for key, value in result.items()
+                    if key not in {"rows", "omitted", "warnings"}
+                }
+                | first_page(result)
+                for result in results
+            ]
+        }
+    )
+    if not _over_limit(metadata):
+        return metadata
+    return present(
+        {
+            "results": [
+                {
+                    key: result[key]
+                    for key in ("source_id", "search_id", "error")
+                    if key in result
+                }
+                | first_page(result)
+                for result in results
+            ],
+            "panel_metadata_omitted": True,
+        }
+    )
+
+
+def page(
+    payload: dict[str, Any],
+    start: int,
+    limit: int,
+    *,
+    budget: int = BUDGET,
+    project: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Page collected catalog/preview metadata without fetching provider pages."""
+    if project is not None:
+        # History may contain source slices. Redact the requested window
+        # before sizing it, retaining absolute offsets into the full list.
+        books = payload["books"]
+        payload = project({**payload, "books": books[start : start + limit]})
+        return _page_items(payload, "books", start, limit, budget, len(books), start)
     if "error" in payload:
-        return payload
+        return copy.deepcopy(payload)
     if isinstance(payload.get("answer"), dict):
-        return bounded({**payload, "answer": page(payload["answer"], start, limit)})
+        outer = {name: value for name, value in payload.items() if name != "answer"}
+        overhead = max(0, _size({**outer, "answer": {}}) - _size({})) + 2
+        paged_answer = page(
+            payload["answer"], start, limit, budget=max(0, budget - overhead)
+        )
+        assembled = {**outer, "answer": paged_answer}
+        return bounded(assembled) if budget == BUDGET else assembled
     key = next(
         (
             name
@@ -66,37 +130,61 @@ def page(payload: dict[str, Any], start: int, limit: int) -> dict[str, Any]:
         ),
         None,
     )
+    if (
+        key is None
+        and isinstance(payload.get("batch"), dict)
+        and isinstance(payload["batch"].get("items"), list)
+    ):
+        outer = {name: value for name, value in payload.items() if name != "batch"}
+        overhead = max(0, _size({**outer, "batch": {}}) - _size({})) + 2
+        paged_batch = page(
+            payload["batch"], start, limit, budget=max(0, budget - overhead)
+        )
+        assembled = {**outer, "batch": paged_batch}
+        return bounded(assembled) if budget == BUDGET else assembled
     if key is None:
-        return bounded(payload)
+        return copy.deepcopy(bounded(payload) if budget == BUDGET else payload)
+    return _page_items(payload, key, start, limit, budget, len(payload[key]), 0)
+
+
+def _page_items(
+    payload: dict[str, Any],
+    key: str,
+    start: int,
+    limit: int,
+    budget: int,
+    total: int,
+    offset: int,
+) -> dict[str, Any]:
     items = payload[key]
-    answer = {name: value for name, value in payload.items() if name != key}
-    answer.update(
-        {key: [], "collected_count": len(items), "start": start, "omitted": []}
-    )
+    answer = {
+        name: copy.deepcopy(value) for name, value in payload.items() if name != key
+    }
+    answer.update({key: [], "collected_count": total, "start": start, "omitted": []})
     index = start
     running_size = _size({**answer, "next_start": None})
-    while index < len(items) and index - start < limit:
-        candidate_next = index + 1 if index + 1 < len(items) else None
+    while index < total and index - start < limit:
+        candidate_next = index + 1 if index + 1 < total else None
         next_delta = 0 if candidate_next is None else 2 * (len(str(candidate_next)) - 4)
         sep_bytes = 2 if answer[key] else 0
-        item_bytes = _item_wire_bytes(items[index])
-        if running_size + sep_bytes + item_bytes + next_delta > BUDGET:
+        item_bytes = wire_fragment_size(items[index - offset])
+        if running_size + sep_bytes + item_bytes + next_delta > budget:
             if answer[key] or answer["omitted"]:
                 break
             omitted_entry = {"index": index, "reason": "item_too_large"}
             omitted_sep = 2 if answer["omitted"] else 0
-            running_size += omitted_sep + _item_wire_bytes(omitted_entry)
+            running_size += omitted_sep + wire_fragment_size(omitted_entry)
             answer["omitted"].append(omitted_entry)
         else:
             running_size += sep_bytes + item_bytes
-            answer[key].append(copy.deepcopy(items[index]))
+            answer[key].append(copy.deepcopy(items[index - offset]))
         index += 1
-    answer["next_start"] = index if index < len(items) else None
-    while answer[key] and _size(answer) > BUDGET:
+    answer["next_start"] = index if index < total else None
+    while answer[key] and _size(answer) > budget:
         answer[key].pop()
         index -= 1
-        answer["next_start"] = index if index < len(items) else None
-    return bounded(answer)
+        answer["next_start"] = index if index < total else None
+    return bounded(answer) if budget == BUDGET else answer
 
 
 async def call(function: Any, *args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -105,34 +193,22 @@ async def call(function: Any, *args: Any, **kwargs: Any) -> dict[str, Any]:
     return await anyio.to_thread.run_sync(partial(function, *args, **kwargs))
 
 
-async def interruptible(function: Any, **kwargs: Any) -> dict[str, Any]:
-    stopped = Event()
-
-    def checkpoint() -> None:
-        if stopped.is_set():
-            raise InterruptedError("MCP request cancelled")
-
-    try:
-        return await anyio.to_thread.run_sync(
-            partial(function, checkpoint=checkpoint, **kwargs), abandon_on_cancel=True
-        )
-    except BaseException:
-        stopped.set()
-        service = kwargs.get("service")
-        if isinstance(service, SearchService):
-            service.cancel_active(checkpoint)
-        raise
-    finally:
-        stopped.set()
-
-
 def register(
     server: MCPServer[Any],
     service: SearchService,
     workspace: Workspace,
     *,
     present: Callable[[dict[str, Any]], CallToolResult] = _result,
+    present_page: Callable[[dict[str, Any]], CallToolResult] | None = None,
 ) -> None:
+    """Register the workspace tools.
+
+    ``present_page`` presents a payload whose rows SearchService built for this
+    call alone (server.create_server ``present_page``); it defaults to
+    ``present``.
+    """
+    if present_page is None:
+        present_page = present
     read = ToolAnnotations(
         read_only_hint=True,
         destructive_hint=False,
@@ -142,6 +218,27 @@ def register(
     mutate = ToolAnnotations(
         read_only_hint=False,
         destructive_hint=False,
+        idempotent_hint=False,
+        open_world_hint=False,
+    )
+    # Publishing a snapshot is not read-only: each call adds a new search_id and
+    # SearchService._publish may evict the least recently used retained
+    # snapshot. No file or library changes.
+    snapshot = mutate
+    # commit writes reviewed units into the active library, report writes a
+    # file, discard drops a pending preview: not additive-only.
+    import_review = ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=True,
+        idempotent_hint=False,
+        open_world_hint=False,
+    )
+    # clear and clear_all retire snapshots the client asked to discard; their
+    # search_ids stop working. Annotations are per tool, so list and cancel in the
+    # same tool carry the hint too.
+    search_admin = ToolAnnotations(
+        read_only_hint=False,
+        destructive_hint=True,
         idempotent_hint=False,
         open_world_hint=False,
     )
@@ -158,6 +255,14 @@ def register(
         open_world_hint=False,
     )
 
+    async def respond(
+        payload: dict[str, Any],
+        prepare: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    ) -> CallToolResult:
+        return await anyio.to_thread.run_sync(
+            lambda: present(prepare(payload) if prepare is not None else payload)
+        )
+
     @server.tool(annotations=read)
     async def get_workspace() -> CallToolResult:
         """Read the build commit, libraries, search settings and host capabilities.
@@ -166,7 +271,7 @@ def register(
         roots and enabled imports are capabilities, not new permissions requested
         by a tool. CTP credentials are never returned.
         """
-        return present(bounded(await call(workspace.describe)))
+        return await respond(await call(workspace.describe))
 
     @server.tool(annotations=mutate)
     async def manage_library(
@@ -180,8 +285,8 @@ def register(
         destination. remove detaches a slot without deleting user files. Existing
         search IDs remain immutable snapshots of their submitted searches.
         """
-        return present(
-            bounded(await call(workspace.manage_library, action, source_id, path))
+        return await respond(
+            await call(workspace.manage_library, action, source_id, path)
         )
 
     @server.tool(annotations=mutate)
@@ -210,7 +315,7 @@ def register(
             language=language,
             normalization=normalization,
         )
-        return present(bounded(answer))
+        return await respond(answer)
 
     @server.tool(annotations=download)
     async def get_source_catalog(
@@ -227,19 +332,16 @@ def register(
         client cap. start pages this returned catalog, not source search results.
         Pass a SHIPS item ID as options.ships_database when searching that source.
         """
-        return present(
-            page(
-                await call(
-                    workspace.cached_catalog,
-                    "source",
-                    source_id,
-                    site,
-                    catalog_id=catalog_id,
-                    refresh=refresh,
-                ),
-                start,
-                page_size,
-            )
+        return await respond(
+            await call(
+                workspace.cached_catalog,
+                "source",
+                source_id,
+                site,
+                catalog_id=catalog_id,
+                refresh=refresh,
+                window=(start, page_size),
+            ),
         )
 
     @server.tool(annotations=download)
@@ -252,18 +354,25 @@ def register(
         options: dict[str, str] | None = None,
         sort: Sort | None = None,
         page_size: PageSize = 20,
+        sort_received: bool = False,
     ) -> CallToolResult:
         """Search up to four selected local/online sources as separate result panels.
 
         Omitting source_ids uses workspace selection. Each successful panel has
         its own search_id and source limits. If the combined response cannot fit,
-        panel metadata remains and cursor="" retrieves its first page separately.
+        panel metadata remains and cursor="" retrieves its first page separately;
+        if even that cannot fit, each panel keeps only source_id and search_id
+        (or error) and panel_metadata_omitted is true.
         Navigation-only SHIPS and Digital Engishiki panels have no claimed hit count.
+        sort applies to each panel as in search_pattern; read each sort_scope.
         """
+        default_sources, default_options, default_sort = await anyio.to_thread.run_sync(
+            workspace.search_defaults
+        )
         sources = (
-            source_ids
+            [source.strip() for source in source_ids]
             if source_ids is not None
-            else workspace.api._selected_sources.copy()
+            else default_sources
         )
         if (
             not 1 <= len(sources) <= 4
@@ -275,46 +384,48 @@ def register(
             > 1
         ):
             return present({"error": "bad_sources"})
-        results = []
-        for source in sources:
-            answer = await _search(
-                service,
-                source_id=source,
+        answers = await _search_call(
+            service,
+            partial(
+                service.search_sources,
+                sources,
                 mode=mode,
                 first=first,
                 second=second,
                 query=query,
                 page_size=page_size,
-                options={**workspace.api.source_options(), **(options or {})},
-                sort=sort or workspace.api.saved_sort(),
-            )
-            results.append({"source_id": source, **answer})
-        payload = {"results": results}
-        if _size(payload) > BUDGET:
-            payload = {
-                "results": [
-                    {
-                        key: value
-                        for key, value in result.items()
-                        if key not in {"rows", "omitted", "warnings"}
-                    }
-                    | {
-                        "first_page_omitted": "search_id" in result,
-                        "retrieve_first_page_with_empty_cursor": "search_id" in result,
-                    }
-                    for result in results
-                ]
-            }
-        return present(bounded(payload))
+                options={**default_options, **(options or {})},
+                sort=sort or default_sort,
+                sort_received=sort_received,
+            ),
+        )
+        results = [
+            {"source_id": source, **answer}
+            for source, answer in zip(sources, answers, strict=True)
+        ]
+        return await anyio.to_thread.run_sync(
+            _present_sources, results, present, present_page
+        )
 
-    @server.tool(annotations=read)
+    @server.tool(annotations=snapshot)
     async def reorder_search(
-        search_id: str, sort: Sort = "source", page_size: PageSize = 20
+        search_id: str,
+        sort: Sort = "source",
+        page_size: PageSize = 20,
+        sort_received: bool = False,
     ) -> CallToolResult:
-        """Create a separately paged source/era-sorted snapshot without re-searching."""
-        return present(bounded(await call(service.reorder, search_id, sort, page_size)))
+        """Create a separately paged source/era-sorted snapshot without re-searching.
 
-    @server.tool(annotations=mutate)
+        Online rows keep provider order unless sort_received=true sorts only the
+        received sample; a CBETA/Sillok server order is never reversed locally.
+        """
+        return await anyio.to_thread.run_sync(
+            lambda: present_page(
+                service.reorder(search_id, sort, page_size, sort_received)
+            )
+        )
+
+    @server.tool(annotations=search_admin)
     async def manage_searches(
         action: Literal["list", "cancel", "clear", "clear_all"],
         search_id: str = "",
@@ -327,16 +438,16 @@ def register(
         operation_id can restrict cancellation to the operation previously seen.
         clear/clear_all retire saved snapshots. Staged ITKC uses itkc_search.
         """
-        return present(
+        return await respond(
             await call(service.manage_searches, action, search_id, operation_id)
         )
 
-    @server.tool(annotations=read)
+    @server.tool(annotations=snapshot)
     async def search_dsl(
         source_id: Literal["local", "local2", "local3", "local4"] = "local",
         expression: str = "",
         pattern_file: str = "",
-        sort: Sort = "source",
+        sort: Sort | None = None,
         page_size: PageSize = 20,
     ) -> CallToolResult:
         """Search a local library using the existing full pattern DSL/TOML parser.
@@ -346,16 +457,21 @@ def register(
         invent classical examples or grammatical rules. Core evidence/positions
         are preserved in record. This is not a remote-provider DSL query.
         """
-        return present(
-            await interruptible(
-                workspace.search_dsl,
-                service=service,
-                source_id=source_id,
-                expression=expression,
-                pattern_file=pattern_file,
-                sort=sort,
-                page_size=page_size,
-            )
+        _, _, default_sort = await anyio.to_thread.run_sync(workspace.search_defaults)
+        return await anyio.to_thread.run_sync(
+            present_page,
+            await _search_call(
+                service,
+                partial(
+                    workspace.search_dsl,
+                    service=service,
+                    source_id=source_id,
+                    expression=expression,
+                    pattern_file=pattern_file,
+                    sort=sort or default_sort,
+                    page_size=page_size,
+                ),
+            ),
         )
 
     @server.tool(annotations=download)
@@ -369,39 +485,44 @@ def register(
         revision: Start = 0,
         group: Literal["likely", "less"] = "likely",
         start: Start = 0,
-        sort: Sort = "source",
+        sort: Sort | None = None,
         page_size: PageSize = 20,
+        sort_received: bool = False,
     ) -> CallToolResult:
-        """Use 3.3's staged ITKC search: one collection batch per explicit advance.
+        """Use staged ITKC search: one collection batch per explicit advance.
 
         start reads the first collection. advance reads exactly the next of the
         three bounded first-page collections; it never claims an exhaustive
         provider search. page reads an immutable revision without network. Keep
         job_id/revision/group and inspect state, counts and source limits.
-        status/cancel remain available while a batch is in flight.
+        status/cancel remain available while a batch is in flight. Pages keep
+        provider order unless sort_received=true sorts only the collected rows.
         """
-        arguments = dict(
+        _, _, default_sort = await anyio.to_thread.run_sync(workspace.search_defaults)
+        run = partial(
+            workspace.itkc_search,
             action=action,
             request={"mode": mode, "first": first, "second": second, "query": query},
             job_id=job_id,
             revision=revision,
             group=group,
             start=start,
-            sort=sort,
+            sort=sort or default_sort,
+            sort_received=sort_received,
             page_size=page_size,
             service=service,
         )
         answer = (
-            await interruptible(workspace.itkc_search, **arguments)
+            await _search_call(service, run)
             if action in {"start", "advance"}
-            else await call(workspace.itkc_search, **arguments)
+            else await call(run)
         )
-        return present(bounded(answer))
+        return await respond(answer)
 
     @server.tool(annotations=download)
     async def get_import_catalog(
         provider: Literal["portal", "rise"],
-        provider_page: Annotated[int, Field(ge=1)] = 1,
+        provider_page: Annotated[int, Field(strict=True, ge=1)] = 1,
         resource_id: str = "",
         start: Start = 0,
         page_size: PageSize = 20,
@@ -413,20 +534,17 @@ def register(
         RISE needs host import opt-in. provider_page explicitly fetches a provider
         page; start/page_size only page the collected response metadata.
         """
-        return present(
-            page(
-                await call(
-                    workspace.cached_catalog,
-                    "import",
-                    provider,
-                    provider_page=provider_page,
-                    resource_id=resource_id,
-                    catalog_id=catalog_id,
-                    refresh=refresh,
-                ),
-                start,
-                page_size,
-            )
+        return await respond(
+            await call(
+                workspace.cached_catalog,
+                "import",
+                provider,
+                provider_page=provider_page,
+                resource_id=resource_id,
+                catalog_id=catalog_id,
+                refresh=refresh,
+                window=(start, page_size),
+            ),
         )
 
     @server.tool(annotations=mutate)
@@ -441,12 +559,8 @@ def register(
         With background=True, returns a job ID and releases the workspace lock while
         importing; poll or cancel via manage_import(progress/cancel, job_id=...).
         """
-        return present(
-            bounded(
-                await call(
-                    workspace.import_local, path, batch=batch, background=background
-                )
-            )
+        return await respond(
+            await call(workspace.import_local, path, batch=batch, background=background)
         )
 
     @server.tool(annotations=download)
@@ -463,11 +577,9 @@ def register(
         With background=True (portal only), returns a job ID for non-blocking
         manage_import(progress/cancel, job_id=...).
         """
-        return present(
-            bounded(
-                await call(
-                    workspace.import_remote, provider, identifier, background=background
-                )
+        return await respond(
+            await call(
+                workspace.import_remote, provider, identifier, background=background
             )
         )
 
@@ -484,11 +596,11 @@ def register(
         A job ID is not a preview token; poll manage_import(progress) until done.
         Previewing never confirms original-vs-translation review or imports text.
         """
-        return present(
-            bounded(await call(workspace.preview_import, provider, address, revision))
+        return await respond(
+            await call(workspace.preview_import, provider, address, revision)
         )
 
-    @server.tool(annotations=download)
+    @server.tool(annotations=import_review)
     async def manage_import(
         action: Literal[
             "progress", "cancel", "unit", "discard", "history", "report", "commit"
@@ -527,7 +639,10 @@ def register(
             selected=selected,
             edition=edition,
             researcher_confirmed=researcher_confirmed,
+            history_window=(start, page_size),
         )
+        if action == "history":
+            return await respond(answer)
         if isinstance(answer.get("text"), str):
             text = answer["text"]
             clamped_start = min(text_start, len(text))
@@ -539,7 +654,7 @@ def register(
                 "next_text_start": end if end < len(text) else None,
                 "total_characters": len(text),
             }
-        return present(page(answer, start, page_size))
+        return await respond(answer, partial(page, start=start, limit=page_size))
 
     @server.tool(annotations=export)
     async def run_cli_export(
@@ -551,10 +666,10 @@ def register(
         query: str = "",
         pattern_file: str = "",
         expression: str = "",
-        a_min: Annotated[int, Field(ge=0)] = 1,
-        a_max: Annotated[int, Field(ge=0)] = 20,
-        b_min: Annotated[int, Field(ge=0)] = 1,
-        b_max: Annotated[int, Field(ge=0)] = 20,
+        a_min: SlotBound = 1,
+        a_max: SlotBound = 20,
+        b_min: SlotBound = 1,
+        b_max: SlotBound = 20,
         scope: Literal["sentence", "clause"] = "sentence",
         run_id: str = "mcp",
         force: bool = False,
@@ -570,26 +685,24 @@ def register(
         """
         if pattern_file and expression:
             return present({"error": "bad_request"})
-        return present(
-            bounded(
-                await call(
-                    workspace.run_export,
-                    mode,
-                    inputs,
-                    output_prefix,
-                    first=first,
-                    second=second,
-                    query=query,
-                    pattern_file=pattern_file,
-                    expression=expression,
-                    a_min=a_min,
-                    a_max=a_max,
-                    b_min=b_min,
-                    b_max=b_max,
-                    scope=scope,
-                    run_id=run_id,
-                    force=force,
-                )
+        return await respond(
+            await call(
+                workspace.run_export,
+                mode,
+                inputs,
+                output_prefix,
+                first=first,
+                second=second,
+                query=query,
+                pattern_file=pattern_file,
+                expression=expression,
+                a_min=a_min,
+                a_max=a_max,
+                b_min=b_min,
+                b_max=b_max,
+                scope=scope,
+                run_id=run_id,
+                force=force,
             )
         )
 
@@ -604,14 +717,12 @@ def register(
         from canonical CLI export. Writes require a host write root; force may
         replace existing outputs only on explicit user instruction.
         """
-        return present(
-            bounded(
-                await call(
-                    workspace.export_snapshot,
-                    service,
-                    search_id,
-                    output_prefix,
-                    force=force,
-                )
+        return await respond(
+            await call(
+                workspace.export_snapshot,
+                service,
+                search_id,
+                output_prefix,
+                force=force,
             )
         )
