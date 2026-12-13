@@ -17,13 +17,6 @@ jobs:
         with:
           path: distribution
           persist-credentials: false
-      - name: Check out the development verifier
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          repository: cobari/CPE
-          ref: main
-          path: verifier
-          persist-credentials: false
       - name: Select the source snapshot
         id: snapshot
         run: |
@@ -59,5 +52,5 @@ jobs:
         env:
           SNAPSHOT_DIRECTORY: ${{ steps.snapshot.outputs.directory }}
         run: >-
-          python3 verifier/scripts/check_site_bundle.py distribution/docs
+          python3 distribution/scripts/check_site_bundle.py distribution/docs
           --snapshot-root "$SNAPSHOT_DIRECTORY"
