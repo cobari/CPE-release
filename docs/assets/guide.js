@@ -17,6 +17,7 @@ const form = document.querySelector(".source-filter");
 if (form) {
   const groups = document.querySelectorAll(".source-group[id^='region-']");
   const query = form.querySelector("input");
+  const empty = form.querySelector(".filter-empty");
   const normalize = value => value.toLowerCase().replace(/\s+/g, " ").trim();
   const cards = Array.from(document.querySelectorAll(".source-card"), card => ({
     card, group: card.closest("section"), text: normalize(card.id.slice(3) + " " + card.textContent)
@@ -32,6 +33,7 @@ if (form) {
       if (!card.hidden) count++;
     }
     for (const group of groups) group.hidden = !group.querySelector(".source-card:not([hidden])");
+    empty.hidden = count !== 0;
     form.querySelector("output").value = count + " / " + cards.length;
   }
   function reveal(id) {

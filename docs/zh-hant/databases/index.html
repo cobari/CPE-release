@@ -91,8 +91,11 @@
       <input type="search" aria-label="尋找線上來源" placeholder="尋找線上來源">
       <select name="region" aria-label="所有地區"><option value="">所有地區</option><option value="region-taiwan">臺灣 (4)</option><option value="region-japan">日本 (5)</option><option value="region-korea">韓國 (8)</option><option value="region-china">中國 (1)</option><option value="region-vietnam">越南 (1)</option></select>
       <select name="feature" aria-label="所有功能"><option value="">所有功能</option><option value="ocr">OCR</option><option value="link">僅提供瀏覽器連結</option></select>
-      <button type="reset">重設</button>
-      <output aria-live="polite"></output>
+      <div class="filter-actions">
+        <button type="reset">重設</button>
+        <output aria-live="polite"></output>
+      </div>
+      <p class="filter-empty" hidden>沒有符合條件的線上資源。請更換關鍵字或重設篩選條件。</p>
     </form>
     <section class="source-group" id="region-taiwan">
       <h2>臺灣（4 個線上來源）</h2>
@@ -108,7 +111,7 @@
         </article>
         <article class="source-card" id="db-docusky">
           <header>
-            <h3>DocuSky · 佛寺志靈應故事及 29 個已審設定檔</h3>
+            <h3>DocuSky <span class="source-kind">佛寺志靈應故事及 29 個已審設定檔</span></h3>
             <a class="source-anchor" href="#db-docusky" aria-label="「DocuSky · 佛寺志靈應故事及 29 個已審設定檔」的永久連結">#</a>
           </header>
           <div class="source-meta">每頁 50 筆 · 手動翻頁最多 5 頁</div>
@@ -124,7 +127,7 @@
         </article>
         <article class="source-card" id="db-thdl">
           <header>
-            <h3>臺灣歷史數位圖書館 · 古契書</h3>
+            <h3>臺灣歷史數位圖書館 <span class="source-kind">古契書</span></h3>
             <a class="source-anchor" href="#db-thdl" aria-label="「臺灣歷史數位圖書館 · 古契書」的永久連結">#</a>
           </header>
           <div class="source-meta">前 10 筆 · 最多 600 字</div>
@@ -154,7 +157,7 @@
         </article>
         <article class="source-card" id="db-ships" data-feature="link">
           <header>
-            <h3>東京大學史料編纂所 SHIPS · 官方檢索</h3>
+            <h3>東京大學史料編纂所 SHIPS <span class="source-kind">官方檢索</span></h3>
             <a class="source-anchor" href="#db-ships" aria-label="「東京大學史料編纂所 SHIPS · 官方檢索」的永久連結">#</a>
           </header>
           <div class="source-meta">7 個資料庫選擇 · 僅開啟官方連結</div>
@@ -162,7 +165,7 @@
         </article>
         <article class="source-card" id="db-engishiki" data-feature="link">
           <header>
-            <h3>數位延喜式（日本國立歷史民俗博物館）· 官方檢索</h3>
+            <h3>數位延喜式（日本國立歷史民俗博物館） <span class="source-kind">官方檢索</span></h3>
             <a class="source-anchor" href="#db-engishiki" aria-label="「數位延喜式（日本國立歷史民俗博物館）· 官方檢索」的永久連結">#</a>
           </header>
           <div class="source-meta">v3.3 新增 · 僅開啟官方連結 · CC BY 4.0</div>
@@ -170,7 +173,7 @@
         </article>
         <article class="source-card" id="db-cand">
           <header>
-            <h3>CanD 中國與日本漢詩 · 書目參考</h3>
+            <h3>CanD 中國與日本漢詩 <span class="source-kind">書目參考</span></h3>
             <a class="source-anchor" href="#db-cand" aria-label="「CanD 中國與日本漢詩 · 書目參考」的永久連結">#</a>
           </header>
           <div class="source-meta">前 20 筆書目 · 最多 10 字</div>
@@ -240,7 +243,7 @@
         </article>
         <article class="source-card" id="db-kyudb">
           <header>
-            <h3>奎章閣古文書 · 原文檢索</h3>
+            <h3>奎章閣古文書 <span class="source-kind">原文檢索</span></h3>
             <a class="source-anchor" href="#db-kyudb" aria-label="「奎章閣古文書 · 原文檢索」的永久連結">#</a>
           </header>
           <div class="source-meta">前 20 筆 · 內嵌摘錄最多 600 字</div>
@@ -254,7 +257,7 @@
       <div class="source-cards">
         <article class="source-card" id="db-csid">
           <header>
-            <h3>浙江大學 CSID · 錄文檢索</h3>
+            <h3>浙江大學 CSID <span class="source-kind">錄文檢索</span></h3>
             <a class="source-anchor" href="#db-csid" aria-label="「浙江大學 CSID · 錄文檢索」的永久連結">#</a>
           </header>
           <div class="source-meta">預設 7 個子庫 · 前 15 筆書目</div>

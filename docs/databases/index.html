@@ -92,8 +92,11 @@
       <input type="search" aria-label="Search online sources" placeholder="Search online sources">
       <select name="region" aria-label="All regions"><option value="">All regions</option><option value="region-korea">Korea (8)</option><option value="region-japan">Japan (5)</option><option value="region-china">China (1)</option><option value="region-taiwan">Taiwan (4)</option><option value="region-vietnam">Vietnam (1)</option></select>
       <select name="feature" aria-label="All features"><option value="">All features</option><option value="ocr">OCR</option><option value="link">Browser links only</option></select>
-      <button type="reset">Reset</button>
-      <output aria-live="polite"></output>
+      <div class="filter-actions">
+        <button type="reset">Reset</button>
+        <output aria-live="polite"></output>
+      </div>
+      <p class="filter-empty" hidden>No online sources match. Try another search term or reset the filters.</p>
     </form>
     <section class="source-group" id="region-korea">
       <h2>Korea (8 online sources)</h2>
@@ -141,7 +144,7 @@
         </article>
         <article class="source-card" id="db-nrich">
           <header>
-            <h3>NRICH · Wooden-tablet transcriptions</h3>
+            <h3>NRICH <span class="source-kind">Wooden-tablet transcriptions</span></h3>
             <a class="source-anchor" href="#db-nrich" aria-label="Permalink to NRICH · Wooden-tablet transcriptions">#</a>
           </header>
           <div class="source-meta">Up to 600 cached rows · literal term</div>
@@ -157,7 +160,7 @@
         </article>
         <article class="source-card" id="db-kyudb">
           <header>
-            <h3>Kyujanggak historical documents · originals</h3>
+            <h3>Kyujanggak historical documents <span class="source-kind">originals</span></h3>
             <a class="source-anchor" href="#db-kyudb" aria-label="Permalink to Kyujanggak historical documents · originals">#</a>
           </header>
           <div class="source-meta">First 20 references · up to 600 chars</div>
@@ -187,7 +190,7 @@
         </article>
         <article class="source-card" id="db-ships" data-feature="link">
           <header>
-            <h3>University of Tokyo SHIPS · official search</h3>
+            <h3>University of Tokyo SHIPS <span class="source-kind">official search</span></h3>
             <a class="source-anchor" href="#db-ships" aria-label="Permalink to University of Tokyo SHIPS · official search">#</a>
           </header>
           <div class="source-meta">7 databases · browser link only</div>
@@ -195,7 +198,7 @@
         </article>
         <article class="source-card" id="db-engishiki" data-feature="link">
           <header>
-            <h3>Digital Engishiki (National Museum of Japanese History) · official search</h3>
+            <h3>Digital Engishiki (National Museum of Japanese History) <span class="source-kind">official search</span></h3>
             <a class="source-anchor" href="#db-engishiki" aria-label="Permalink to Digital Engishiki (National Museum of Japanese History) · official search">#</a>
           </header>
           <div class="source-meta">v3.3 addition · browser link only · CC BY 4.0</div>
@@ -203,7 +206,7 @@
         </article>
         <article class="source-card" id="db-cand">
           <header>
-            <h3>CanD Chinese and Japanese poetry · references</h3>
+            <h3>CanD Chinese and Japanese poetry <span class="source-kind">references</span></h3>
             <a class="source-anchor" href="#db-cand" aria-label="Permalink to CanD Chinese and Japanese poetry · references">#</a>
           </header>
           <div class="source-meta">First 20 headings · max 10 chars</div>
@@ -217,7 +220,7 @@
       <div class="source-cards">
         <article class="source-card" id="db-csid">
           <header>
-            <h3>Zhejiang University Chinese Stone Inscription Database · transcription search</h3>
+            <h3>Zhejiang University Chinese Stone Inscription Database <span class="source-kind">transcription search</span></h3>
             <a class="source-anchor" href="#db-csid" aria-label="Permalink to Zhejiang University Chinese Stone Inscription Database · transcription search">#</a>
           </header>
           <div class="source-meta">First 15 catalogue references</div>
@@ -239,7 +242,7 @@
         </article>
         <article class="source-card" id="db-docusky">
           <header>
-            <h3>DocuSky · 佛寺志靈應故事 &amp; 29 reviewed profiles</h3>
+            <h3>DocuSky <span class="source-kind">佛寺志靈應故事 &amp; 29 reviewed profiles</span></h3>
             <a class="source-anchor" href="#db-docusky" aria-label="Permalink to DocuSky · 佛寺志靈應故事 &amp; 29 reviewed profiles">#</a>
           </header>
           <div class="source-meta">50 records/page · manual paging up to 5 pages</div>
@@ -255,7 +258,7 @@
         </article>
         <article class="source-card" id="db-thdl">
           <header>
-            <h3>Taiwan History Digital Library · Old Deeds</h3>
+            <h3>Taiwan History Digital Library <span class="source-kind">Old Deeds</span></h3>
             <a class="source-anchor" href="#db-thdl" aria-label="Permalink to Taiwan History Digital Library · Old Deeds">#</a>
           </header>
           <div class="source-meta">First 10 results · up to 600 chars</div>

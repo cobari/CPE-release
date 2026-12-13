@@ -91,8 +91,11 @@
       <input type="search" aria-label="オンライン資料を検索" placeholder="オンライン資料を検索">
       <select name="region" aria-label="すべての地域"><option value="">すべての地域</option><option value="region-japan">日本 (5)</option><option value="region-korea">韓国 (8)</option><option value="region-taiwan">台湾 (4)</option><option value="region-china">中国 (1)</option><option value="region-vietnam">ベトナム (1)</option></select>
       <select name="feature" aria-label="すべての機能"><option value="">すべての機能</option><option value="ocr">OCR</option><option value="link">ブラウザーへのリンクのみ</option></select>
-      <button type="reset">リセット</button>
-      <output aria-live="polite"></output>
+      <div class="filter-actions">
+        <button type="reset">リセット</button>
+        <output aria-live="polite"></output>
+      </div>
+      <p class="filter-empty" hidden>条件に一致するオンライン資料はありません。検索語を変えるか、絞り込みをリセットしてください。</p>
     </form>
     <section class="source-group" id="region-japan">
       <h2>日本（5つのオンライン資料源）</h2>
@@ -116,7 +119,7 @@
         </article>
         <article class="source-card" id="db-ships" data-feature="link">
           <header>
-            <h3>東京大学史料編纂所 SHIPS・公式検索</h3>
+            <h3>東京大学史料編纂所 SHIPS <span class="source-kind">公式検索</span></h3>
             <a class="source-anchor" href="#db-ships" aria-label="東京大学史料編纂所 SHIPS・公式検索への固定リンク">#</a>
           </header>
           <div class="source-meta">7データベース選択・公式検索リンク</div>
@@ -124,7 +127,7 @@
         </article>
         <article class="source-card" id="db-engishiki" data-feature="link">
           <header>
-            <h3>デジタル延喜式（国立歴史民俗博物館）・公式検索</h3>
+            <h3>デジタル延喜式（国立歴史民俗博物館） <span class="source-kind">公式検索</span></h3>
             <a class="source-anchor" href="#db-engishiki" aria-label="デジタル延喜式（国立歴史民俗博物館）・公式検索への固定リンク">#</a>
           </header>
           <div class="source-meta">v3.3追加・公式検索リンク・CC BY 4.0</div>
@@ -132,7 +135,7 @@
         </article>
         <article class="source-card" id="db-cand">
           <header>
-            <h3>CanD 中国・日本漢詩 · 書誌参照</h3>
+            <h3>CanD 中国・日本漢詩 <span class="source-kind">書誌参照</span></h3>
             <a class="source-anchor" href="#db-cand" aria-label="CanD 中国・日本漢詩 · 書誌参照への固定リンク">#</a>
           </header>
           <div class="source-meta">先頭20件の見出し・最大10文字</div>
@@ -202,7 +205,7 @@
         </article>
         <article class="source-card" id="db-kyudb">
           <header>
-            <h3>奎章閣古文書 · 原文検索</h3>
+            <h3>奎章閣古文書 <span class="source-kind">原文検索</span></h3>
             <a class="source-anchor" href="#db-kyudb" aria-label="奎章閣古文書 · 原文検索への固定リンク">#</a>
           </header>
           <div class="source-meta">先頭20件・抜粋最大600文字</div>
@@ -224,7 +227,7 @@
         </article>
         <article class="source-card" id="db-docusky">
           <header>
-            <h3>DocuSky · 佛寺志靈應故事ほか精査済み29プロファイル</h3>
+            <h3>DocuSky <span class="source-kind">佛寺志靈應故事ほか精査済み29プロファイル</span></h3>
             <a class="source-anchor" href="#db-docusky" aria-label="DocuSky · 佛寺志靈應故事ほか精査済み29プロファイルへの固定リンク">#</a>
           </header>
           <div class="source-meta">1頁50件・手動最大5頁</div>
@@ -240,7 +243,7 @@
         </article>
         <article class="source-card" id="db-thdl">
           <header>
-            <h3>台湾歴史デジタル図書館 · 古契書</h3>
+            <h3>台湾歴史デジタル図書館 <span class="source-kind">古契書</span></h3>
             <a class="source-anchor" href="#db-thdl" aria-label="台湾歴史デジタル図書館 · 古契書への固定リンク">#</a>
           </header>
           <div class="source-meta">先頭10件・最大600文字</div>
@@ -254,7 +257,7 @@
       <div class="source-cards">
         <article class="source-card" id="db-csid">
           <header>
-            <h3>浙江大学中国歴代墓誌DB · 録文検索</h3>
+            <h3>浙江大学中国歴代墓誌DB <span class="source-kind">録文検索</span></h3>
             <a class="source-anchor" href="#db-csid" aria-label="浙江大学中国歴代墓誌DB · 録文検索への固定リンク">#</a>
           </header>
           <div class="source-meta">既定7コレクション・先頭15件</div>

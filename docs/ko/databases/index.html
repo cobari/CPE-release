@@ -91,8 +91,11 @@
       <input type="search" aria-label="온라인 자료원 검색" placeholder="온라인 자료원 검색">
       <select name="region" aria-label="모든 지역"><option value="">모든 지역</option><option value="region-korea">한국 (8)</option><option value="region-japan">일본 (5)</option><option value="region-china">중국 (1)</option><option value="region-taiwan">대만 (4)</option><option value="region-vietnam">베트남 (1)</option></select>
       <select name="feature" aria-label="모든 기능"><option value="">모든 기능</option><option value="ocr">OCR</option><option value="link">브라우저 링크만 제공</option></select>
-      <button type="reset">초기화</button>
-      <output aria-live="polite"></output>
+      <div class="filter-actions">
+        <button type="reset">초기화</button>
+        <output aria-live="polite"></output>
+      </div>
+      <p class="filter-empty" hidden>조건에 맞는 온라인 자료원이 없습니다. 검색어를 바꾸거나 필터를 초기화해 보세요.</p>
     </form>
     <section class="source-group" id="region-korea">
       <h2>한국 (8개 온라인 자료원)</h2>
@@ -124,7 +127,7 @@
         </article>
         <article class="source-card" id="db-sillok">
           <header>
-            <h3>조선왕조실록 · 국사편찬위원회 검색</h3>
+            <h3>조선왕조실록 <span class="source-kind">국사편찬위원회 검색</span></h3>
             <a class="source-anchor" href="#db-sillok" aria-label="조선왕조실록 · 국사편찬위원회 검색 항목 링크">#</a>
           </header>
           <div class="source-meta">첫 페이지 최대 50건 · 단일 어구</div>
@@ -140,7 +143,7 @@
         </article>
         <article class="source-card" id="db-nrich">
           <header>
-            <h3>국립문화유산연구원(NRICH) · 목간 판독문</h3>
+            <h3>국립문화유산연구원(NRICH) <span class="source-kind">목간 판독문</span></h3>
             <a class="source-anchor" href="#db-nrich" aria-label="국립문화유산연구원(NRICH) · 목간 판독문 항목 링크">#</a>
           </header>
           <div class="source-meta">세션당 최대 600건 · 단일 어구</div>
@@ -156,7 +159,7 @@
         </article>
         <article class="source-card" id="db-kyudb">
           <header>
-            <h3>규장각 고문서 · 원문 검색</h3>
+            <h3>규장각 고문서 <span class="source-kind">원문 검색</span></h3>
             <a class="source-anchor" href="#db-kyudb" aria-label="규장각 고문서 · 원문 검색 항목 링크">#</a>
           </header>
           <div class="source-meta">첫 20건 서지 · 인라인 발췌 최대 600자</div>
@@ -186,7 +189,7 @@
         </article>
         <article class="source-card" id="db-ships" data-feature="link">
           <header>
-            <h3>도쿄대 SHIPS · 공식 검색</h3>
+            <h3>도쿄대 SHIPS <span class="source-kind">공식 검색</span></h3>
             <a class="source-anchor" href="#db-ships" aria-label="도쿄대 SHIPS · 공식 검색 항목 링크">#</a>
           </header>
           <div class="source-meta">7개 DB 선택 · 공식 검색 링크 열기</div>
@@ -194,7 +197,7 @@
         </article>
         <article class="source-card" id="db-engishiki" data-feature="link">
           <header>
-            <h3>디지털 연희식(국립역사민속박물관) · 공식 검색</h3>
+            <h3>디지털 연희식(국립역사민속박물관) <span class="source-kind">공식 검색</span></h3>
             <a class="source-anchor" href="#db-engishiki" aria-label="디지털 연희식(국립역사민속박물관) · 공식 검색 항목 링크">#</a>
           </header>
           <div class="source-meta">v3.3 추가 · 공식 검색 링크 열기 · CC BY 4.0</div>
@@ -202,7 +205,7 @@
         </article>
         <article class="source-card" id="db-cand">
           <header>
-            <h3>CanD 중국·일본 한시 · 서지 참고</h3>
+            <h3>CanD 중국·일본 한시 <span class="source-kind">서지 참고</span></h3>
             <a class="source-anchor" href="#db-cand" aria-label="CanD 중국·일본 한시 · 서지 참고 항목 링크">#</a>
           </header>
           <div class="source-meta">첫 20건 서지 제목 · 최대 10자</div>
@@ -216,7 +219,7 @@
       <div class="source-cards">
         <article class="source-card" id="db-csid">
           <header>
-            <h3>저장대 중국역대묘지DB · 녹문 검색</h3>
+            <h3>저장대 중국역대묘지DB <span class="source-kind">녹문 검색</span></h3>
             <a class="source-anchor" href="#db-csid" aria-label="저장대 중국역대묘지DB · 녹문 검색 항목 링크">#</a>
           </header>
           <div class="source-meta">기본 7개 컬렉션 · 첫 15건 서지</div>
@@ -238,7 +241,7 @@
         </article>
         <article class="source-card" id="db-docusky">
           <header>
-            <h3>DocuSky · 佛寺志靈應故事 외 검토 프로필 29종</h3>
+            <h3>DocuSky <span class="source-kind">佛寺志靈應故事 외 검토 프로필 29종</span></h3>
             <a class="source-anchor" href="#db-docusky" aria-label="DocuSky · 佛寺志靈應故事 외 검토 프로필 29종 항목 링크">#</a>
           </header>
           <div class="source-meta">페이지당 50건 · 수동 최대 5쪽</div>
@@ -246,7 +249,7 @@
         </article>
         <article class="source-card" id="db-ith">
           <header>
-            <h3>중앙연구원 대만사연구소 대만문헌전문데이터베이스</h3>
+            <h3>대만문헌전문<wbr>데이터베이스 <span class="source-kind">중앙연구원 대만사연구소</span></h3>
             <a class="source-anchor" href="#db-ith" aria-label="중앙연구원 대만사연구소 대만문헌전문데이터베이스 항목 링크">#</a>
           </header>
           <div class="source-meta">첫 페이지 최대 20건 · 단일 어구</div>
@@ -254,7 +257,7 @@
         </article>
         <article class="source-card" id="db-thdl">
           <header>
-            <h3>대만역사디지털도서관 · 고계약문서</h3>
+            <h3>대만역사디지털도서관 <span class="source-kind">고계약문서</span></h3>
             <a class="source-anchor" href="#db-thdl" aria-label="대만역사디지털도서관 · 고계약문서 항목 링크">#</a>
           </header>
           <div class="source-meta">첫 10건 · 최대 600자</div>

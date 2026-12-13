@@ -279,7 +279,7 @@ h3 {
   line-height: 1.4;
   font-weight: 700;
   color: var(--ink);
-  text-wrap: wrap;
+  text-wrap: balance;
 }
 p {
   margin: 0 0 14px;
@@ -840,6 +840,9 @@ main > section {
   font-weight: 700;
 }
 
+.jump-nav a, html:is(:lang(ja), :lang(zh)) .lead {
+  text-wrap: balance;
+}
 .jump-nav {
   display: flex;
   flex-wrap: wrap;
@@ -891,6 +894,14 @@ main > section {
 }
 .sub-hero h1 {
   margin: 0 0 14px;
+}
+/* Keep the parentheses with the examples, even when the group must wrap. */
+.pattern-group, .pattern-unit {
+  display: inline-block;
+  max-width: 100%;
+}
+.pattern-unit {
+  white-space: nowrap;
 }
 .sub-hero .lead {
   max-width: var(--measure);
@@ -1005,6 +1016,14 @@ main > section {
   margin: 0;
   font-size: 17.5px;
   line-height: 1.4;
+}
+.source-kind {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.5;
 }
 .source-anchor {
   display: inline-grid;
@@ -1211,18 +1230,23 @@ main > section {
     max-width: 100%;
   }
   .languages ul, .guide-nav ul {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding: 3px;
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-strong) var(--surface-subtle);
-    scroll-padding-inline: 3px;
+    display: grid;
+    grid-auto-rows: 1fr;
+    align-items: stretch;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .languages li, .guide-nav li {
-    flex: 0 0 auto;
+  .guide-nav ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
   }
   .languages a, .guide-nav a {
-    white-space: nowrap;
+    display: flex;
+    justify-content: center;
+    text-align: center;
+    height: 100%;
+    padding: 6px 4px;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
   }
   .sub-hero {
     padding: 16px 0 24px;
@@ -1252,7 +1276,7 @@ main > section {
   border-radius: var(--radius-card);
   background: var(--surface);
 }
-.sample-controls, .quick-links, .source-filter {
+.sample-controls, .quick-links {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 12px;
@@ -1286,9 +1310,50 @@ main > section {
   border-color: var(--primary-action-bg);
 }
 .quick-links .card-link { margin: 0; display: inline-flex; align-items: center; min-height: 44px; }
-.source-filter input { flex: 1 1 15rem; }
-.source-filter select { flex: 1 1 10rem; }
-.source-filter output { font-variant-numeric: tabular-nums; }
+.source-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) auto;
+  gap: 12px;
+}
+.source-filter :is(input, select, button) {
+  width: 100%;
+  height: 100%;
+  min-height: max(48px, 2.8em);
+  line-height: 1.4;
+}
+.filter-actions {
+  display: grid;
+  grid-template-columns: auto max-content;
+  align-items: center;
+  gap: 16px;
+}
+.filter-actions output {
+  min-width: 7ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.filter-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 1050px) {
+  .source-filter {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .source-filter {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .filter-actions {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+}
 .copy-code {
   margin-top: 12px;
   padding: 6px 12px;

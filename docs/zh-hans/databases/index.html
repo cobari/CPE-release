@@ -91,8 +91,11 @@
       <input type="search" aria-label="查找在线来源" placeholder="查找在线来源">
       <select name="region" aria-label="所有地区"><option value="">所有地区</option><option value="region-taiwan">台湾 (4)</option><option value="region-japan">日本 (5)</option><option value="region-korea">韩国 (8)</option><option value="region-china">中国 (1)</option><option value="region-vietnam">越南 (1)</option></select>
       <select name="feature" aria-label="所有功能"><option value="">所有功能</option><option value="ocr">OCR</option><option value="link">仅提供浏览器链接</option></select>
-      <button type="reset">重置</button>
-      <output aria-live="polite"></output>
+      <div class="filter-actions">
+        <button type="reset">重置</button>
+        <output aria-live="polite"></output>
+      </div>
+      <p class="filter-empty" hidden>没有符合条件的在线资源。请更换关键词或重置筛选条件。</p>
     </form>
     <section class="source-group" id="region-taiwan">
       <h2>台湾（4 个在线来源）</h2>
@@ -108,7 +111,7 @@
         </article>
         <article class="source-card" id="db-docusky">
           <header>
-            <h3>DocuSky · 佛寺志靈應故事及 29 个已审配置文件</h3>
+            <h3>DocuSky <span class="source-kind">佛寺志靈應故事及 29 个已审配置文件</span></h3>
             <a class="source-anchor" href="#db-docusky" aria-label="「DocuSky · 佛寺志靈應故事及 29 个已审配置文件」的永久链接">#</a>
           </header>
           <div class="source-meta">每页 50 条 · 手动翻页最多 5 页</div>
@@ -124,7 +127,7 @@
         </article>
         <article class="source-card" id="db-thdl">
           <header>
-            <h3>THDL · 臺灣歷史數位圖書館古契書</h3>
+            <h3>THDL <span class="source-kind">臺灣歷史數位圖書館古契書</span></h3>
             <a class="source-anchor" href="#db-thdl" aria-label="「THDL · 臺灣歷史數位圖書館古契書」的永久链接">#</a>
           </header>
           <div class="source-meta">前 10 条 · 最多 600 字</div>
@@ -146,7 +149,7 @@
         </article>
         <article class="source-card" id="db-sat">
           <header>
-            <h3>SAT 大正新脩大藏經 · 文本数据库</h3>
+            <h3>SAT 大正新脩大藏經 <span class="source-kind">文本数据库</span></h3>
             <a class="source-anchor" href="#db-sat" aria-label="「SAT 大正新脩大藏經 · 文本数据库」的永久链接">#</a>
           </header>
           <div class="source-meta">前 30 条行级命中 · 单一检索词</div>
@@ -154,7 +157,7 @@
         </article>
         <article class="source-card" id="db-ships" data-feature="link">
           <header>
-            <h3>东京大学史料编纂所 SHIPS · 官方检索</h3>
+            <h3>东京大学史料编纂所 SHIPS <span class="source-kind">官方检索</span></h3>
             <a class="source-anchor" href="#db-ships" aria-label="「东京大学史料编纂所 SHIPS · 官方检索」的永久链接">#</a>
           </header>
           <div class="source-meta">7 个数据库选择 · 仅打开官方链接</div>
@@ -162,7 +165,7 @@
         </article>
         <article class="source-card" id="db-engishiki" data-feature="link">
           <header>
-            <h3>数字延喜式（日本国立历史民俗博物馆）· 官方检索</h3>
+            <h3>数字延喜式（日本国立历史民俗博物馆） <span class="source-kind">官方检索</span></h3>
             <a class="source-anchor" href="#db-engishiki" aria-label="「数字延喜式（日本国立历史民俗博物馆）· 官方检索」的永久链接">#</a>
           </header>
           <div class="source-meta">v3.3 新增 · 仅打开官方链接 · CC BY 4.0</div>
@@ -170,7 +173,7 @@
         </article>
         <article class="source-card" id="db-cand">
           <header>
-            <h3>CanD 中国与日本汉诗 · 书目参考</h3>
+            <h3>CanD 中国与日本汉诗 <span class="source-kind">书目参考</span></h3>
             <a class="source-anchor" href="#db-cand" aria-label="「CanD 中国与日本汉诗 · 书目参考」的永久链接">#</a>
           </header>
           <div class="source-meta">前 20 条书目 · 最多 10 字</div>
@@ -240,7 +243,7 @@
         </article>
         <article class="source-card" id="db-kyudb">
           <header>
-            <h3>奎章阁古文书 · 原文检索</h3>
+            <h3>奎章阁古文书 <span class="source-kind">原文检索</span></h3>
             <a class="source-anchor" href="#db-kyudb" aria-label="「奎章阁古文书 · 原文检索」的永久链接">#</a>
           </header>
           <div class="source-meta">前 20 条 · 内联摘录最多 600 字</div>
@@ -254,7 +257,7 @@
       <div class="source-cards">
         <article class="source-card" id="db-csid">
           <header>
-            <h3>浙江大学中国历代墓志数据库 · 录文检索</h3>
+            <h3>浙江大学中国历代墓志数据库 <span class="source-kind">录文检索</span></h3>
             <a class="source-anchor" href="#db-csid" aria-label="「浙江大学中国历代墓志数据库 · 录文检索」的永久链接">#</a>
           </header>
           <div class="source-meta">默认 7 个子库 · 前 15 条书目</div>
