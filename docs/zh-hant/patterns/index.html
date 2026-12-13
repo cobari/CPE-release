@@ -6,7 +6,7 @@
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
   <title>漢文句式檢索與FAQ (以…爲・雖…而・DSL)｜CPE</title>
-  <meta name="description" content="運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與檢討筆記。">
+  <meta name="description" content="運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與審閱筆記。">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/zh-hant/patterns/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/patterns/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/patterns/">
@@ -18,7 +18,7 @@
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
   <meta property="og:title" content="漢文句式檢索與FAQ (以…爲・雖…而・DSL)｜CPE">
-  <meta property="og:description" content="運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與檢討筆記。">
+  <meta property="og:description" content="運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與審閱筆記。">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/zh-hant/patterns/">
   <meta property="og:locale" content="zh_TW">
   <meta property="og:locale:alternate" content="en_US">
@@ -32,12 +32,12 @@
   <meta property="og:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="漢文句式檢索與FAQ (以…爲・雖…而・DSL)｜CPE">
-  <meta name="twitter:description" content="運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與檢討筆記。">
+  <meta name="twitter:description" content="運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與審閱筆記。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文（文言文）句式檢索流程與常見問題","description":"運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與檢討筆記。","url":"https://cobari.github.io/CPE-release/zh-hant/patterns/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/patterns/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文（文言文）句式檢索流程與常見問題","description":"運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與審閱筆記。","url":"https://cobari.github.io/CPE-release/zh-hant/patterns/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概覽","item":"https://cobari.github.io/CPE-release/zh-hant/"},{"@type":"ListItem","position":2,"name":"句式檢索與FAQ","item":"https://cobari.github.io/CPE-release/zh-hant/patterns/"}]}</script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"為何部分線上資料庫回傳 0 筆結果或拒絕包含空白的檢索詞？","acceptedAnswer":{"@type":"Answer","text":"實錄、韓國史資料庫、NAHF、NRICH、ITH、SAT、AKS、THDL、CSID、CanD、奎章閣、SHIPS、數位延喜式等公開檢索入口僅接受不含空白、引號或運算子的連續詞語；NDL 則要求至少 2 個字元。無結果僅表示目前回傳片段未命中，不能證明全庫無此用例。"}},{"@type":"Question","name":"「可能性較高／較低」分組是否代表程式給出了語法判斷？","acceptedAnswer":{"@type":"Answer","text":"不是。組合檢索的分組（以及模式 DSL 中的「已比對」／「待確認」）僅依據是否跳過較近的第二要素或是否跨越分句標點等結構線索排序，不能替代研究者的原文研讀與語法判斷。"}},{"@type":"Question","name":"切換介面語言會改變原文的繁簡字體或異體字嗎？","acceptedAnswer":{"@type":"Answer","text":"不會。在繁體中文、簡體中文、韓語、日語、越南語與英語之間切換僅改變軟體介面文字，絕不改寫或轉換原文用字與標點。"}},{"@type":"Question","name":"本機資料夾中的 .docx 或 .pdf 檔案為何無法讀取？","acceptedAnswer":{"@type":"Answer","text":"本機資料庫僅掃描 UTF-8 純文字（.txt、.md）以及程式匯入產生的 .texts.jsonl 檔案。請先將 Word 或 PDF 文件另存為 UTF-8 純文字（.txt）。"}},{"@type":"Question","name":"能否匯出檢索結果與研讀記錄用於論文引用或分析？","acceptedAnswer":{"@type":"Answer","text":"可以。桌面端匯出功能（CSV/JSONL 及 .meta.json 來源中繼資料）、命令列（cpe match）及檢討筆記皆支援匯出目前結果與筆記。"}},{"@type":"Question","name":"如何檢索同一元素的多種寫法？","acceptedAnswer":{"@type":"Answer","text":"在本機句型 DSL 建構器中，同一元素的備選寫法以 | 分隔。依研究段落設定槽位長度和檢索範圍，再到原文確認實際比對到的寫法。"}},{"@type":"Question","name":"為什麼同一段文字會出現多個候選結果？","acceptedAnswer":{"@type":"Answer","text":"固定字可能形成多組位置組合。以上面的〈中庸〉例句為例，對照第一個「不」和後面幾個「不」，再根據上下文決定保留哪個候選。"}}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"為何部分線上資料庫回傳 0 筆結果或拒絕包含空白的檢索詞？","acceptedAnswer":{"@type":"Answer","text":"實錄、韓國史資料庫、NAHF、NRICH、ITH、SAT、AKS、THDL、CSID、CanD、奎章閣、SHIPS、數位延喜式等公開檢索入口僅接受不含空白、引號或運算子的連續詞語；NDL 則要求至少 2 個字元。無結果僅表示目前回傳片段未命中，不能證明全庫無此用例。"}},{"@type":"Question","name":"「可能性較高／較低」分組是否代表程式給出了語法判斷？","acceptedAnswer":{"@type":"Answer","text":"不是。組合檢索的分組（以及模式 DSL 中的「已比對」／「待確認」）僅依據是否跳過較近的第二要素或是否跨越分句標點等結構線索排序，不能替代研究者的原文研讀與語法判斷。"}},{"@type":"Question","name":"切換介面語言會改變原文的繁簡字體或異體字嗎？","acceptedAnswer":{"@type":"Answer","text":"不會。在繁體中文、簡體中文、韓語、日語、越南語與英語之間切換僅改變軟體介面文字，絕不改寫或轉換原文用字與標點。"}},{"@type":"Question","name":"本機資料夾中的 .docx 或 .pdf 檔案為何無法讀取？","acceptedAnswer":{"@type":"Answer","text":"本機資料庫僅掃描 UTF-8 純文字（.txt、.md）以及程式匯入產生的 .texts.jsonl 檔案。請先將 Word 或 PDF 文件另存為 UTF-8 純文字（.txt）。"}},{"@type":"Question","name":"能否匯出檢索結果與研讀記錄用於論文引用或分析？","acceptedAnswer":{"@type":"Answer","text":"可以。桌面端匯出功能（CSV/JSONL 及 .meta.json 來源中繼資料）、命令列（cpe match）及審閱筆記皆支援匯出目前結果與筆記。"}},{"@type":"Question","name":"如何檢索同一元素的多種寫法？","acceptedAnswer":{"@type":"Answer","text":"在本機句型 DSL 建構器中，同一元素的備選寫法以 | 分隔。依研究段落設定槽位長度和檢索範圍，再到原文確認實際比對到的寫法。"}},{"@type":"Question","name":"為什麼同一段文字會出現多個候選結果？","acceptedAnswer":{"@type":"Answer","text":"固定字可能形成多組位置組合。以上面的〈中庸〉例句為例，對照第一個「不」和後面幾個「不」，再根據上下文決定保留哪個候選。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
@@ -77,7 +77,7 @@
     <section class="sub-hero">
       <h1>漢文句式檢索流程<span class="pattern-group"><span class="pattern-unit">（<span class="pattern" lang="lzh">以…爲</span>、</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>）</span></span>與 FAQ</h1>
       <p class="lead">結合本機全文檢索與線上資料庫摘錄定位句式候選用例，檢視 A/B 欄位與結構線索，在不更動原文用字的前提下保存個人研讀筆記。</p>
-      <p class="meta-note">模式 DSL 視覺建構器、檢討筆記與候選比較與單項檢索、組合檢索一同包含於 v3.3 中。</p>
+      <p class="meta-note">模式 DSL 視覺建構器、審閱筆記與候選比較與單項檢索、組合檢索一同包含於 v3.3 中。</p>
       <nav class="jump-nav" aria-label="本頁目錄"><a href="#search-modes">三種檢索模式</a><a href="#dsl-example">模式 DSL 寫法範例（.toml 與視覺建構器）</a><a href="#evidence">證據核驗與原文保護原則</a><a href="#attested-examples">有出處的三個句型範例</a><a href="#questions">常見問題解答（FAQ）</a></nav>
     </section>
     <section>
@@ -131,8 +131,8 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
           <p>無論選擇何種介面語言，漢文、漢喃與吏讀原文始終原樣呈現；僅於正規化選項中明確設定時才啟用異體字對應。</p>
         </article>
         <article class="method-item">
-          <h3>檢討筆記與候選比較</h3>
-          <p>可將本機或線上卡片中的用例存入檢討筆記，記錄審核狀態、筆記與來源欄位並並列比較。 另支援基於異體字表的<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">2–4 筆候選對勘流程</a>。</p>
+          <h3>審閱筆記與候選比較</h3>
+          <p>可將本機或線上卡片中的用例存入審閱筆記，記錄審核狀態、筆記與來源欄位，並選擇兩筆候選結果並排比較（線上檢索結果僅儲存出處資訊，不含原文摘錄）。詳情見<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異體字表對勘流程</a>。</p>
         </article>
         <article class="method-item">
           <h3>截斷邊界省略號（…）</h3>
@@ -172,7 +172,7 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
         </article>
         <article class="faq-item">
           <h3>能否匯出檢索結果與研讀記錄用於論文引用或分析？</h3>
-          <p>可以。桌面端匯出功能（CSV/JSONL 及 .meta.json 來源中繼資料）、命令列（cpe match）及檢討筆記皆支援匯出目前結果與筆記。</p>
+          <p>可以。桌面端匯出功能（CSV/JSONL 及 .meta.json 來源中繼資料）、命令列（cpe match）及審閱筆記皆支援匯出目前結果與筆記。</p>
         </article>
         <article class="faq-item">
           <h3>如何檢索同一元素的多種寫法？</h3>
