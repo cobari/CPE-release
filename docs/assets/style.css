@@ -1374,7 +1374,22 @@ main > section {
   font-size: 14px;
   font-weight: 600;
 }
-.copy-code + .code-block {
+.copy-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+.copy-bar .copy-code {
+  margin-top: 0;
+}
+.copy-status {
+  font-size: 14px;
+  color: var(--muted);
+}
+.copy-code + .code-block,
+.copy-bar + .code-block {
   margin-top: 8px;
 }
 .code-block + p {

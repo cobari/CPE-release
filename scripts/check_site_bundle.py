@@ -471,7 +471,28 @@ def _check_scroll_regions(page: Page, label: str) -> None:
         for tag, attrs in page.tags
         if tag in {"h1", "h2", "h3", "h4", "h5", "h6"} and attrs.get("id")
     }
-    for tag, attrs in page.tags:
+    for index, (tag, attrs) in enumerate(page.tags):
+        if tag == "button" and "copy-code" in attrs.get("class", "").split():
+            if "aria-live" in attrs:
+                raise ValueError(f"Copy button must not set aria-live: {label}")
+            if (
+                not attrs.get("data-success", "").strip()
+                or not attrs.get("data-fallback", "").strip()
+            ):
+                raise ValueError(
+                    f"Copy button requires data-success and data-fallback: {label}"
+                )
+            next_tag, next_attrs = (
+                page.tags[index + 1] if index + 1 < len(page.tags) else ("", {})
+            )
+            if (
+                next_tag != "pre"
+                or "code-block" not in next_attrs.get("class", "").split()
+                or next_attrs.get("aria-labelledby") not in headings
+            ):
+                raise ValueError(
+                    f"Copy button must precede headed code-block: {label}"
+                )
         if tag != "pre" and "data-table-wrap" not in attrs.get("class", "").split():
             continue
         if (

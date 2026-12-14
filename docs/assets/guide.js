@@ -57,22 +57,45 @@ if (form) {
   reveal(location.hash.slice(1));
 }
 
+let copyIndex = 0;
 for (const button of document.querySelectorAll(".copy-code")) {
-  const code = button.nextElementSibling.querySelector("code");
-  const label = button.textContent;
-  let timer;
+  const block = button.nextElementSibling;
+  const code = block?.querySelector("code");
+  if (!code) continue;
+  const headingId = block.getAttribute("aria-labelledby");
+  if (!button.id) button.id = `copy-code-${++copyIndex}`;
+  if (headingId) button.setAttribute("aria-labelledby", `${button.id} ${headingId}`);
+  button.removeAttribute("aria-live");
+  const bar = document.createElement("div");
+  bar.className = "copy-bar";
+  const status = document.createElement("span");
+  status.className = "copy-status";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  status.setAttribute("aria-atomic", "true");
+  button.parentNode.insertBefore(bar, button);
+  bar.append(button, status);
   button.hidden = false;
-  button.setAttribute("aria-live", "polite");
+  let timer;
+  let frame;
+  const announce = message => {
+    clearTimeout(timer);
+    if (frame) cancelAnimationFrame(frame);
+    status.textContent = "";
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      status.textContent = message;
+    });
+    timer = setTimeout(() => { status.textContent = ""; }, 3000);
+  };
   button.onclick = async () => {
     try {
       await navigator.clipboard.writeText(code.textContent);
-      button.textContent = button.dataset.success;
+      announce(button.dataset.success || "");
     } catch {
       const selection = window.getSelection();
       selection.selectAllChildren(code);
-      button.textContent = button.dataset.fallback;
+      announce(button.dataset.fallback || "");
     }
-    clearTimeout(timer);
-    timer = setTimeout(() => { button.textContent = label; }, 3000);
   };
 }
