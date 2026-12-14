@@ -854,7 +854,7 @@ main > section {
   align-items: center;
   min-height: 36px;
   padding: 5px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-border);
   border-radius: 999px;
   background: var(--surface);
   color: var(--interaction);
@@ -864,7 +864,7 @@ main > section {
 }
 .jump-nav a:hover {
   background: var(--surface-hover);
-  border-color: var(--line-strong);
+  border-color: var(--interaction);
 }
 
 /* Breadcrumb navigation on subpages */
@@ -1031,10 +1031,14 @@ main > section {
   flex: none;
   inline-size: 28px;
   block-size: 28px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-border);
   border-radius: var(--border-radius-sm);
   background: var(--surface-subtle);
   text-decoration: none;
+}
+.source-anchor:hover {
+  background: var(--surface-hover);
+  border-color: var(--interaction);
 }
 .source-meta {
   font-size: 13.5px;
