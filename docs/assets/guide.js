@@ -18,6 +18,14 @@ if (form) {
   const groups = document.querySelectorAll(".source-group[id^='region-']");
   const query = form.querySelector("input");
   const empty = form.querySelector(".filter-empty");
+  const output = form.querySelector("output");
+  const status = document.createElement("div");
+  status.className = "sr-only";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  status.setAttribute("aria-atomic", "true");
+  form.append(status);
+  let wasEmpty = false;
   const normalize = value => value.toLowerCase().replace(/\s+/g, " ").trim();
   const cards = Array.from(document.querySelectorAll(".source-card"), card => ({
     card, group: card.closest("section"), text: normalize(card.id.slice(3) + " " + card.textContent)
@@ -33,8 +41,13 @@ if (form) {
       if (!card.hidden) count++;
     }
     for (const group of groups) group.hidden = !group.querySelector(".source-card:not([hidden])");
-    empty.hidden = count !== 0;
-    form.querySelector("output").value = count + " / " + cards.length;
+    const isEmpty = count === 0;
+    empty.hidden = !isEmpty;
+    const summary = count + " / " + cards.length;
+    if (output.value !== summary) output.value = summary;
+    if (isEmpty && !wasEmpty) status.textContent = empty.textContent.trim();
+    else if (!isEmpty && wasEmpty) status.textContent = "";
+    wasEmpty = isEmpty;
   }
   function reveal(id) {
     const target = document.getElementById(id);
