@@ -94,6 +94,26 @@ LOCALES: tuple[dict[str, str], ...] = (
 SECTIONS: tuple[str, ...] = ("", "databases", "patterns", "mcp")
 
 
+_VOID_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
+
+
 class Page(HTMLParser):
     """Minimal HTML tag and title inspector for static site verification."""
 
@@ -102,7 +122,11 @@ class Page(HTMLParser):
         self.tags: list[tuple[str, dict[str, str]]] = []
         self.labels: dict[str, str] = {}
         self.filter_controls: list[dict[str, str]] = []
+        self.body_texts: list[tuple[str, str]] = []
         self._in_title = False
+        self._in_body = False
+        self._skip_depth = 0
+        self._lang_stack: list[tuple[str, str]] = []
         self._title_parts: list[str] = []
         self._label_for: str | None = None
         self._label_parts: list[str] = []
@@ -120,6 +144,14 @@ class Page(HTMLParser):
             raise ValueError(f"Duplicate attributes on {tag}")
         attr_map = {key: value or "" for key, value in attrs}
         self.tags.append((tag, attr_map))
+        if tag not in _VOID_TAGS:
+            inherited = self._lang_stack[-1][1] if self._lang_stack else ""
+            active_lang = attr_map.get("lang", inherited)
+            self._lang_stack.append((tag, active_lang))
+        if tag == "body":
+            self._in_body = True
+        if tag in {"script", "style"}:
+            self._skip_depth += 1
         if tag == "title":
             self._in_title = True
         elif tag == "form" and "source-filter" in attr_map.get("class", "").split():
@@ -131,6 +163,15 @@ class Page(HTMLParser):
             self.filter_controls.append(attr_map)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "body":
+            self._in_body = False
+        if tag in {"script", "style"} and self._skip_depth > 0:
+            self._skip_depth -= 1
+        if tag not in _VOID_TAGS:
+            for idx in range(len(self._lang_stack) - 1, -1, -1):
+                if self._lang_stack[idx][0] == tag:
+                    del self._lang_stack[idx:]
+                    break
         if tag == "title":
             self._in_title = False
         elif tag == "form" and self._in_filter_form:
@@ -147,6 +188,9 @@ class Page(HTMLParser):
             self._title_parts.append(data)
         if self._label_for is not None:
             self._label_parts.append(data)
+        if self._in_body and self._skip_depth == 0:
+            active_lang = self._lang_stack[-1][1] if self._lang_stack else ""
+            self.body_texts.append((active_lang, data))
 
 
 def _page_file(root: Path, route: str, section: str) -> Path:
@@ -542,6 +586,21 @@ def _check_scroll_regions(page: Page, label: str) -> None:
             )
 
 
+def _check_inline_lang(page: Page, page_lang: str, label: str) -> None:
+    for active_lang, text in page.body_texts:
+        lang = active_lang.strip().lower()
+        for pattern in ("以…爲", "雖…而", "非…不"):
+            if pattern in text and lang != "lzh":
+                raise ValueError(
+                    f"Unmarked Literary Sinitic pattern {pattern!r} "
+                    f"without lang='lzh': {label}"
+                )
+        if "고전원문" in text and page_lang.lower() != "ko" and lang != "ko":
+            raise ValueError(
+                f"Unmarked Korean phrase '고전원문' without lang='ko': {label}"
+            )
+
+
 def _check_sitemap(
     root: Path,
     canonical: dict[tuple[str, str], str],
@@ -769,6 +828,7 @@ def check(root: Path, *, snapshot_root: Path | None = None) -> dict[str, int]:
                 image_base=image_base,
             )
             _check_scroll_regions(page, label)
+            _check_inline_lang(page, loc["lang"], label)
 
     routes = [loc["route"] for loc in LOCALES]
     _check_404_and_robots(root, routes, canonical[("", "")])
