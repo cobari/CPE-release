@@ -222,6 +222,7 @@ a:focus-visible {
   min-width: 44px;
   min-height: 44px;
   padding: 8px 12px;
+  border: 1px solid transparent;
   border-radius: var(--border-radius-sm);
   color: var(--muted);
   text-decoration: none;
@@ -238,11 +239,6 @@ a:focus-visible {
 .languages a:hover {
   background: var(--surface-hover);
   color: var(--ink);
-}
-.languages a[aria-current="page"] {
-  background: var(--nav-active-bg);
-  color: var(--nav-active-text);
-  font-weight: 700;
 }
 
 /* Main Sections */
@@ -823,6 +819,7 @@ main > section {
   align-items: center;
   min-height: 44px;
   padding: 8px 14px;
+  border: 1px solid transparent;
   border-radius: var(--border-radius-sm);
   color: var(--muted);
   text-decoration: none;
@@ -834,10 +831,22 @@ main > section {
   background: var(--surface-hover);
   color: var(--ink);
 }
+.languages a[aria-current="page"],
 .guide-nav a[aria-current="page"] {
   background: var(--nav-active-bg);
   color: var(--nav-active-text);
+  border: 1px solid var(--selection-indicator);
+  box-shadow: inset 0 0 0 1px var(--selection-indicator);
   font-weight: 700;
+}
+@media (forced-colors: active) {
+  .languages a[aria-current="page"],
+  .guide-nav a[aria-current="page"] {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
+  }
 }
 
 .jump-nav a, html:is(:lang(ja), :lang(zh)) .lead {
