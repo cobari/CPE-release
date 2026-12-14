@@ -10,7 +10,7 @@ to confirm deployment. Search Console ownership verification is a separate step.
 
 ## GitHub About box
 
-Proposed settings for the v4.0 release.
+The public repository lists these settings for v4.0.
 
 - **Description**: `Classic Pattern Explorer (CPE): Desktop, CLI, and MCP pattern search for Literary Sinitic (Classical Chinese), with 21 online source connections and local text imports.`
 - **Topics** (10): `literary-sinitic`, `classical-chinese`, `digital-humanities`,
@@ -92,10 +92,10 @@ Proposed settings for the v4.0 release.
 
 ## Release updates and Zenodo DOI checklist
 
-`release.json` records v4.0 as an unpublished candidate with 21 online sources.
+`release.json` records v4.0 as published on 2026-12-13 with 21 online sources.
 Use this checklist when preparing a subsequent release.
 
-1. Update `pyproject.toml` and `release.json` with the new version, tag, binary SHA-256 hashes and source snapshot.
+1. Update `pyproject.toml`, `release.json`, and `discoverability.md` with the new version, tag, publication status, binary SHA-256 hashes and source snapshot.
 2. Confirm the six landing pages (`docs/index.html` and `docs/{ko,ja,zh-hans,zh-hant,vi}/index.html`) and 18 topic guide pages (`databases/`, `patterns/`, `mcp/`) match the release. Update the 24 PNG preview and Open Graph captures when the GUI screenshots change.
 3. Update the GitHub About description when the online source count or published capabilities change.
 4. From the development repository, run `python scripts/check_site_bundle.py <distribution-checkout>/docs --snapshot-root <snapshot-checkout>` and confirm that the 24 URLs pass. Use the distribution checkout as the snapshot for an unpublished candidate and the release tag checkout for a published release.

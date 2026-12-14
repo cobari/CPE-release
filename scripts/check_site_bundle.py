@@ -678,6 +678,29 @@ def _check_png_references(root: Path, pages: list[str]) -> None:
         raise ValueError(f"Unreferenced site PNG assets: {', '.join(unused)}")
 
 
+_PREPUB_DISCOVERABILITY_PHRASES = (
+    "unpublished candidate",
+    "proposed settings for the v",
+)
+
+
+def _check_discoverability_published(root: Path, release: dict[str, Any]) -> None:
+    if release.get("published") is not True:
+        return
+    disc_path = root.parent / "discoverability.md"
+    if not disc_path.is_file():
+        return
+    for line in disc_path.read_text(encoding="utf-8").splitlines():
+        if re.match(r"^\s*\d+\.\s", line):
+            continue
+        lowered = line.lower()
+        for phrase in _PREPUB_DISCOVERABILITY_PHRASES:
+            if phrase in lowered:
+                raise ValueError(
+                    f"Stale pre-publication phrasing in discoverability.md: {phrase}"
+                )
+
+
 def check(root: Path, *, snapshot_root: Path | None = None) -> dict[str, int]:
     root = root.resolve()
     if not (root / ".nojekyll").is_file():
@@ -689,6 +712,7 @@ def check(root: Path, *, snapshot_root: Path | None = None) -> dict[str, int]:
     release = json.loads((root.parent / "release.json").read_text(encoding="utf-8"))
     if release.get("version") != version or release.get("tag") != f"v{version}":
         raise ValueError("Release metadata and package version disagree")
+    _check_discoverability_published(root, release)
     if snapshot_root is not None:
         _check_snapshot(snapshot_root, release)
 
