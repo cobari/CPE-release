@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
 
 permissions:
   contents: read
@@ -54,3 +57,17 @@ jobs:
         run: >-
           python3 distribution/scripts/check_site_bundle.py distribution/docs
           --snapshot-root "$SNAPSHOT_DIRECTORY"
+
+  verify-live:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the distribution
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: distribution
+          persist-credentials: false
+      - name: Verify live sitemap, robots.txt, and all 24 published URLs
+        run: >-
+          python3 distribution/scripts/check_site_bundle.py distribution/docs
+          --live-url https://cobari.github.io/CPE-release/

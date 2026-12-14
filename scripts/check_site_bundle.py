@@ -17,8 +17,10 @@ from typing import Any
 from urllib.parse import unquote, urljoin, urlparse
 from xml.etree import ElementTree
 
-TITLE_MAX_EAW = 65
-DESC_MAX_EAW = 165
+TITLE_MAX_EAW = 60
+DESC_MAX_EAW = 160
+PUBLIC_REPOSITORY_URL = "https://github.com/cobari/CPE-release"
+PRIVATE_REPOSITORY_URL = "https://github.com/cobari/CPE"
 ASSET_MAX_BYTES = 512 * 1024
 FONT_MAX_BYTES = 128 * 1024
 ASSET_BUNDLE_MAX_BYTES = 4 * 1024 * 1024
@@ -276,11 +278,39 @@ def _check_jsonld(
         for dkey in ("datePublished", "dateModified"):
             if not _DATE_RE.match(str(app[dkey])):
                 raise ValueError(f"Invalid SoftwareApplication {dkey}: {label}")
+        if app.get("codeRepository") != PUBLIC_REPOSITORY_URL:
+            raise ValueError(
+                f"SoftwareApplication codeRepository must point to public "
+                f"{PUBLIC_REPOSITORY_URL}: {label}"
+            )
+        same_as = app.get("sameAs")
+        if not isinstance(same_as, list) or PUBLIC_REPOSITORY_URL not in same_as:
+            raise ValueError(
+                f"SoftwareApplication sameAs must include {PUBLIC_REPOSITORY_URL}: "
+                f"{label}"
+            )
+        if any(
+            isinstance(url, str) and url.rstrip("/") == PRIVATE_REPOSITORY_URL
+            for url in same_as
+        ):
+            raise ValueError(
+                f"SoftwareApplication sameAs must not reference private "
+                f"{PRIVATE_REPOSITORY_URL}: {label}"
+            )
         author = app.get("author")
         if not isinstance(author, dict) or not author.get("url"):
             raise ValueError(f"Missing SoftwareApplication author.url: {label}")
         _resolve_in_bundle(root, base_netloc, base_path, canon, str(app["screenshot"]))
         _resolve_in_bundle(root, base_netloc, base_path, canon, str(app["image"]))
+        website = by_type.get("WebSite")
+        if (
+            not website
+            or website.get("url") != canon
+            or website.get("inLanguage") != lang
+            or not isinstance(website.get("name"), str)
+            or not website.get("name")
+        ):
+            raise ValueError(f"Missing or wrong WebSite JSON-LD: {label}")
         return
 
     article = by_type.get("TechArticle")
@@ -313,7 +343,7 @@ def _check_jsonld(
             raise ValueError(f"Invalid BreadcrumbList item: {label}")
         _resolve_in_bundle(root, base_netloc, base_path, canon, item["item"])
 
-    if section == "patterns":
+    if section in ("patterns", "mcp"):
         faq = by_type.get("FAQPage")
         main_entity = faq.get("mainEntity") if faq else None
         if not isinstance(main_entity, list) or not main_entity:
@@ -408,9 +438,7 @@ def _check_page_links_and_assets(
                 f"Missing database anchor IDs on {label}: {sorted(missing_anchors)}"
             )
         if len(page.filter_controls) < 3:
-            raise ValueError(
-                f"Database filter missing labeled controls on {label}"
-            )
+            raise ValueError(f"Database filter missing labeled controls on {label}")
         for ctrl in page.filter_controls:
             ctrl_id = ctrl.get("id", "").strip()
             if not ctrl_id or ctrl_id not in page.labels:
@@ -571,9 +599,7 @@ def _check_scroll_regions(page: Page, label: str) -> None:
                 or "code-block" not in next_attrs.get("class", "").split()
                 or next_attrs.get("aria-labelledby") not in headings
             ):
-                raise ValueError(
-                    f"Copy button must precede headed code-block: {label}"
-                )
+                raise ValueError(f"Copy button must precede headed code-block: {label}")
         if tag != "pre" and "data-table-wrap" not in attrs.get("class", "").split():
             continue
         if (
@@ -599,6 +625,57 @@ def _check_inline_lang(page: Page, page_lang: str, label: str) -> None:
             raise ValueError(
                 f"Unmarked Korean phrase '고전원문' without lang='ko': {label}"
             )
+
+
+def _check_database_cards(source: str, label: str) -> None:
+    """Verify every database source card carries scope metadata and an official link."""
+    for card_id in DB_SOURCE_IDS:
+        match = re.search(
+            rf'<article\b[^>]*\bid="{re.escape(card_id)}"[^>]*>(.*?)</article>',
+            source,
+            re.S,
+        )
+        if match is None:
+            raise ValueError(f"Missing database card {card_id}: {label}")
+        body = match.group(1)
+        if 'class="source-meta"' not in body:
+            raise ValueError(f"Missing .source-meta on {card_id}: {label}")
+        link_match = re.search(
+            r'<p\s+class="source-provider-link"[^>]*>\s*<a\s+[^>]*href="(https://[^"]+)"',
+            body,
+            re.S,
+        )
+        if link_match is None:
+            raise ValueError(f"Missing official provider link on {card_id}: {label}")
+
+
+_CHINESE_REQUIRED_TERMS: dict[str, tuple[str, ...]] = {
+    "zh-hans": ("句型", "古汉语", "虚词", "文言文"),
+    "zh-hant": ("句型", "古漢語", "虛詞", "文言文"),
+}
+
+
+def _check_locale_terms(source: str, route: str, label: str) -> None:
+    required = _CHINESE_REQUIRED_TERMS.get(route)
+    if not required:
+        return
+    missing = [term for term in required if term not in source]
+    if missing:
+        raise ValueError(
+            f"Missing scholarly Chinese terms on {label}: {', '.join(missing)}"
+        )
+
+
+def _check_citation_repository(root: Path) -> None:
+    citation = root.parent / "CITATION.cff"
+    if not citation.is_file():
+        return
+    text = citation.read_text(encoding="utf-8")
+    match = re.search(r'^repository-code:\s*"?([^"\s]+)"?\s*$', text, flags=re.M)
+    if match and match.group(1).rstrip("/") == PRIVATE_REPOSITORY_URL:
+        raise ValueError(
+            f"CITATION.cff repository-code must point to public {PUBLIC_REPOSITORY_URL}"
+        )
 
 
 def _check_sitemap(
@@ -713,6 +790,7 @@ def check(root: Path, *, snapshot_root: Path | None = None) -> dict[str, int]:
     if release.get("version") != version or release.get("tag") != f"v{version}":
         raise ValueError("Release metadata and package version disagree")
     _check_discoverability_published(root, release)
+    _check_citation_repository(root)
     if snapshot_root is not None:
         _check_snapshot(snapshot_root, release)
 
@@ -853,6 +931,9 @@ def check(root: Path, *, snapshot_root: Path | None = None) -> dict[str, int]:
             )
             _check_scroll_regions(page, label)
             _check_inline_lang(page, loc["lang"], label)
+            if section == "databases":
+                _check_database_cards(sources[key], label)
+            _check_locale_terms(sources[key], route, label)
 
     routes = [loc["route"] for loc in LOCALES]
     _check_404_and_robots(root, routes, canonical[("", "")])
@@ -887,13 +968,59 @@ def check(root: Path, *, snapshot_root: Path | None = None) -> dict[str, int]:
     }
 
 
+def _response_header(resp: Any, name: str) -> str:
+    headers = getattr(resp, "headers", None)
+    if headers is None:
+        return ""
+    if hasattr(headers, "get"):
+        value = headers.get(name, "")
+        return str(value) if value is not None else ""
+    return ""
+
+
+def _parse_live_sitemap(xml_text: str, base: str) -> list[str]:
+    try:
+        root = ElementTree.fromstring(xml_text)
+    except ElementTree.ParseError as error:
+        raise ValueError(f"Invalid live sitemap XML: {error}") from None
+    expected_count = len(LOCALES) * len(SECTIONS)
+    urls: list[str] = []
+    for url_node in root:
+        if not url_node.tag.endswith("}url") and url_node.tag != "url":
+            continue
+        loc_node = next(
+            (n for n in url_node if n.tag.endswith("}loc") or n.tag == "loc"),
+            None,
+        )
+        if loc_node is None or not loc_node.text or not loc_node.text.startswith(base):
+            raise ValueError("Live sitemap <url> has missing or foreign <loc>")
+        lastmod_node = next(
+            (n for n in url_node if n.tag.endswith("}lastmod") or n.tag == "lastmod"),
+            None,
+        )
+        if (
+            lastmod_node is None
+            or not lastmod_node.text
+            or not _DATE_RE.match(lastmod_node.text.strip())
+        ):
+            raise ValueError(
+                f"Live sitemap <url> missing valid <lastmod>: {loc_node.text}"
+            )
+        urls.append(loc_node.text.strip())
+    if len(urls) != expected_count or len(set(urls)) != expected_count:
+        raise ValueError(
+            f"Live sitemap expected {expected_count} unique URLs, found {len(urls)}"
+        )
+    return urls
+
+
 def check_live(
     base_url: str,
     *,
     opener: Callable[..., Any] = urllib.request.urlopen,
     timeout: float = 15.0,
 ) -> dict[str, int]:
-    """Verify the live project URLs and both published robots.txt files."""
+    """Verify the live sitemap, all 24 URLs, and both published robots.txt files."""
     base = base_url.rstrip("/") + "/"
     sitemap = urljoin(base, "sitemap.xml")
     robots_rules = {
@@ -901,7 +1028,9 @@ def check_live(
         urljoin(base, "/robots.txt"): f"{urlparse(base).path}*.md$",
     }
     statuses: dict[str, int] = {}
-    for target in (base, sitemap, *robots_rules):
+    live_urls: list[str] = []
+
+    for target in (sitemap, *robots_rules):
         req = urllib.request.Request(
             target, headers={"User-Agent": "CPE-Site-Check/1.0"}
         )
@@ -910,9 +1039,42 @@ def check_live(
             if code != 200:
                 raise ValueError(f"Unexpected HTTP {code} from {target}")
             statuses[target] = code
-            if target in robots_rules:
-                text = resp.read(500 * 1024).decode("utf-8-sig")
-                _check_robots(text, base, robots_rules[target], target)
+            raw = resp.read(500 * 1024).decode("utf-8-sig")
+            if target == sitemap:
+                ctype = _response_header(resp, "Content-Type").lower()
+                if ctype and "xml" not in ctype:
+                    raise ValueError(
+                        f"Unexpected Content-Type for live sitemap: {ctype}"
+                    )
+                live_urls = _parse_live_sitemap(raw, base)
+            else:
+                _check_robots(raw, base, robots_rules[target], target)
+
+    for page_url in live_urls:
+        req = urllib.request.Request(
+            page_url, headers={"User-Agent": "CPE-Site-Check/1.0"}
+        )
+        with opener(req, timeout=timeout) as resp:
+            code = int(resp.status if hasattr(resp, "status") else resp.getcode())
+            if code != 200:
+                raise ValueError(f"Unexpected HTTP {code} from {page_url}")
+            statuses[page_url] = code
+            body = resp.read(1024 * 1024).decode("utf-8-sig", errors="replace")
+            page = Page(body)
+            if not page.title:
+                raise ValueError(f"Live page missing <title>: {page_url}")
+            langs = [a.get("lang", "") for tag, a in page.tags if tag == "html"]
+            if not langs or not langs[0]:
+                raise ValueError(f"Live page missing <html lang>: {page_url}")
+            canons = [
+                a["href"]
+                for tag, a in page.tags
+                if tag == "link" and a.get("rel") == "canonical"
+            ]
+            if canons != [page_url]:
+                raise ValueError(
+                    f"Live page canonical mismatch on {page_url}: {canons}"
+                )
     return statuses
 
 

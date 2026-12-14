@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
-  <title>漢文句式檢索與FAQ (以…爲・雖…而・DSL)｜CPE</title>
-  <meta name="description" content="運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與審閱筆記。">
+  <title>文言文句型與虛詞檢索、版本對校（校勘）FAQ｜CPE</title>
+  <meta name="description" content="運用單項檢索、組合檢索與模式 DSL 定位古漢語虛詞句型（句式），支援 2–4 筆候選版本對校（校勘）、異體字比對與 Markdown 匯出。">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/zh-hant/patterns/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/patterns/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/patterns/">
@@ -17,8 +17,8 @@
   <link rel="alternate" hreflang="x-default" href="https://cobari.github.io/CPE-release/patterns/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
-  <meta property="og:title" content="漢文句式檢索與FAQ (以…爲・雖…而・DSL)｜CPE">
-  <meta property="og:description" content="運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與審閱筆記。">
+  <meta property="og:title" content="文言文句型與虛詞檢索、版本對校（校勘）FAQ｜CPE">
+  <meta property="og:description" content="運用單項檢索、組合檢索與模式 DSL 定位古漢語虛詞句型（句式），支援 2–4 筆候選版本對校（校勘）、異體字比對與 Markdown 匯出。">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/zh-hant/patterns/">
   <meta property="og:locale" content="zh_TW">
   <meta property="og:locale:alternate" content="en_US">
@@ -31,11 +31,11 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="漢文句式檢索與FAQ (以…爲・雖…而・DSL)｜CPE">
-  <meta name="twitter:description" content="運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與審閱筆記。">
+  <meta name="twitter:title" content="文言文句型與虛詞檢索、版本對校（校勘）FAQ｜CPE">
+  <meta name="twitter:description" content="運用單項檢索、組合檢索與模式 DSL 定位古漢語虛詞句型（句式），支援 2–4 筆候選版本對校（校勘）、異體字比對與 Markdown 匯出。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文（文言文）句式檢索流程與常見問題","description":"運用單項檢索、組合檢索與模式DSL定位以…爲、雖…而、非…不等句式，在不更動原文用字下進行異體字對照與審閱筆記。","url":"https://cobari.github.io/CPE-release/zh-hant/patterns/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/patterns/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文（文言文）句式檢索流程與常見問題","description":"運用單項檢索、組合檢索與模式 DSL 定位古漢語虛詞句型（句式），支援 2–4 筆候選版本對校（校勘）、異體字比對與 Markdown 匯出。","url":"https://cobari.github.io/CPE-release/zh-hant/patterns/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概覽","item":"https://cobari.github.io/CPE-release/zh-hant/"},{"@type":"ListItem","position":2,"name":"句式檢索與FAQ","item":"https://cobari.github.io/CPE-release/zh-hant/patterns/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"為何部分線上資料庫回傳 0 筆結果或拒絕包含空白的檢索詞？","acceptedAnswer":{"@type":"Answer","text":"實錄、韓國史資料庫、NAHF、NRICH、ITH、SAT、AKS、THDL、CSID、CanD、奎章閣、SHIPS、數位延喜式等公開檢索入口僅接受不含空白、引號或運算子的連續詞語；NDL 則要求至少 2 個字元。無結果僅表示目前回傳片段未命中，不能證明全庫無此用例。"}},{"@type":"Question","name":"「可能性較高／較低」分組是否代表程式給出了語法判斷？","acceptedAnswer":{"@type":"Answer","text":"不是。組合檢索的分組（以及模式 DSL 中的「已比對」／「待確認」）僅依據是否跳過較近的第二要素或是否跨越分句標點等結構線索排序，不能替代研究者的原文研讀與語法判斷。"}},{"@type":"Question","name":"切換介面語言會改變原文的繁簡字體或異體字嗎？","acceptedAnswer":{"@type":"Answer","text":"不會。在繁體中文、簡體中文、韓語、日語、越南語與英語之間切換僅改變軟體介面文字，絕不改寫或轉換原文用字與標點。"}},{"@type":"Question","name":"本機資料夾中的 .docx 或 .pdf 檔案為何無法讀取？","acceptedAnswer":{"@type":"Answer","text":"本機資料庫僅掃描 UTF-8 純文字（.txt、.md）以及程式匯入產生的 .texts.jsonl 檔案。請先將 Word 或 PDF 文件另存為 UTF-8 純文字（.txt）。"}},{"@type":"Question","name":"能否匯出檢索結果與研讀記錄用於論文引用或分析？","acceptedAnswer":{"@type":"Answer","text":"可以。桌面端匯出功能（CSV/JSONL 及 .meta.json 來源中繼資料）、命令列（cpe match）及審閱筆記皆支援匯出目前結果與筆記。"}},{"@type":"Question","name":"如何檢索同一元素的多種寫法？","acceptedAnswer":{"@type":"Answer","text":"在本機句型 DSL 建構器中，同一元素的備選寫法以 | 分隔。依研究段落設定槽位長度和檢索範圍，再到原文確認實際比對到的寫法。"}},{"@type":"Question","name":"為什麼同一段文字會出現多個候選結果？","acceptedAnswer":{"@type":"Answer","text":"固定字可能形成多組位置組合。以上面的〈中庸〉例句為例，對照第一個「不」和後面幾個「不」，再根據上下文決定保留哪個候選。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -75,8 +75,8 @@
       </ol>
     </nav>
     <section class="sub-hero">
-      <h1>漢文句式檢索流程<span class="pattern-group"><span class="pattern-unit">（<span class="pattern" lang="lzh">以…爲</span>、</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>）</span></span>與 FAQ</h1>
-      <p class="lead">結合本機全文檢索與線上資料庫摘錄定位句式候選用例，檢視 A/B 欄位與結構線索，在不更動原文用字的前提下保存個人研讀筆記。</p>
+      <h1>文言文句型（句式）與古漢語虛詞檢索 <span class="pattern-group"><span class="pattern-unit">（<span class="pattern" lang="lzh">以…爲</span>、</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>）</span></span>與 FAQ</h1>
+      <p class="lead">結合本機全文檢索與線上資料庫摘錄定位文言文與古漢語虛詞句型（句式）候選用例，檢視 A/B 欄位與結構線索，並在「審閱筆記」中完成版本對校（校勘）。</p>
       <p class="meta-note">模式 DSL 視覺建構器、審閱筆記與候選比較與單項檢索、組合檢索一同包含於 v4.0 中。</p>
       <nav class="jump-nav" aria-label="本頁目錄"><a href="#search-modes">三種檢索模式</a><a href="#dsl-example">模式 DSL 寫法範例（.toml 與視覺建構器）</a><a href="#evidence">證據核驗與原文保護原則</a><a href="#attested-examples">有出處的三個句型範例</a><a href="#questions">常見問題解答（FAQ）</a></nav>
     </section>
@@ -127,13 +127,8 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
       <h2 id="evidence">證據核驗與原文保護原則</h2>
       <div class="method-grid">
         <article class="method-item">
-          <h3>原文用字保持不變</h3>
-          <p>無論選擇何種介面語言，漢文、漢喃與吏讀原文始終原樣呈現；僅於正規化選項中明確設定時才啟用異體字對應。</p>
-        </article>
-        <article class="method-item">
-          <h3>審閱筆記與候選比較</h3>
-          <p>可將本機或線上卡片中的用例存入審閱筆記，記錄審核狀態、筆記與來源欄位，並選擇2至4筆候選結果並排比較（線上檢索結果僅儲存出處資訊，不含原文摘錄）。詳情見<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異體字表對勘流程</a>。</p>
-      <p>可選擇2至4筆已儲存的候選結果進行比較，也可直接貼上原文進行比較。</p>
+          <h3>審閱筆記與版本對校（校勘）</h3>
+          <p>可將候選存入「審閱筆記」進行 2–4 筆版本對校（校勘）與異體字比對，或透過「比較貼上的原文」直接對校，並將校勘對校表匯出為 Markdown、CSV 或 JSONL（線上檢索結果僅儲存出處資訊，不含原文摘錄）。詳情見<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異體字表對勘流程（英文）</a>。</p>
         </article>
         <article class="method-item">
           <h3>截斷邊界省略號（…）</h3>
@@ -142,13 +137,17 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
       </div>
     </section>
     <section aria-labelledby="attested-examples">
-      <h2 id="attested-examples">有出處的三個句型範例</h2>
+      <h2 id="attested-examples">附固定版本出處的古漢語虛詞句型用例（7 種結構示例）</h2>
       <div class="prose-card">
-        <p>選一段例文存成 UTF-8 文字檔，再用上面對應的句型進行本機檢索。請將篇名和出處連結與摘錄一併保留。</p>
+        <p>以下例句均取自 CPE 的 G1 核驗集並附固定修訂版本連結。可將任一例句另存為 UTF-8 <code>.txt</code> 檔案，搭配 <a href="https://github.com/cobari/CPE-release/blob/main/patterns/mvp.toml"><code>patterns/mvp.toml</code></a> 測試詞槽長度、排除條件（<code>not</code>）、備選寫法（<code>|</code>）及邊界（<code>@sentence</code>、<code>@clause</code>、<code>@window:N</code>）效果。</p>
         <ul>
-          <li><span class="pattern" lang="lzh">以…爲</span> <span lang="lzh">狂屈聞之，以黃帝爲知言。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
-          <li><span class="pattern" lang="lzh">雖…而</span> <span lang="lzh">其辭雖參差，而諔詭可觀。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
-          <li><span class="pattern" lang="lzh">非…不</span> <span lang="lzh">非天子不議禮，不制度，不考文。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> 基本用法：<span lang="lzh">狂屈聞之，以黃帝爲知言。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> 單字槽位：<span lang="lzh">用一之道，以名爲首。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E9%9F%93%E9%9D%9E%E5%AD%90%2F%E6%8F%9A%E6%AC%8A&amp;oldid=2327675" lang="lzh">《韓非子》〈揚權〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> 並列交叉配對（對比 <code>@sentence</code> 與 <code>@clause</code>）：<span lang="lzh">以刑爲體，以禮爲翼，以知爲時，以德爲循。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A7%E5%AE%97%E5%B8%AB&amp;oldid=11117689" lang="lzh">《莊子》〈大宗師〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> 跨分句讓步：<span lang="lzh">其辭雖參差，而諔詭可觀。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> 單分句內主語對比：<span lang="lzh">是故君子雖自卑而民敬尊之。」</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E8%A1%A8%E8%A8%98&amp;oldid=11117441" lang="lzh">《禮記》〈表記〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> 同句多重候選組合：<span lang="lzh">非天子不議禮，不制度，不考文。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> 並列必要條件：<span lang="lzh">五十非帛不暖，七十非肉不飽。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E7%9B%A1%E5%BF%83%E4%B8%8A&amp;oldid=2637007" lang="lzh">《孟子》〈盡心上〉</a></li>
         </ul>
       </div>
     </section>

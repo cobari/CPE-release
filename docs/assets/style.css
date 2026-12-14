@@ -1060,6 +1060,12 @@ main > section {
   line-height: 1.65;
   color: var(--ink);
 }
+.source-card .source-provider-link {
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
 
 /* Prose card & lists */
 .prose-card {

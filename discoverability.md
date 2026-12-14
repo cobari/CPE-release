@@ -24,10 +24,10 @@ The public repository lists these settings for v4.0.
   `main`, folder `/docs`. `docs/.nojekyll` makes Pages serve the files as written,
   with no Jekyll build.
 - **Files**: 24 indexable HTML pages across six languages (`en` at `/`, `ko/`, `ja/`, `zh-hans/`, `zh-hant/`, `vi/`) and four routes per language:
-  - Landing page: `docs/index.html` (`x-default` for landing), `docs/{ko,ja,zh-hans,zh-hant,vi}/index.html` (`SoftwareApplication` JSON-LD)
-  - Connected databases guide: `docs/databases/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/databases/index.html` (`TechArticle` + `BreadcrumbList` JSON-LD)
-  - Pattern search & FAQ guide: `docs/patterns/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/patterns/index.html` (`TechArticle` + `BreadcrumbList` + `FAQPage` JSON-LD)
-  - Local MCP server guide: `docs/mcp/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/mcp/index.html` (`TechArticle` + `BreadcrumbList` JSON-LD)
+  - Landing page: `docs/index.html` (`x-default` for landing), `docs/{ko,ja,zh-hans,zh-hant,vi}/index.html` (`SoftwareApplication` + `WebSite` JSON-LD, pointing `codeRepository`/`sameAs` to the public `https://github.com/cobari/CPE-release`)
+  - Connected databases guide: `docs/databases/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/databases/index.html` (`TechArticle` + `BreadcrumbList` JSON-LD; all 21 source cards carry `.source-meta` badges and verified official provider links)
+  - Pattern search & FAQ guide: `docs/patterns/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/patterns/index.html` (`TechArticle` + `BreadcrumbList` + `FAQPage` JSON-LD; covers 2–4 witness textual collation / 교감 / 校勘 / khảo dị with Markdown export and seven pinned G1 examples)
+  - Local MCP server guide: `docs/mcp/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/mcp/index.html` (`TechArticle` + `BreadcrumbList` + `FAQPage` JSON-LD matching visible FAQ items)
   - Shared assets: `docs/assets/style.css`, localized GUI previews and Open Graph images, `docs/404.html` (`noindex, follow`), `docs/robots.txt`, and `docs/sitemap.xml` (24 URLs with per-section reciprocal `xhtml:link` alternates).
 - **Base URL**: `https://cobari.github.io/CPE-release/`. The canonical links, the
   `hreflang` links (each page lists all six languages in its section plus
@@ -107,14 +107,14 @@ Use this checklist when preparing a subsequent release.
 - **Per-language search-phrase drafts**: the phrases below describe actual page
   content for future title and description work. Search volume was not checked for
   any of them, and none implies a ranking claim.
-  - English: "Classical Chinese sentence-pattern search" and "Literary Sinitic".
+  - English: "Classical Chinese sentence-pattern search", "Literary Sinitic", and "textual collation / variant comparison".
     The landing page and database guide name the Japanese Kanbun and Korean
     Hanmun traditions. See [Literary Sinitic and East Asia](https://brill.com/downloadpdf/display/book/9789004437302/front-4.pdf#page=11).
-  - Korean: "한문 문형 검색".
-  - Japanese: "漢文 文型 検索", "漢文 原文 検索" and "無料".
-  - Simplified Chinese: "汉文 句型 检索".
-  - Traditional Chinese: "漢文 句型 檢索".
-  - Vietnamese: "tìm mẫu câu Hán văn" and "tra cứu chữ Hán". The landing and
+  - Korean: "한문 문형 검색", "판본 대조", "교감".
+  - Japanese: "漢文 文型 検索", "漢文 原文 検索", "校勘", "異文対照" and "無料".
+  - Simplified Chinese: "文言文 句型 检索", "古汉语 虚词", "版本对校 / 校勘".
+  - Traditional Chinese: "文言文 句型 檢索", "古漢語 虛詞", "版本對校 / 校勘".
+  - Vietnamese: "tìm mẫu câu Hán văn", "tra cứu chữ Hán", "đối chiếu dị bản", and "khảo dị". The landing and
     database pages distinguish Literary Sinitic (Hán văn or văn ngôn), Chinese
     characters (chữ Hán), and chữ Nôm for writing Vietnamese. In the database
     guide, Hán-Nôm describes mixed holdings and a shared OCR index, and Việt Điển
@@ -124,10 +124,12 @@ Use this checklist when preparing a subsequent release.
     writing; "tìm" matches software UI usage such as Microsoft vi-vn Support.
     No native-speaker review is claimed.
 
-The six pattern guides present three researcher-confirmed original-text G1
-examples with pinned chapter citations and an FAQ on reviewing multiple
+The six pattern guides present seven researcher-confirmed original-text G1
+examples with pinned chapter citations, a link to `patterns/mvp.toml`, textual
+collation and Markdown export guidance, and an FAQ on reviewing multiple
 candidate placements. The six MCP guides document how to merge the local server
-entry in Claude Desktop, Cursor, and Windsurf, and explain how to verify CBETA
+entry in Claude Desktop, Cursor, and Windsurf, expose `FAQPage` JSON-LD matching
+the visible FAQ, and explain how to verify CBETA
 and NDL results. An independent model reviewed these edits in all six locales
 for terminology, attestation, and source-disclosure scope. Host instructions
 were checked against the published configuration guides, and the CBETA flags

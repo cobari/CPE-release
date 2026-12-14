@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
-  <title>Classical Chinese Pattern Search and FAQ | CPE</title>
-  <meta name="description" content="Find Classical Chinese sentence-pattern candidates in local texts and online excerpts. Learn CPE’s Pattern DSL, result review and export.">
+  <title>Classical Chinese Pattern DSL, Collation & FAQ | CPE</title>
+  <meta name="description" content="Search Literary Sinitic sentence patterns, run 2-4 witness textual collation with variant tables and Markdown export, and inspect attested examples and FAQ.">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/patterns/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/patterns/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/patterns/">
@@ -17,8 +17,8 @@
   <link rel="alternate" hreflang="x-default" href="https://cobari.github.io/CPE-release/patterns/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
-  <meta property="og:title" content="Classical Chinese Pattern Search and FAQ | CPE">
-  <meta property="og:description" content="Find Classical Chinese sentence-pattern candidates in local texts and online excerpts. Learn CPE’s Pattern DSL, result review and export.">
+  <meta property="og:title" content="Classical Chinese Pattern DSL, Collation & FAQ | CPE">
+  <meta property="og:description" content="Search Literary Sinitic sentence patterns, run 2-4 witness textual collation with variant tables and Markdown export, and inspect attested examples and FAQ.">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/patterns/">
   <meta property="og:locale" content="en_US">
   <meta property="og:locale:alternate" content="ko_KR">
@@ -31,11 +31,11 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Classic Pattern Explorer search screen in English.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Classical Chinese Pattern Search and FAQ | CPE">
-  <meta name="twitter:description" content="Find Classical Chinese sentence-pattern candidates in local texts and online excerpts. Learn CPE’s Pattern DSL, result review and export.">
+  <meta name="twitter:title" content="Classical Chinese Pattern DSL, Collation & FAQ | CPE">
+  <meta name="twitter:description" content="Search Literary Sinitic sentence patterns, run 2-4 witness textual collation with variant tables and Markdown export, and inspect attested examples and FAQ.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-en.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer search screen in English.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Classical Chinese Pattern Search and FAQ","description":"Find Classical Chinese sentence-pattern candidates in local texts and online excerpts. Learn CPE’s Pattern DSL, result review and export.","url":"https://cobari.github.io/CPE-release/patterns/","inLanguage":"en","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/patterns/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Classical Chinese Pattern Search and FAQ","description":"Search Literary Sinitic sentence patterns, run 2-4 witness textual collation with variant tables and Markdown export, and inspect attested examples and FAQ.","url":"https://cobari.github.io/CPE-release/patterns/","inLanguage":"en","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Overview","item":"https://cobari.github.io/CPE-release/"},{"@type":"ListItem","position":2,"name":"Pattern search & FAQ","item":"https://cobari.github.io/CPE-release/patterns/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Why did an online database return zero results or reject spaces?","acceptedAnswer":{"@type":"Answer","text":"Many public search windows (such as Sillok, HistoryDB, NAHF, NRICH, ITH, SAT, AKS Archive, THDL, CSID, CanD, Kyujanggak, SHIPS, and Engishiki) accept only a single continuous term without spaces, quotes, or operators. Also, NDL requires at least two characters. An empty result reflects the returned page slice, not corpus absence."}},{"@type":"Question","name":"Does 'likely' or 'less likely' mean a grammatical judgment?","acceptedAnswer":{"@type":"Answer","text":"No. In Compound search, 'likely' and 'less likely' (and 'Matched' / 'Needs review' in Pattern DSL) only reflect structural signals such as skipping a nearer second element or crossing clause punctuation. Always open the source link and verify the reading yourself."}},{"@type":"Question","name":"Does changing the UI language convert Classical Chinese characters?","acceptedAnswer":{"@type":"Answer","text":"No. Switching between English, Korean, Japanese, Simplified Chinese, Traditional Chinese, and Vietnamese changes only interface labels and never converts source characters, punctuation, or variants."}},{"@type":"Question","name":"Why does my .docx or .pdf file not load in a local folder?","acceptedAnswer":{"@type":"Answer","text":"Local library slots only scan UTF-8 plain text (.txt, .md) and .texts.jsonl bundles saved by CPE importers. Export word-processor or PDF files as UTF-8 .txt first."}},{"@type":"Question","name":"Can I export search results for citation and further analysis?","acceptedAnswer":{"@type":"Answer","text":"Yes. The desktop GUI (Export… CSV/JSONL with .meta.json provenance sidecar), the CLI (cpe match), and the Review Notebook all export displayed snapshots and saved candidate notes."}},{"@type":"Question","name":"How do I look for alternative forms of an element?","acceptedAnswer":{"@type":"Answer","text":"In the local Pattern DSL builder, separate alternatives for one element with |. Leave slot limits and scope set for the passage you want to examine. Check the matched form in the source."}},{"@type":"Question","name":"Why can one passage yield several candidates?","acceptedAnswer":{"@type":"Answer","text":"The matcher can find several placements of the fixed characters. In the example from the Zhongyong, compare the first 不 with the later occurrences of 不. Read the surrounding text before keeping a candidate."}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../assets/icon-32.png">
@@ -127,13 +127,8 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
       <h2 id="evidence">Reviewing evidence &amp; preserving source text</h2>
       <div class="method-grid">
         <article class="method-item">
-          <h3>Unchanged source script</h3>
-          <p>Original Han, Nôm, and Idu characters remain untouched regardless of UI locale. Variant mapping applies only when explicitly configured in normalization settings.</p>
-        </article>
-        <article class="method-item">
-          <h3>Review Notebook &amp; comparison</h3>
-          <p>Save candidate cards from local or online panels into the persistent Review Notebook with status labels, research notes, and provenance export, and compare two to four saved candidates side by side (online candidates store reference details only, without excerpts; see the <a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">variant-comparison workflow</a>).</p>
-      <p>Compare two to four saved candidates or paste texts for comparison.</p>
+          <h3>Review Notebook &amp; textual collation</h3>
+          <p>Save candidates into the Review Notebook with notes and compare 2–4 witnesses side by side (or paste texts for direct textual collation and variant comparison), exporting collation tables as Markdown, CSV, or JSONL. Online candidates store reference details only, without excerpts; see the <a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">variant-comparison workflow</a>.</p>
         </article>
         <article class="method-item">
           <h3>Boundary-aware excerpts</h3>
@@ -142,13 +137,17 @@ expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
       </div>
     </section>
     <section aria-labelledby="attested-examples">
-      <h2 id="attested-examples">Three examples from original texts</h2>
+      <h2 id="attested-examples">Attested Literary Sinitic examples (G1 verified)</h2>
       <div class="prose-card">
-        <p>Save one passage as a UTF-8 text file and try its pattern above on your local copy. Keep the chapter citation with the excerpt.</p>
+        <p>Every example below is verbatim from a pinned public-domain revision verified in CPE's G1 benchmark. Save any passage as UTF-8 <code>.txt</code> and test it with <a href="https://github.com/cobari/CPE-release/blob/main/patterns/mvp.toml"><code>patterns/mvp.toml</code></a>, adjusting slot bounds, exclusions (<code>not</code>), alternatives (<code>|</code>), or scope (<code>@sentence</code>, <code>@clause</code>, <code>@window:N</code>).</p>
         <ul>
-          <li><span class="pattern" lang="lzh">以…爲</span> <span lang="lzh">狂屈聞之，以黃帝爲知言。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
-          <li><span class="pattern" lang="lzh">雖…而</span> <span lang="lzh">其辭雖參差，而諔詭可觀。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
-          <li><span class="pattern" lang="lzh">非…不</span> <span lang="lzh">非天子不議禮，不制度，不考文。</span> <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> <em>Basic usage:</em> <span lang="lzh">狂屈聞之，以黃帝爲知言。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> <em>One-character slots:</em> <span lang="lzh">用一之道，以名爲首。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E9%9F%93%E9%9D%9E%E5%AD%90%2F%E6%8F%9A%E6%AC%8A&amp;oldid=2327675" lang="lzh">《韓非子》〈揚權〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> <em>Parallel cross-pairings (compare <code>@sentence</code> vs <code>@clause</code>):</em> <span lang="lzh">以刑爲體，以禮爲翼，以知爲時，以德爲循。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A7%E5%AE%97%E5%B8%AB&amp;oldid=11117689" lang="lzh">《莊子》〈大宗師〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> <em>Concession across a clause break:</em> <span lang="lzh">其辭雖參差，而諔詭可觀。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> <em>Contrasting subjects within one clause:</em> <span lang="lzh">是故君子雖自卑而民敬尊之。」</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E8%A1%A8%E8%A8%98&amp;oldid=11117441" lang="lzh">《禮記》〈表記〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> <em>Multiple candidate placements:</em> <span lang="lzh">非天子不議禮，不制度，不考文。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> <em>Parallel necessary conditions:</em> <span lang="lzh">五十非帛不暖，七十非肉不飽。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E7%9B%A1%E5%BF%83%E4%B8%8A&amp;oldid=2637007" lang="lzh">《孟子》〈盡心上〉</a></li>
         </ul>
       </div>
     </section>
