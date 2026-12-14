@@ -100,8 +100,13 @@ class Page(HTMLParser):
     def __init__(self, source: str) -> None:
         super().__init__()
         self.tags: list[tuple[str, dict[str, str]]] = []
+        self.labels: dict[str, str] = {}
+        self.filter_controls: list[dict[str, str]] = []
         self._in_title = False
         self._title_parts: list[str] = []
+        self._label_for: str | None = None
+        self._label_parts: list[str] = []
+        self._in_filter_form = False
         self.feed(source)
         self.close()
 
@@ -113,17 +118,35 @@ class Page(HTMLParser):
         names = [key for key, _ in attrs]
         if len(names) != len(set(names)):
             raise ValueError(f"Duplicate attributes on {tag}")
-        self.tags.append((tag, {key: value or "" for key, value in attrs}))
+        attr_map = {key: value or "" for key, value in attrs}
+        self.tags.append((tag, attr_map))
         if tag == "title":
             self._in_title = True
+        elif tag == "form" and "source-filter" in attr_map.get("class", "").split():
+            self._in_filter_form = True
+        elif tag == "label":
+            self._label_for = attr_map.get("for", "").strip()
+            self._label_parts = []
+        elif self._in_filter_form and tag in {"input", "select"}:
+            self.filter_controls.append(attr_map)
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
             self._in_title = False
+        elif tag == "form" and self._in_filter_form:
+            self._in_filter_form = False
+        elif tag == "label" and self._label_for is not None:
+            text = "".join(self._label_parts).strip()
+            if self._label_for and text:
+                self.labels[self._label_for] = text
+            self._label_for = None
+            self._label_parts = []
 
     def handle_data(self, data: str) -> None:
         if self._in_title:
             self._title_parts.append(data)
+        if self._label_for is not None:
+            self._label_parts.append(data)
 
 
 def _page_file(root: Path, route: str, section: str) -> Path:
@@ -340,6 +363,20 @@ def _check_page_links_and_assets(
             raise ValueError(
                 f"Missing database anchor IDs on {label}: {sorted(missing_anchors)}"
             )
+        if len(page.filter_controls) < 3:
+            raise ValueError(
+                f"Database filter missing labeled controls on {label}"
+            )
+        for ctrl in page.filter_controls:
+            ctrl_id = ctrl.get("id", "").strip()
+            if not ctrl_id or ctrl_id not in page.labels:
+                raise ValueError(
+                    f"Database filter control missing <label for>: {label}"
+                )
+            if "aria-label" in ctrl:
+                raise ValueError(
+                    f"Database filter control has redundant aria-label: {label}"
+                )
     elif section == "mcp":
         expected_mcp = (
             "https://github.com/cobari/CPE-release/releases/"

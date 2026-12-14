@@ -89,9 +89,18 @@
       <p class="meta-note">Browse sources for Literary Sinitic, including Korean Hanmun (한문) and Japanese Kanbun (漢文) collections. Availability varies by provider.</p>
     </section>
     <form class="source-filter" hidden>
-      <input type="search" aria-label="Search online sources" placeholder="Search online sources">
-      <select name="region" aria-label="All regions"><option value="">All regions</option><option value="region-korea">Korea (8)</option><option value="region-japan">Japan (6)</option><option value="region-china">China (1)</option><option value="region-taiwan">Taiwan (5)</option><option value="region-vietnam">Vietnam (1)</option></select>
-      <select name="feature" aria-label="All features"><option value="">All features</option><option value="ocr">OCR</option><option value="link">Browser links only</option></select>
+      <div class="filter-field">
+        <label for="filter-query">Search</label>
+        <input id="filter-query" type="search" placeholder="Search online sources">
+      </div>
+      <div class="filter-field">
+        <label for="filter-region">Region</label>
+        <select id="filter-region" name="region"><option value="">All regions</option><option value="region-korea">Korea (8)</option><option value="region-japan">Japan (6)</option><option value="region-china">China (1)</option><option value="region-taiwan">Taiwan (5)</option><option value="region-vietnam">Vietnam (1)</option></select>
+      </div>
+      <div class="filter-field">
+        <label for="filter-feature">Feature</label>
+        <select id="filter-feature" name="feature"><option value="">All features</option><option value="ocr">OCR</option><option value="link">Browser links only</option></select>
+      </div>
       <div class="filter-actions">
         <button type="reset">Reset</button>
         <output aria-live="polite"></output>

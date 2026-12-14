@@ -88,9 +88,18 @@
       </nav>
     </section>
     <form class="source-filter" hidden>
-      <input type="search" aria-label="온라인 자료원 검색" placeholder="온라인 자료원 검색">
-      <select name="region" aria-label="모든 지역"><option value="">모든 지역</option><option value="region-korea">한국 (8)</option><option value="region-japan">일본 (6)</option><option value="region-china">중국 (1)</option><option value="region-taiwan">대만 (5)</option><option value="region-vietnam">베트남 (1)</option></select>
-      <select name="feature" aria-label="모든 기능"><option value="">모든 기능</option><option value="ocr">OCR</option><option value="link">브라우저 링크만 제공</option></select>
+      <div class="filter-field">
+        <label for="filter-query">검색</label>
+        <input id="filter-query" type="search" placeholder="온라인 자료원 검색">
+      </div>
+      <div class="filter-field">
+        <label for="filter-region">지역</label>
+        <select id="filter-region" name="region"><option value="">모든 지역</option><option value="region-korea">한국 (8)</option><option value="region-japan">일본 (6)</option><option value="region-china">중국 (1)</option><option value="region-taiwan">대만 (5)</option><option value="region-vietnam">베트남 (1)</option></select>
+      </div>
+      <div class="filter-field">
+        <label for="filter-feature">기능</label>
+        <select id="filter-feature" name="feature"><option value="">모든 기능</option><option value="ocr">OCR</option><option value="link">브라우저 링크만 제공</option></select>
+      </div>
       <div class="filter-actions">
         <button type="reset">초기화</button>
         <output aria-live="polite"></output>

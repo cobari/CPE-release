@@ -88,9 +88,18 @@
       </nav>
     </section>
     <form class="source-filter" hidden>
-      <input type="search" aria-label="查找在线来源" placeholder="查找在线来源">
-      <select name="region" aria-label="所有地区"><option value="">所有地区</option><option value="region-taiwan">台湾 (5)</option><option value="region-japan">日本 (6)</option><option value="region-korea">韩国 (8)</option><option value="region-china">中国 (1)</option><option value="region-vietnam">越南 (1)</option></select>
-      <select name="feature" aria-label="所有功能"><option value="">所有功能</option><option value="ocr">OCR</option><option value="link">仅提供浏览器链接</option></select>
+      <div class="filter-field">
+        <label for="filter-query">查找</label>
+        <input id="filter-query" type="search" placeholder="查找在线来源">
+      </div>
+      <div class="filter-field">
+        <label for="filter-region">地区</label>
+        <select id="filter-region" name="region"><option value="">所有地区</option><option value="region-taiwan">台湾 (5)</option><option value="region-japan">日本 (6)</option><option value="region-korea">韩国 (8)</option><option value="region-china">中国 (1)</option><option value="region-vietnam">越南 (1)</option></select>
+      </div>
+      <div class="filter-field">
+        <label for="filter-feature">功能</label>
+        <select id="filter-feature" name="feature"><option value="">所有功能</option><option value="ocr">OCR</option><option value="link">仅提供浏览器链接</option></select>
+      </div>
       <div class="filter-actions">
         <button type="reset">重置</button>
         <output aria-live="polite"></output>

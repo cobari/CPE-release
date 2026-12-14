@@ -89,9 +89,18 @@
       <p class="meta-note">Hán văn là văn ngôn viết bằng chữ Hán. Chữ Nôm dùng để ghi tiếng Việt. CPE giữ nguyên các ký tự chữ Nôm có trong dữ liệu nguồn.</p>
     </section>
     <form class="source-filter" hidden>
-      <input type="search" aria-label="Tìm nguồn trực tuyến" placeholder="Tìm nguồn trực tuyến">
-      <select name="region" aria-label="Mọi khu vực"><option value="">Mọi khu vực</option><option value="region-vietnam">Việt Nam (1)</option><option value="region-korea">Hàn Quốc (8)</option><option value="region-japan">Nhật Bản (6)</option><option value="region-taiwan">Đài Loan (5)</option><option value="region-china">Trung Quốc (1)</option></select>
-      <select name="feature" aria-label="Mọi tính năng"><option value="">Mọi tính năng</option><option value="ocr">OCR</option><option value="link">Chỉ có liên kết mở trong trình duyệt</option></select>
+      <div class="filter-field">
+        <label for="filter-query">Tìm kiếm</label>
+        <input id="filter-query" type="search" placeholder="Tìm nguồn trực tuyến">
+      </div>
+      <div class="filter-field">
+        <label for="filter-region">Khu vực</label>
+        <select id="filter-region" name="region"><option value="">Mọi khu vực</option><option value="region-vietnam">Việt Nam (1)</option><option value="region-korea">Hàn Quốc (8)</option><option value="region-japan">Nhật Bản (6)</option><option value="region-taiwan">Đài Loan (5)</option><option value="region-china">Trung Quốc (1)</option></select>
+      </div>
+      <div class="filter-field">
+        <label for="filter-feature">Tính năng</label>
+        <select id="filter-feature" name="feature"><option value="">Mọi tính năng</option><option value="ocr">OCR</option><option value="link">Chỉ có liên kết mở trong trình duyệt</option></select>
+      </div>
       <div class="filter-actions">
         <button type="reset">Đặt lại</button>
         <output aria-live="polite"></output>

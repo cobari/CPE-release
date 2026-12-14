@@ -88,9 +88,18 @@
       </nav>
     </section>
     <form class="source-filter" hidden>
-      <input type="search" aria-label="オンライン資料を検索" placeholder="オンライン資料を検索">
-      <select name="region" aria-label="すべての地域"><option value="">すべての地域</option><option value="region-japan">日本 (6)</option><option value="region-korea">韓国 (8)</option><option value="region-taiwan">台湾 (5)</option><option value="region-china">中国 (1)</option><option value="region-vietnam">ベトナム (1)</option></select>
-      <select name="feature" aria-label="すべての機能"><option value="">すべての機能</option><option value="ocr">OCR</option><option value="link">ブラウザーへのリンクのみ</option></select>
+      <div class="filter-field">
+        <label for="filter-query">検索</label>
+        <input id="filter-query" type="search" placeholder="オンライン資料を検索">
+      </div>
+      <div class="filter-field">
+        <label for="filter-region">地域</label>
+        <select id="filter-region" name="region"><option value="">すべての地域</option><option value="region-japan">日本 (6)</option><option value="region-korea">韓国 (8)</option><option value="region-taiwan">台湾 (5)</option><option value="region-china">中国 (1)</option><option value="region-vietnam">ベトナム (1)</option></select>
+      </div>
+      <div class="filter-field">
+        <label for="filter-feature">機能</label>
+        <select id="filter-feature" name="feature"><option value="">すべての機能</option><option value="ocr">OCR</option><option value="link">ブラウザーへのリンクのみ</option></select>
+      </div>
       <div class="filter-actions">
         <button type="reset">リセット</button>
         <output aria-live="polite"></output>
