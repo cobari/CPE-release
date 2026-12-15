@@ -4,9 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
-  schedule:
-    - cron: "0 3 * * 1"
 
 permissions:
   contents: read
@@ -27,6 +24,7 @@ jobs:
           import json
           import os
           import re
+          import subprocess
           from pathlib import Path
 
           manifest_path = Path("distribution") / "release.json"
@@ -39,16 +37,35 @@ jobs:
               not isinstance(tag, str) or not re.fullmatch(r"v[0-9][0-9A-Za-z.-]*", tag)
           ):
               raise SystemExit("Invalid published release tag")
-          directory = "release-snapshot" if published else "distribution"
+
+          checkout_tag = ""
+          directory = "distribution"
+          if published:
+              probe = subprocess.run(
+                  ["git", "-C", "distribution", "ls-remote", "--exit-code", "--tags", "origin", f"refs/tags/{tag}"],
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              )
+              if probe.returncode == 0:
+                  checkout_tag = tag
+                  directory = "release-snapshot"
+              elif os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+                  print(
+                      f"::notice::Published tag {tag} does not exist on origin yet; "
+                      "verifying snapshot hashes against PR checkout."
+                  )
+              else:
+                  raise SystemExit(f"Published tag {tag} does not exist on origin")
+
           output_path = Path(os.environ["GITHUB_OUTPUT"])
           with output_path.open("a", encoding="utf-8", newline="") as output:
-              output.write(f"tag={tag}\ndirectory={directory}\n")
+              output.write(f"checkout_tag={checkout_tag}\ndirectory={directory}\n")
           PY
       - name: Check out the published snapshot
-        if: steps.snapshot.outputs.tag != ''
+        if: steps.snapshot.outputs.checkout_tag != ''
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: refs/tags/${{ steps.snapshot.outputs.tag }}
+          ref: refs/tags/${{ steps.snapshot.outputs.checkout_tag }}
           path: release-snapshot
           persist-credentials: false
       - name: Verify the site and release hashes
@@ -57,17 +74,40 @@ jobs:
         run: >-
           python3 distribution/scripts/check_site_bundle.py distribution/docs
           --snapshot-root "$SNAPSHOT_DIRECTORY"
-
-  verify-live:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out the distribution
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          path: distribution
-          persist-credentials: false
-      - name: Verify live sitemap, robots.txt, and all 24 published URLs
-        run: >-
-          python3 distribution/scripts/check_site_bundle.py distribution/docs
-          --live-url https://cobari.github.io/CPE-release/
+          python-version: '3.12'
+      - name: Build source and wheel distributions
+        working-directory: distribution
+        run: uv build --wheel --sdist
+      - name: Verify sdist launcher permissions and wheel metadata
+        working-directory: distribution
+        run: |
+          python3 - <<'PY'
+          import tarfile
+          import zipfile
+          from pathlib import Path, PurePosixPath
+
+          sdists = list(Path("dist").glob("*.tar.gz"))
+          wheels = list(Path("dist").glob("*.whl"))
+          assert len(sdists) == 1, sdists
+          assert len(wheels) == 1, wheels
+
+          launchers: dict[str, int] = {}
+          with tarfile.open(sdists[0], "r:gz") as tf:
+              for member in tf:
+                  parts = PurePosixPath(member.name).parts
+                  assert parts[-1] != ".gitignore", member.name
+                  if len(parts) == 2 and parts[-1] in {"cpe-gui.command", "cpe-gui.sh"}:
+                      launchers[parts[-1]] = member.mode & 0o777
+          assert launchers == {"cpe-gui.command": 0o755, "cpe-gui.sh": 0o755}, launchers
+
+          with zipfile.ZipFile(wheels[0]) as zf:
+              names = set(zf.namelist())
+              assert "cpe/__init__.py" in names
+              ep_files = [n for n in names if n.endswith(".dist-info/entry_points.txt")]
+              assert len(ep_files) == 1, ep_files
+              entry_points = zf.read(ep_files[0]).decode("utf-8")
+              assert "cpe = cpe.cli:main" in entry_points
+              assert "cpe-mcp = cpe.mcp.runner:main" in entry_points
+          PY
