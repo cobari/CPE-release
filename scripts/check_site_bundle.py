@@ -778,6 +778,74 @@ def _check_discoverability_published(root: Path, release: dict[str, Any]) -> Non
                 )
 
 
+def _check_shipped_markdown_links(root: Path, project: dict[str, Any]) -> None:
+    includes = (
+        project.get("tool", {})
+        .get("hatch", {})
+        .get("build", {})
+        .get("targets", {})
+        .get("sdist", {})
+        .get("include")
+    )
+    if not isinstance(includes, list) or not includes:
+        return
+    repo_root = root.parent.resolve()
+    shipped_files: set[Path] = set()
+    for entry in includes:
+        if not isinstance(entry, str):
+            continue
+        rel = entry.lstrip("/")
+        if "*" in rel or "?" in rel:
+            for match in repo_root.glob(rel):
+                if match.is_file():
+                    shipped_files.add(match.resolve())
+        else:
+            candidate = repo_root / rel
+            if candidate.is_file():
+                shipped_files.add(candidate.resolve())
+            elif candidate.is_dir():
+                for child in candidate.rglob("*"):
+                    if child.is_file():
+                        shipped_files.add(child.resolve())
+
+    shipped_docs = sorted(
+        entry
+        for entry in includes
+        if isinstance(entry, str)
+        and entry.startswith("/docs/")
+        and entry.endswith(".md")
+    )
+    for entry in shipped_docs:
+        doc_path = (repo_root / entry.lstrip("/")).resolve()
+        if not doc_path.is_file():
+            raise ValueError(f"Missing shipped Markdown doc: {entry}")
+        lines: list[str] = []
+        in_fence = False
+        for line in doc_path.read_text(encoding="utf-8").splitlines():
+            if line.lstrip().startswith("```"):
+                in_fence = not in_fence
+                continue
+            if not in_fence:
+                lines.append(line)
+        cleaned = re.sub(r"`[^`]+`", "", "\n".join(lines))
+        for raw_target in re.findall(r"(?<!!)\[[^\]]+\]\(([^)]+)\)", cleaned):
+            target = raw_target.strip().split()[0]
+            if target.startswith(("http://", "https://", "mailto:", "#")):
+                continue
+            rel_part = target.split("#", 1)[0]
+            if not rel_part:
+                continue
+            resolved = (doc_path.parent / rel_part).resolve()
+            if not resolved.is_relative_to(repo_root):
+                raise ValueError(
+                    f"Shipped Markdown link escapes root in {entry}: {target}"
+                )
+            if not resolved.is_file() or resolved not in shipped_files:
+                raise ValueError(
+                    f"Broken or unshipped Markdown link in {entry}: {target}"
+                )
+
+
 def check(root: Path, *, snapshot_root: Path | None = None) -> dict[str, int]:
     root = root.resolve()
     if not (root / ".nojekyll").is_file():
@@ -791,6 +859,7 @@ def check(root: Path, *, snapshot_root: Path | None = None) -> dict[str, int]:
         raise ValueError("Release metadata and package version disagree")
     _check_discoverability_published(root, release)
     _check_citation_repository(root)
+    _check_shipped_markdown_links(root, project)
     if snapshot_root is not None:
         _check_snapshot(snapshot_root, release)
 

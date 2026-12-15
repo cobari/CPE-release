@@ -148,8 +148,8 @@ work, collection, provider conditions and host workflow.
 
 | Route | Scope evidence | Outstanding checks |
 | --- | --- | --- |
-| `woodslip` | [IHP transcription search](research/woodslip-search-window.md) | Distinguish transcription and metadata terms. No blanket host-processing grant is assumed. |
-| `mokkanko` | [Nabunken KWIC search](research/mokkanko-search-window.md) | Check the responsible institution for each item. Search results alone cannot establish processing rights. |
+| `woodslip` | [Juyan Han Slips database](https://wcd-ihp.ascdc.sinica.edu.tw/woodslip/), [terms](https://wcd-ihp.ascdc.sinica.edu.tw/woodslip/terms.html) | Distinguish transcription and metadata terms. No blanket host-processing grant is assumed. |
+| `mokkanko` | [Mokkanko database](https://mokkanko.nabunken.go.jp/ja/), [terms of use](https://mokkanko.nabunken.go.jp/ja/?c=help) | Check the responsible institution for each item. Search results alone cannot establish processing rights. |
 
 ## 4. Host and model data flow
 
