@@ -1,0 +1,22 @@
+name: Verify live site
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-site:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the distribution
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify live GitHub Pages URLs
+        run: >-
+          python3 scripts/check_site_bundle.py docs
+          --live-url https://cobari.github.io/CPE-release/

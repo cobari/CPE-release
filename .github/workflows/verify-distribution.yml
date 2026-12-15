@@ -111,3 +111,20 @@ jobs:
               assert "cpe = cpe.cli:main" in entry_points
               assert "cpe-mcp = cpe.mcp.runner:main" in entry_points
           PY
+
+  site-layout:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the distribution
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: distribution
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: distribution/scripts/package-lock.json
+      - run: npm ci --prefix distribution/scripts
+      - run: npm exec --prefix distribution/scripts --no -- playwright install --with-deps chromium
+      - run: node distribution/scripts/check-site-layout.cjs distribution/docs
