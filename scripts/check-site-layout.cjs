@@ -47,6 +47,24 @@ function measure({ language, section, enlarged }) {
     if (units.length !== 2 || units.some(unit => !unit.querySelector(".pattern") ||
         unit.scrollWidth > unit.clientWidth + 1)) errors.push("detached example punctuation");
   }
+  if (section === "") {
+    const marks = all(".samples mark");
+    if (!marks.length) errors.push("missing .samples mark");
+    for (const mark of marks) {
+      const style = getComputedStyle(mark);
+      const weight = Number(style.fontWeight);
+      if (
+        style.borderBottomStyle === "none" ||
+        Number.isNaN(Number.parseFloat(style.borderBottomWidth)) ||
+        Number.parseFloat(style.borderBottomWidth) < 1 ||
+        Number.isNaN(weight) ||
+        weight < 600
+      ) {
+        errors.push("sample mark relies on color alone");
+        break;
+      }
+    }
+  }
   if (section !== "databases") return errors;
   if (!enlarged && box(document.querySelector(".guide-download a")).bottom > innerHeight) {
     errors.push("download below initial viewport");

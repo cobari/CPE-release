@@ -1303,7 +1303,17 @@ main > section {
 }
 .sample-controls, .quick-links { margin-top: 12px; }
 .samples p { font-size: clamp(1.35rem, 2vw, 1.75rem); margin: 12px 0 4px; line-height: 1.7; }
-.samples mark { background: var(--pattern-bg); color: var(--pattern-text); }
+.samples mark {
+  background: var(--pattern-bg);
+  color: var(--pattern-text);
+  font-weight: 700;
+  border-bottom: 2px solid currentColor;
+  padding: 0 0.12em;
+  border-radius: 3px;
+}
+@media (forced-colors: active) {
+  .samples mark { border-bottom: 2px solid currentColor; }
+}
 .samples button, .source-filter :is(input, select, button), .copy-code {
   padding: 8px 14px;
   min-height: 44px;
