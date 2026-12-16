@@ -67,7 +67,7 @@ later tool call.
 | Kind | Valid values |
 | --- | --- |
 | Local slots | `local`, `local2`, `local3`, `local4` |
-| Online sources | `itkc`, `ndl`, `cbeta`, `cyberseodang`, `docusky`, `historydb`, `sillok`, `nrich`, `ith`, `nahf`, `vietdien`, `sat`, `aksarchive`, `ships`, `engishiki`, `thdl`, `csid`, `cand`, `kyudb` |
+| Online sources | `itkc`, `ndl`, `cbeta`, `cyberseodang`, `docusky`, `historydb`, `sillok`, `nrich`, `ith`, `nahf`, `vietdien`, `sat`, `aksarchive`, `ships`, `engishiki`, `thdl`, `csid`, `cand`, `kyudb`, `woodslip`, `mokkanko` |
 | DocuSky database | `docusky:DATABASE` (the catalogue's exact `source` value); `docusky` covers every catalogue database. Internal profile codes are not database identifiers. |
 | Import text | `import:gutenberg`, `import:ndl`, `import:rise`, `import:cbeta`, `import:nikh-partial` |
 

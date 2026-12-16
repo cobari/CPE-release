@@ -918,6 +918,28 @@ def _check_shipped_markdown_links(root: Path, project: dict[str, Any]) -> None:
                 )
 
 
+def _check_mcp_policy_scopes(root: Path) -> None:
+    policy_path = root / "mcp-data-policy.md"
+    if not policy_path.is_file():
+        return
+    rows = [
+        line
+        for line in policy_path.read_text(encoding="utf-8").splitlines()
+        if line.startswith("| Online sources |")
+    ]
+    if not rows:
+        return
+    if len(rows) != 1:
+        raise ValueError("Expected single Online sources row in mcp-data-policy.md")
+    listed = set(re.findall(r"`([a-z0-9_-]+)`", rows[0]))
+    expected = {sid.removeprefix("db-") for sid in DB_SOURCE_IDS}
+    if listed != expected:
+        raise ValueError(
+            "mcp-data-policy.md Online sources row mismatch: "
+            f"missing={sorted(expected - listed)}, extra={sorted(listed - expected)}"
+        )
+
+
 def check(root: Path, *, snapshot_root: Path | None = None) -> dict[str, int]:
     root = root.resolve()
     if not (root / ".nojekyll").is_file():
@@ -932,6 +954,7 @@ def check(root: Path, *, snapshot_root: Path | None = None) -> dict[str, int]:
     _check_discoverability_published(root, release)
     _check_citation_repository(root)
     _check_shipped_markdown_links(root, project)
+    _check_mcp_policy_scopes(root)
     if snapshot_root is not None:
         _check_snapshot(snapshot_root, release)
 
