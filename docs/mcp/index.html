@@ -148,13 +148,13 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <section>
       <h2 id="mcp-startup-flags">Startup flags &amp; permission boundaries</h2>
       <div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="mcp-startup-flags">
-        <table class="data-table">
-          <thead><tr><th>Flag</th><th>What it authorizes</th><th>What it does not authorize</th></tr></thead>
+        <table class="data-table" aria-labelledby="mcp-startup-flags">
+          <thead><tr><th scope="col">Flag</th><th scope="col">What it authorizes</th><th scope="col">What it does not authorize</th></tr></thead>
           <tbody>
-            <tr><td><code>--allow-source-text SOURCE</code></td><td>Repeatable host grant (no &#x27;all&#x27;): local–local4, 21 online IDs, docusky:DATABASE, or import:PROVIDER.</td><td>Not a provider licence, zero-retention guarantee, or proof of local model execution.</td></tr>
-            <tr><td><code>--enable-online SOURCE</code></td><td>Allows contacting an online source (all, docusky:DATABASE, or any of the 21 online IDs).</td><td>Does not disclose returned excerpts; add a matching --allow-source-text grant.</td></tr>
-            <tr><td><code>--enable-import PROVIDER</code></td><td>Allows import workflows (portal, ctp, gutenberg, ndl, rise, cbeta, nikh-partial, or all).</td><td>Does not disclose raw unit text without import:PROVIDER.</td></tr>
-            <tr><td><code>--read-root / --write-root</code></td><td>Sandboxed filesystem roots for reading/exporting; symlinks and junctions outside roots are rejected.</td><td>Path access alone never grants source-text disclosure.</td></tr>
+            <tr><th scope="row"><code>--allow-source-text SOURCE</code></th><td>Repeatable host grant (no &#x27;all&#x27;): local–local4, 21 online IDs, docusky:DATABASE, or import:PROVIDER.</td><td>Not a provider licence, zero-retention guarantee, or proof of local model execution.</td></tr>
+            <tr><th scope="row"><code>--enable-online SOURCE</code></th><td>Allows contacting an online source (all, docusky:DATABASE, or any of the 21 online IDs).</td><td>Does not disclose returned excerpts; add a matching --allow-source-text grant.</td></tr>
+            <tr><th scope="row"><code>--enable-import PROVIDER</code></th><td>Allows import workflows (portal, ctp, gutenberg, ndl, rise, cbeta, nikh-partial, or all).</td><td>Does not disclose raw unit text without import:PROVIDER.</td></tr>
+            <tr><th scope="row"><code>--read-root / --write-root</code></th><td>Sandboxed filesystem roots for reading/exporting; symlinks and junctions outside roots are rejected.</td><td>Path access alone never grants source-text disclosure.</td></tr>
           </tbody>
         </table>
       </div>

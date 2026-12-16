@@ -125,6 +125,7 @@ class Page(HTMLParser):
         self.labels: dict[str, str] = {}
         self.filter_controls: list[dict[str, str]] = []
         self.body_texts: list[tuple[str, str]] = []
+        self.data_tables: list[dict[str, Any]] = []
         self._in_title = False
         self._in_body = False
         self._skip_depth = 0
@@ -133,6 +134,10 @@ class Page(HTMLParser):
         self._label_for: str | None = None
         self._label_parts: list[str] = []
         self._in_filter_form = False
+        self._current_table: dict[str, Any] | None = None
+        self._table_section: str | None = None
+        self._in_tr = False
+        self._saw_row_cell = False
         self.feed(source)
         self.close()
 
@@ -163,6 +168,35 @@ class Page(HTMLParser):
             self._label_parts = []
         elif self._in_filter_form and tag in {"input", "select"}:
             self.filter_controls.append(attr_map)
+        elif tag == "table" and "data-table" in attr_map.get("class", "").split():
+            self._current_table = {
+                "attrs": attr_map,
+                "has_caption": False,
+                "thead_ths": [],
+                "tbody_first_cells": [],
+            }
+            self.data_tables.append(self._current_table)
+            self._table_section = None
+            self._in_tr = False
+            self._saw_row_cell = False
+        elif self._current_table is not None:
+            if tag == "caption":
+                self._current_table["has_caption"] = True
+            elif tag in {"thead", "tbody"}:
+                self._table_section = tag
+            elif tag == "tr":
+                self._in_tr = True
+                self._saw_row_cell = False
+            elif tag == "th" and self._table_section == "thead":
+                self._current_table["thead_ths"].append(attr_map)
+            elif (
+                tag in {"th", "td"}
+                and self._table_section == "tbody"
+                and self._in_tr
+                and not self._saw_row_cell
+            ):
+                self._current_table["tbody_first_cells"].append((tag, attr_map))
+                self._saw_row_cell = True
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "body":
@@ -184,6 +218,17 @@ class Page(HTMLParser):
                 self.labels[self._label_for] = text
             self._label_for = None
             self._label_parts = []
+        elif tag == "table" and self._current_table is not None:
+            self._current_table = None
+            self._table_section = None
+            self._in_tr = False
+            self._saw_row_cell = False
+        elif self._current_table is not None:
+            if tag in {"thead", "tbody"} and self._table_section == tag:
+                self._table_section = None
+            elif tag == "tr":
+                self._in_tr = False
+                self._saw_row_cell = False
 
     def handle_data(self, data: str) -> None:
         if self._in_title:
@@ -612,6 +657,33 @@ def _check_scroll_regions(page: Page, label: str) -> None:
             )
 
 
+def _check_data_tables(page: Page, label: str) -> None:
+    headings = {
+        attrs["id"]
+        for tag, attrs in page.tags
+        if tag in {"h1", "h2", "h3", "h4", "h5", "h6"} and attrs.get("id")
+    }
+    for table in page.data_tables:
+        if (
+            not table["has_caption"]
+            and table["attrs"].get("aria-labelledby") not in headings
+        ):
+            raise ValueError(
+                f"Data table needs a caption or heading aria-labelledby: {label}"
+            )
+        thead_ths = table["thead_ths"]
+        if not thead_ths or any(th.get("scope") != "col" for th in thead_ths):
+            raise ValueError(f"Data table column headers need scope='col': {label}")
+        first_cells = table["tbody_first_cells"]
+        if not first_cells or any(
+            cell_tag != "th" or cell_attrs.get("scope") != "row"
+            for cell_tag, cell_attrs in first_cells
+        ):
+            raise ValueError(
+                f"Data table rows need <th scope='row'> first cells: {label}"
+            )
+
+
 def _check_inline_lang(page: Page, page_lang: str, label: str) -> None:
     for active_lang, text in page.body_texts:
         lang = active_lang.strip().lower()
@@ -999,6 +1071,7 @@ def check(root: Path, *, snapshot_root: Path | None = None) -> dict[str, int]:
                 image_base=image_base,
             )
             _check_scroll_regions(page, label)
+            _check_data_tables(page, label)
             _check_inline_lang(page, loc["lang"], label)
             if section == "databases":
                 _check_database_cards(sources[key], label)

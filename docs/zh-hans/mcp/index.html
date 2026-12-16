@@ -148,13 +148,13 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <section>
       <h2 id="mcp-startup-flags">启动参数与权限边界</h2>
       <div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="mcp-startup-flags">
-        <table class="data-table">
-          <thead><tr><th>启动参数</th><th>授予的能力</th><th>未授予的范围</th></tr></thead>
+        <table class="data-table" aria-labelledby="mcp-startup-flags">
+          <thead><tr><th scope="col">启动参数</th><th scope="col">授予的能力</th><th scope="col">未授予的范围</th></tr></thead>
           <tbody>
-            <tr><td><code>--allow-source-text SOURCE</code></td><td>可重复传入（无 all 值）：local–local4、21 个在线 ID、docusky:DATABASE、import:PROVIDER。</td><td>不构成出版方版权许可、零留存承诺或本地模型运行证明。</td></tr>
-            <tr><td><code>--enable-online SOURCE</code></td><td>允许请求指定在线来源（all、docusky:DATABASE 或 21 个在线 ID）。</td><td>不包含返回原文摘录的权限，仍需配对 --allow-source-text。</td></tr>
-            <tr><td><code>--enable-import PROVIDER</code></td><td>允许调用导入提供方并查看预览与进度元数据。</td><td>未授予 import:PROVIDER 时不返回原始单元文本。</td></tr>
-            <tr><td><code>--read-root / --write-root</code></td><td>限定工具可读写的文件系统根目录（拒绝越界符号链接与目录联接）。</td><td>路径读写权不等于原文文本披露授权。</td></tr>
+            <tr><th scope="row"><code>--allow-source-text SOURCE</code></th><td>可重复传入（无 all 值）：local–local4、21 个在线 ID、docusky:DATABASE、import:PROVIDER。</td><td>不构成出版方版权许可、零留存承诺或本地模型运行证明。</td></tr>
+            <tr><th scope="row"><code>--enable-online SOURCE</code></th><td>允许请求指定在线来源（all、docusky:DATABASE 或 21 个在线 ID）。</td><td>不包含返回原文摘录的权限，仍需配对 --allow-source-text。</td></tr>
+            <tr><th scope="row"><code>--enable-import PROVIDER</code></th><td>允许调用导入提供方并查看预览与进度元数据。</td><td>未授予 import:PROVIDER 时不返回原始单元文本。</td></tr>
+            <tr><th scope="row"><code>--read-root / --write-root</code></th><td>限定工具可读写的文件系统根目录（拒绝越界符号链接与目录联接）。</td><td>路径读写权不等于原文文本披露授权。</td></tr>
           </tbody>
         </table>
       </div>

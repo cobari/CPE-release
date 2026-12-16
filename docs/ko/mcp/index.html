@@ -104,13 +104,13 @@
     <section>
       <h2 id="mcp-startup-flags">원문 전달 및 온라인 검색 허용 설정</h2>
       <div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="mcp-startup-flags">
-        <table class="data-table">
-          <thead><tr><th>설정 옵션</th><th>허용되는 동작</th><th>주의할 점</th></tr></thead>
+        <table class="data-table" aria-labelledby="mcp-startup-flags">
+          <thead><tr><th scope="col">설정 옵션</th><th scope="col">허용되는 동작</th><th scope="col">주의할 점</th></tr></thead>
           <tbody>
-            <tr><td><code>--allow-source-text 자료원</code></td><td>지정한 자료원의 원문이나 발췌문을 AI 앱에 전달합니다(여러 번 지정 가능: <code>local</code>–<code>local4</code>, 21개 온라인 DB 이름, <code>docusky:DB명</code>, <code>import:제공처</code>). 전체 일괄 허용(<code>all</code>)은 지원하지 않습니다.</td><td>사용자가 직접 허용한 경우에만 제공되며, 저작권 이용 허가나 AI 서비스의 데이터 미보관을 보증하지 않습니다.</td></tr>
-            <tr><td><code>--enable-online 자료원</code></td><td>선택한 온라인 DB에 검색 요청을 보낼 수 있게 허용합니다(<code>all</code>, <code>docusky:DB명</code> 또는 21개 온라인 DB 이름).</td><td>검색 접속만 허용하며, 발췌 본문까지 전달하려면 <code>--allow-source-text</code>를 함께 지정해야 합니다.</td></tr>
-            <tr><td><code>--enable-import 제공처</code></td><td>자료 가져오기 기능을 실행하고 진행 상태와 목록 정보를 조회할 수 있게 합니다.</td><td><code>import:제공처</code> 허용 없이는 가져온 원문 본문을 전달하지 않습니다.</td></tr>
-            <tr><td><code>--read-root / --write-root</code></td><td>AI 앱이 파일을 읽거나 결과를 저장할 수 있는 폴더 범위를 제한합니다(허용 폴더 밖 링크 접근 차단).</td><td>폴더 읽기 권한만으로 원문 본문이 자동 전달되지는 않습니다.</td></tr>
+            <tr><th scope="row"><code>--allow-source-text 자료원</code></th><td>지정한 자료원의 원문이나 발췌문을 AI 앱에 전달합니다(여러 번 지정 가능: <code>local</code>–<code>local4</code>, 21개 온라인 DB 이름, <code>docusky:DB명</code>, <code>import:제공처</code>). 전체 일괄 허용(<code>all</code>)은 지원하지 않습니다.</td><td>사용자가 직접 허용한 경우에만 제공되며, 저작권 이용 허가나 AI 서비스의 데이터 미보관을 보증하지 않습니다.</td></tr>
+            <tr><th scope="row"><code>--enable-online 자료원</code></th><td>선택한 온라인 DB에 검색 요청을 보낼 수 있게 허용합니다(<code>all</code>, <code>docusky:DB명</code> 또는 21개 온라인 DB 이름).</td><td>검색 접속만 허용하며, 발췌 본문까지 전달하려면 <code>--allow-source-text</code>를 함께 지정해야 합니다.</td></tr>
+            <tr><th scope="row"><code>--enable-import 제공처</code></th><td>자료 가져오기 기능을 실행하고 진행 상태와 목록 정보를 조회할 수 있게 합니다.</td><td><code>import:제공처</code> 허용 없이는 가져온 원문 본문을 전달하지 않습니다.</td></tr>
+            <tr><th scope="row"><code>--read-root / --write-root</code></th><td>AI 앱이 파일을 읽거나 결과를 저장할 수 있는 폴더 범위를 제한합니다(허용 폴더 밖 링크 접근 차단).</td><td>폴더 읽기 권한만으로 원문 본문이 자동 전달되지는 않습니다.</td></tr>
           </tbody>
         </table>
       </div>

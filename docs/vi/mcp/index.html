@@ -148,13 +148,13 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <section>
       <h2 id="mcp-startup-flags">Tham số khởi động và ranh giới quyền</h2>
       <div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="mcp-startup-flags">
-        <table class="data-table">
-          <thead><tr><th>Tham số</th><th>Phạm vi cho phép</th><th>Điều không được cấp</th></tr></thead>
+        <table class="data-table" aria-labelledby="mcp-startup-flags">
+          <thead><tr><th scope="col">Tham số</th><th scope="col">Phạm vi cho phép</th><th scope="col">Điều không được cấp</th></tr></thead>
           <tbody>
-            <tr><td><code>--allow-source-text SOURCE</code></td><td>Có thể lặp lại (không có giá trị all): local–local4, 21 mã nguồn trực tuyến, docusky:DATABASE, import:PROVIDER.</td><td>Không phải giấy phép bản quyền, cam kết không lưu dữ liệu hay chứng nhận chạy mô hình cục bộ.</td></tr>
-            <tr><td><code>--enable-online SOURCE</code></td><td>Cho phép kết nối nguồn trực tuyến (all, docusky:DATABASE hoặc 21 mã trực tuyến).</td><td>Không cho phép trả về đoạn trích nếu thiếu --allow-source-text tương ứng.</td></tr>
-            <tr><td><code>--enable-import PROVIDER</code></td><td>Cho phép dùng trình nhập và xem siêu dữ liệu xem trước/tiến độ.</td><td>Không trả về văn bản đơn vị thô nếu thiếu import:PROVIDER.</td></tr>
-            <tr><td><code>--read-root / --write-root</code></td><td>Giới hạn thư mục đọc/ghi hợp lệ (từ chối symlink và junction vượt ra ngoài gốc).</td><td>Quyền truy cập đường dẫn không đồng nghĩa quyền tiết lộ văn bản gốc.</td></tr>
+            <tr><th scope="row"><code>--allow-source-text SOURCE</code></th><td>Có thể lặp lại (không có giá trị all): local–local4, 21 mã nguồn trực tuyến, docusky:DATABASE, import:PROVIDER.</td><td>Không phải giấy phép bản quyền, cam kết không lưu dữ liệu hay chứng nhận chạy mô hình cục bộ.</td></tr>
+            <tr><th scope="row"><code>--enable-online SOURCE</code></th><td>Cho phép kết nối nguồn trực tuyến (all, docusky:DATABASE hoặc 21 mã trực tuyến).</td><td>Không cho phép trả về đoạn trích nếu thiếu --allow-source-text tương ứng.</td></tr>
+            <tr><th scope="row"><code>--enable-import PROVIDER</code></th><td>Cho phép dùng trình nhập và xem siêu dữ liệu xem trước/tiến độ.</td><td>Không trả về văn bản đơn vị thô nếu thiếu import:PROVIDER.</td></tr>
+            <tr><th scope="row"><code>--read-root / --write-root</code></th><td>Giới hạn thư mục đọc/ghi hợp lệ (từ chối symlink và junction vượt ra ngoài gốc).</td><td>Quyền truy cập đường dẫn không đồng nghĩa quyền tiết lộ văn bản gốc.</td></tr>
           </tbody>
         </table>
       </div>

@@ -148,13 +148,13 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <section>
       <h2 id="mcp-startup-flags">啟動參數與權限邊界</h2>
       <div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="mcp-startup-flags">
-        <table class="data-table">
-          <thead><tr><th>啟動參數</th><th>授予的能力</th><th>未授予的範圍</th></tr></thead>
+        <table class="data-table" aria-labelledby="mcp-startup-flags">
+          <thead><tr><th scope="col">啟動參數</th><th scope="col">授予的能力</th><th scope="col">未授予的範圍</th></tr></thead>
           <tbody>
-            <tr><td><code>--allow-source-text SOURCE</code></td><td>可重複指定（無 all 值）：local–local4、21 個線上 ID、docusky:DATABASE、import:PROVIDER。</td><td>不構成出版方授權許可、零留存保證或本機模型執行證明。</td></tr>
-            <tr><td><code>--enable-online SOURCE</code></td><td>允許向指定線上來源發送查詢（all、docusky:DATABASE 或 21 個線上 ID）。</td><td>不包含傳回原文摘錄的權限，仍須配對 --allow-source-text。</td></tr>
-            <tr><td><code>--enable-import PROVIDER</code></td><td>允許呼叫匯入提供方並檢視預覽與進度中繼資料。</td><td>未授予 import:PROVIDER 時不傳回原始單元文本。</td></tr>
-            <tr><td><code>--read-root / --write-root</code></td><td>限定工具可讀寫的檔案系統根目錄（拒絕越界符號連結與目錄聯接）。</td><td>路徑讀寫權不等於原文文本揭露授權。</td></tr>
+            <tr><th scope="row"><code>--allow-source-text SOURCE</code></th><td>可重複指定（無 all 值）：local–local4、21 個線上 ID、docusky:DATABASE、import:PROVIDER。</td><td>不構成出版方授權許可、零留存保證或本機模型執行證明。</td></tr>
+            <tr><th scope="row"><code>--enable-online SOURCE</code></th><td>允許向指定線上來源發送查詢（all、docusky:DATABASE 或 21 個線上 ID）。</td><td>不包含傳回原文摘錄的權限，仍須配對 --allow-source-text。</td></tr>
+            <tr><th scope="row"><code>--enable-import PROVIDER</code></th><td>允許呼叫匯入提供方並檢視預覽與進度中繼資料。</td><td>未授予 import:PROVIDER 時不傳回原始單元文本。</td></tr>
+            <tr><th scope="row"><code>--read-root / --write-root</code></th><td>限定工具可讀寫的檔案系統根目錄（拒絕越界符號連結與目錄聯接）。</td><td>路徑讀寫權不等於原文文本揭露授權。</td></tr>
           </tbody>
         </table>
       </div>
