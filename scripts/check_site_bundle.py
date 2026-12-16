@@ -725,17 +725,48 @@ _CHINESE_REQUIRED_TERMS: dict[str, tuple[str, ...]] = {
     "zh-hans": ("句型", "古汉语", "虚词", "文言文"),
     "zh-hant": ("句型", "古漢語", "虛詞", "文言文"),
 }
+_SECTION_REQUIRED_TERMS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("", ""): ("Free", "NDL OCR", "ITKC", "CBETA"),
+    ("", "databases"): ("Free", "NDL OCR", "ITKC", "CBETA"),
+    ("ja", ""): (
+        "無料",
+        "原文",
+        "NDL OCR",
+        "NDL次世代デジタルライブラリー",
+        "白文",
+        "一括検索",
+        "漢文訓読",
+    ),
+    ("ja", "databases"): (
+        "無料",
+        "原文",
+        "NDL OCR",
+        "NDL次世代デジタルライブラリー",
+        "白文",
+        "一括検索",
+        "漢文訓読",
+    ),
+    ("ko", "databases"): ("무료", "원문", "NDL OCR", "승정원일기"),
+    ("vi", ""): ("miễn phí", "NDL OCR", "Hán Nôm", "Việt Điển"),
+    ("vi", "databases"): ("miễn phí", "NDL OCR", "Hán Nôm", "Việt Điển"),
+}
 
 
-def _check_locale_terms(source: str, route: str, label: str) -> None:
+def _check_locale_terms(source: str, route: str, section: str, label: str) -> None:
     required = _CHINESE_REQUIRED_TERMS.get(route)
-    if not required:
-        return
-    missing = [term for term in required if term not in source]
-    if missing:
-        raise ValueError(
-            f"Missing scholarly Chinese terms on {label}: {', '.join(missing)}"
-        )
+    if required:
+        missing = [term for term in required if term not in source]
+        if missing:
+            raise ValueError(
+                f"Missing scholarly Chinese terms on {label}: {', '.join(missing)}"
+            )
+    section_required = _SECTION_REQUIRED_TERMS.get((route, section))
+    if section_required:
+        missing = [term for term in section_required if term not in source]
+        if missing:
+            raise ValueError(
+                f"Missing required locale terms on {label}: {', '.join(missing)}"
+            )
 
 
 def _check_citation_repository(root: Path) -> None:
@@ -1098,7 +1129,7 @@ def check(root: Path, *, snapshot_root: Path | None = None) -> dict[str, int]:
             _check_inline_lang(page, loc["lang"], label)
             if section == "databases":
                 _check_database_cards(sources[key], label)
-            _check_locale_terms(sources[key], route, label)
+            _check_locale_terms(sources[key], route, section, label)
 
     routes = [loc["route"] for loc in LOCALES]
     _check_404_and_robots(root, routes, canonical[("", "")])
