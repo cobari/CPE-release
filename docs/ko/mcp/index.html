@@ -6,7 +6,7 @@
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
   <title>AI 앱에서 CPE로 한문 자료 검색하기 (MCP)｜CPE</title>
-  <meta name="description" content="Claude Desktop·Cursor 등 AI 앱에 CPE를 연결해 대화하며 한문 자료를 검색하는 방법과 cpe-mcp.exe 설정 안내.">
+  <meta name="description" content="Claude Desktop·Cursor 등 AI 앱에 CPE를 연결해 한문 자료와 ITKC·CBETA·NDL 등 21개 DB를 검색하는 cpe-mcp.exe 설정 안내.">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/ko/mcp/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/">
@@ -18,7 +18,7 @@
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
   <meta property="og:title" content="AI 앱에서 CPE로 한문 자료 검색하기 (MCP)｜CPE">
-  <meta property="og:description" content="Claude Desktop·Cursor 등 AI 앱에 CPE를 연결해 대화하며 한문 자료를 검색하는 방법과 cpe-mcp.exe 설정 안내.">
+  <meta property="og:description" content="Claude Desktop·Cursor 등 AI 앱에 CPE를 연결해 한문 자료와 ITKC·CBETA·NDL 등 21개 DB를 검색하는 cpe-mcp.exe 설정 안내.">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/ko/mcp/">
   <meta property="og:locale" content="ko_KR">
   <meta property="og:locale:alternate" content="en_US">
@@ -32,10 +32,10 @@
   <meta property="og:image:alt" content="Classic Pattern Explorer 검색 화면(한국어 인터페이스).">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="AI 앱에서 CPE로 한문 자료 검색하기 (MCP)｜CPE">
-  <meta name="twitter:description" content="Claude Desktop·Cursor 등 AI 앱에 CPE를 연결해 대화하며 한문 자료를 검색하는 방법과 cpe-mcp.exe 설정 안내.">
+  <meta name="twitter:description" content="Claude Desktop·Cursor 등 AI 앱에 CPE를 연결해 한문 자료와 ITKC·CBETA·NDL 등 21개 DB를 검색하는 cpe-mcp.exe 설정 안내.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ko.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 검색 화면(한국어 인터페이스).">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"AI 앱에서 CPE로 한문 자료 검색하기","description":"Claude Desktop·Cursor 등 AI 앱에 CPE를 연결해 대화하며 한문 자료를 검색하는 방법과 cpe-mcp.exe 설정 안내.","url":"https://cobari.github.io/CPE-release/ko/mcp/","inLanguage":"ko","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ko.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ko/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"AI 앱에서 CPE로 한문 자료 검색하기","description":"Claude Desktop·Cursor 등 AI 앱에 CPE를 연결해 한문 자료와 ITKC·CBETA·NDL 등 21개 DB를 검색하는 cpe-mcp.exe 설정 안내.","url":"https://cobari.github.io/CPE-release/ko/mcp/","inLanguage":"ko","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ko.png","datePublished":"2026-11-28","dateModified":"2026-12-17","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ko/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"개요","item":"https://cobari.github.io/CPE-release/ko/"},{"@type":"ListItem","position":2,"name":"AI 앱 연동 (MCP)","item":"https://cobari.github.io/CPE-release/ko/mcp/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"AI 앱에 출처만 표시되고 원문 발췌가 보이지 않는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"처음에는 출처와 자료 정보만 표시됩니다. CBETA 검색과 발췌문 전달을 모두 허용하려면 설정 파일의 args 목록에 아래 네 항목을 추가하세요. 기존 항목 뒤에는 쉼표를 넣으세요. \"--enable-online\", \"cbeta\", \"--allow-source-text\", \"cbeta\""}},{"@type":"Question","name":"CBETA와 일본 국립국회도서관(NDL) 결과는 어떻게 확인하나요?","acceptedAnswer":{"@type":"Answer","text":"CBETA는 결과에 연결된 권 링크를 열어 앞뒤 문맥을 읽으세요. NDL은 두 글자 이상의 연속된 어구로 검색하고, 자동 인식(OCR) 발췌문을 원본 페이지 이미지와 꼭 대조하세요."}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">

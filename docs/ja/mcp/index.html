@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
-  <title>ローカル MCP サーバーガイド (20ツール)｜CPE</title>
-  <meta name="description" content="20の研究ツールを備えたローカルstdio MCPサーバー（既定の参照専用出力・--allow-source-text承認制）とWindows実行形式の設定ガイド。">
+  <title>漢文資料向けローカル MCP サーバーガイド｜CPE</title>
+  <meta name="description" content="Claude DesktopやCursorから漢文資料とCBETA・NDL・ITKCなど21資料源を検索できるローカルstdio MCPサーバー（20ツール・既定参照専用）設定ガイド。">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/ja/mcp/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/">
@@ -17,8 +17,8 @@
   <link rel="alternate" hreflang="x-default" href="https://cobari.github.io/CPE-release/mcp/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
-  <meta property="og:title" content="ローカル MCP サーバーガイド (20ツール)｜CPE">
-  <meta property="og:description" content="20の研究ツールを備えたローカルstdio MCPサーバー（既定の参照専用出力・--allow-source-text承認制）とWindows実行形式の設定ガイド。">
+  <meta property="og:title" content="漢文資料向けローカル MCP サーバーガイド｜CPE">
+  <meta property="og:description" content="Claude DesktopやCursorから漢文資料とCBETA・NDL・ITKCなど21資料源を検索できるローカルstdio MCPサーバー（20ツール・既定参照専用）設定ガイド。">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/ja/mcp/">
   <meta property="og:locale" content="ja_JP">
   <meta property="og:locale:alternate" content="en_US">
@@ -31,11 +31,11 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="ローカル MCP サーバーガイド (20ツール)｜CPE">
-  <meta name="twitter:description" content="20の研究ツールを備えたローカルstdio MCPサーバー（既定の参照専用出力・--allow-source-text承認制）とWindows実行形式の設定ガイド。">
+  <meta name="twitter:title" content="漢文資料向けローカル MCP サーバーガイド｜CPE">
+  <meta name="twitter:description" content="Claude DesktopやCursorから漢文資料とCBETA・NDL・ITKCなど21資料源を検索できるローカルstdio MCPサーバー（20ツール・既定参照専用）設定ガイド。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ja.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"AI 研究ワークフロー向けローカル stdio MCP サーバー","description":"20の研究ツールを備えたローカルstdio MCPサーバー（既定の参照専用出力・--allow-source-text承認制）とWindows実行形式の設定ガイド。","url":"https://cobari.github.io/CPE-release/ja/mcp/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文研究向けローカル stdio MCP サーバー","description":"Claude DesktopやCursorから漢文資料とCBETA・NDL・ITKCなど21資料源を検索できるローカルstdio MCPサーバー（20ツール・既定参照専用）設定ガイド。","url":"https://cobari.github.io/CPE-release/ja/mcp/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-17","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概要","item":"https://cobari.github.io/CPE-release/ja/"},{"@type":"ListItem","position":2,"name":"ローカルMCP","item":"https://cobari.github.io/CPE-release/ja/mcp/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"ホストに出典だけが表示され、抜粋がないのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"CPE は既定で出典情報とメタデータだけを返します。list_sources で有効な資料源を、get_source_details で利用できる検索方式を確認できます。CBETA の抜粋を受け取るには、\"--enable-online\", \"cbeta\" でリクエストを、\"--allow-source-text\", \"cbeta\" でホストへの本文の返却を許可します。"}},{"@type":"Question","name":"CBETA や NDL の検索結果はどのように確認しますか？","acceptedAnswer":{"@type":"Answer","text":"CBETA では結果のリンクから該当の巻を開き、前後の文脈を確認します。NDL では二文字以上の連続した語句で検索し、OCR の抜粋を該当ページの画像と照合します。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -75,8 +75,8 @@
       </ol>
     </nav>
     <section class="sub-hero">
-      <h1>AI 研究ワークフロー向けローカル stdio MCP サーバー</h1>
-      <p class="lead">公式 Python MCP SDK v2 を用いてローカルの <code>stdin</code>/<code>stdout</code> 上で20の研究ツールを提供し、原文テキストの返却を起動時の明示的な許可フラグで制御します。</p>
+      <h1>漢文研究向けローカル stdio MCP サーバー</h1>
+      <p class="lead">漢文資料の検索と検証に向けて、公式 Python MCP SDK v2 を用いてローカルの <code>stdin</code>/<code>stdout</code> 上で20の研究ツールを提供し、原文テキストの返却を起動時の明示的な許可フラグで制御します。</p>
       <p class="meta-note">既定では参照情報とメタデータのみ（text_withheld: true）を返します。本文や抜粋を返すには対象ごとの --allow-source-text 指定が必要です。</p>
       <p class="meta-note">まず <code>list_sources</code> と <code>get_source_details</code> で検索範囲を確認します。CBETA では該当箇所の前後、NDL では OCR の抜粋を取得できる場合があります。どちらもオンライン接続を明示的に許可する必要があります。出典リンクを開き、候補を文脈の中で確認してください。</p>
       <nav class="jump-nav" aria-label="このページの目次"><a href="#mcp-preflight">導入と事前チェックコマンド</a><a href="#mcp-config">クライアント設定テンプレート（既定・参照専用）</a><a href="#mcp-source-faq">MCP の検索結果に関する質問</a><a href="#mcp-startup-flags">起動フラグと権限の境界</a><a href="#tools">5カテゴリー・20の構造化ツール</a><a href="#publication">公開範囲とエコシステムの境界</a></nav>

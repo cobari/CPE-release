@@ -6,7 +6,7 @@
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
   <title>古漢語與文言文句型本機 MCP 伺服器指南｜CPE</title>
-  <meta name="description" content="透過本機 stdio MCP 伺服器執行 20 項古漢語與文言文句型（句式）虛詞檢索工具，預設僅回傳參照，以 --allow-source-text 明確授權原文。">
+  <meta name="description" content="連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 21 個來源。">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/zh-hant/mcp/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/">
@@ -18,7 +18,7 @@
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
   <meta property="og:title" content="古漢語與文言文句型本機 MCP 伺服器指南｜CPE">
-  <meta property="og:description" content="透過本機 stdio MCP 伺服器執行 20 項古漢語與文言文句型（句式）虛詞檢索工具，預設僅回傳參照，以 --allow-source-text 明確授權原文。">
+  <meta property="og:description" content="連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 21 個來源。">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/zh-hant/mcp/">
   <meta property="og:locale" content="zh_TW">
   <meta property="og:locale:alternate" content="en_US">
@@ -32,10 +32,10 @@
   <meta property="og:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="古漢語與文言文句型本機 MCP 伺服器指南｜CPE">
-  <meta name="twitter:description" content="透過本機 stdio MCP 伺服器執行 20 項古漢語與文言文句型（句式）虛詞檢索工具，預設僅回傳參照，以 --allow-source-text 明確授權原文。">
+  <meta name="twitter:description" content="連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 21 個來源。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"面向 AI 研究工作流程的本機 stdio MCP 伺服器","description":"透過本機 stdio MCP 伺服器執行 20 項古漢語與文言文句型（句式）虛詞檢索工具，預設僅回傳參照，以 --allow-source-text 明確授權原文。","url":"https://cobari.github.io/CPE-release/zh-hant/mcp/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"面向古漢語與文言文句型研究的本機 MCP 伺服器","description":"連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 21 個來源。","url":"https://cobari.github.io/CPE-release/zh-hant/mcp/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-17","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概覽","item":"https://cobari.github.io/CPE-release/zh-hant/"},{"@type":"ListItem","position":2,"name":"本機 MCP 伺服器","item":"https://cobari.github.io/CPE-release/zh-hant/mcp/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"為什麼 MCP 主機只顯示出處資訊，沒有摘錄？","acceptedAnswer":{"@type":"Answer","text":"CPE 預設只傳回出處資訊和中繼資料。用 list_sources 查看已啟用的來源，用 get_source_details 查看支援的檢索方式。若要取得 CBETA 摘錄，使用 \"--enable-online\", \"cbeta\" 允許發出請求，再用 \"--allow-source-text\", \"cbeta\" 允許傳回正文給 MCP 主機。"}},{"@type":"Question","name":"如何核對 CBETA 或 NDL 的檢索結果？","acceptedAnswer":{"@type":"Answer","text":"檢索 CBETA 時，開啟結果連結指向的卷，查看命中處的上下文。檢索 NDL 時，請輸入至少兩個連續字元，並將 OCR 摘錄與該頁的掃描影像核對。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -75,8 +75,8 @@
       </ol>
     </nav>
     <section class="sub-hero">
-      <h1>面向 AI 研究工作流程的本機 stdio MCP 伺服器</h1>
-      <p class="lead">面向古漢語與文言文句型（句式）、虛詞檢索，面向古漢語與文言文句型（句式）、虛詞檢索，基於官方 Python MCP SDK v2，透過本機 <code>stdin</code>/<code>stdout</code> 公開 20 項研究工具，並將原文文本傳回嚴格限制於主機明確啟動授權之內。</p>
+      <h1>面向古漢語與文言文句型研究的本機 MCP 伺服器</h1>
+      <p class="lead">面向古漢語與文言文句型（句式）、虛詞檢索，基於官方 Python MCP SDK v2，透過本機 <code>stdin</code>/<code>stdout</code> 公開 20 項研究工具，並將原文文本傳回嚴格限制於主機明確啟動授權之內。</p>
       <p class="meta-note">預設模式僅傳回參照與中繼資料（text_withheld: true）。如需傳回本機文本或線上摘錄，必須於啟動參數中為對應來源明確指定 --allow-source-text。</p>
       <p class="meta-note">先用 <code>list_sources</code> 和 <code>get_source_details</code> 確認檢索範圍。CBETA 可提供命中詞附近的摘錄，NDL 可提供 OCR 摘錄。兩個來源都須明確啟用線上連線。請開啟來源連結，依上下文核對候選結果。</p>
       <nav class="jump-nav" aria-label="本頁目錄"><a href="#mcp-preflight">安裝與啟動前檢查</a><a href="#mcp-config">用戶端設定範本（預設僅傳回參照）</a><a href="#mcp-source-faq">MCP 檢索結果常見問題</a><a href="#mcp-startup-flags">啟動參數與權限邊界</a><a href="#tools">5 大類共 20 項結構化工具</a><a href="#publication">發布形式與生態系邊界</a></nav>

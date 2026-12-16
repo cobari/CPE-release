@@ -63,7 +63,9 @@ The public repository lists these settings for v4.0.
 - **December 2026 copy review**: the site copy was updated across six languages.
   A second model spot-checked the English, Japanese, and Vietnamese landing
   pages and the Korean MCP guide for source scope, terminology, and release
-  links. Native-speaker review is pending.
+  links, and all six localized MCP guides received a follow-up pass to align
+  domain terms, AI clients (`Claude Desktop`, `Cursor`), and flagship databases
+  in metadata and headings. Native-speaker review is pending.
 
 ## Google Search Console
 

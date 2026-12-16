@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
-  <title>Hướng dẫn máy chủ MCP cục bộ (20 công cụ) | CPE</title>
-  <meta name="description" content="Chạy máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu Hán văn. Mặc định chỉ trả tham chiếu. Dùng --allow-source-text để cấp quyền trả về văn bản.">
+  <title>Máy chủ MCP cục bộ nghiên cứu Hán văn | CPE</title>
+  <meta name="description" content="Kết nối Claude Desktop hoặc Cursor với máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn trên tệp cục bộ và CBETA, NDL, ITKC (mặc định chỉ trả tham chiếu).">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/vi/mcp/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/">
@@ -17,8 +17,8 @@
   <link rel="alternate" hreflang="x-default" href="https://cobari.github.io/CPE-release/mcp/">
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
-  <meta property="og:title" content="Hướng dẫn máy chủ MCP cục bộ (20 công cụ) | CPE">
-  <meta property="og:description" content="Chạy máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu Hán văn. Mặc định chỉ trả tham chiếu. Dùng --allow-source-text để cấp quyền trả về văn bản.">
+  <meta property="og:title" content="Máy chủ MCP cục bộ nghiên cứu Hán văn | CPE">
+  <meta property="og:description" content="Kết nối Claude Desktop hoặc Cursor với máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn trên tệp cục bộ và CBETA, NDL, ITKC (mặc định chỉ trả tham chiếu).">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/vi/mcp/">
   <meta property="og:locale" content="vi_VN">
   <meta property="og:locale:alternate" content="en_US">
@@ -31,11 +31,11 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Màn hình tìm kiếm Classic Pattern Explorer bằng tiếng Việt.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Hướng dẫn máy chủ MCP cục bộ (20 công cụ) | CPE">
-  <meta name="twitter:description" content="Chạy máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu Hán văn. Mặc định chỉ trả tham chiếu. Dùng --allow-source-text để cấp quyền trả về văn bản.">
+  <meta name="twitter:title" content="Máy chủ MCP cục bộ nghiên cứu Hán văn | CPE">
+  <meta name="twitter:description" content="Kết nối Claude Desktop hoặc Cursor với máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn trên tệp cục bộ và CBETA, NDL, ITKC (mặc định chỉ trả tham chiếu).">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-vi.png">
   <meta name="twitter:image:alt" content="Màn hình tìm kiếm Classic Pattern Explorer bằng tiếng Việt.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn","description":"Chạy máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu Hán văn. Mặc định chỉ trả tham chiếu. Dùng --allow-source-text để cấp quyền trả về văn bản.","url":"https://cobari.github.io/CPE-release/vi/mcp/","inLanguage":"vi","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-vi.png","datePublished":"2026-11-28","dateModified":"2026-12-13","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/vi/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn","description":"Kết nối Claude Desktop hoặc Cursor với máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn trên tệp cục bộ và CBETA, NDL, ITKC (mặc định chỉ trả tham chiếu).","url":"https://cobari.github.io/CPE-release/vi/mcp/","inLanguage":"vi","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-vi.png","datePublished":"2026-11-28","dateModified":"2026-12-17","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/vi/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Tổng quan","item":"https://cobari.github.io/CPE-release/vi/"},{"@type":"ListItem","position":2,"name":"Máy chủ MCP","item":"https://cobari.github.io/CPE-release/vi/mcp/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Vì sao ứng dụng khách chỉ hiển thị tham chiếu mà không có đoạn trích?","acceptedAnswer":{"@type":"Answer","text":"Theo mặc định, CPE chỉ trả về tham chiếu và siêu dữ liệu. Dùng list_sources để xem nguồn đã bật và get_source_details để xem chế độ tìm kiếm của từng nguồn. Để nhận đoạn trích CBETA, dùng \"--enable-online\", \"cbeta\" để cho phép gửi yêu cầu và \"--allow-source-text\", \"cbeta\" để cho phép trả văn bản về ứng dụng khách."}},{"@type":"Question","name":"Kiểm tra kết quả từ CBETA hoặc NDL như thế nào?","acceptedAnswer":{"@type":"Answer","text":"Với CBETA, mở liên kết đến quyển tương ứng để đọc ngữ cảnh quanh chỗ khớp. Với NDL, nhập một cụm ít nhất hai ký tự liền nhau và đối chiếu đoạn trích OCR với ảnh quét của trang."}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
