@@ -219,6 +219,12 @@ class ReviewStore:
         self._connection_identity: tuple[int, int, int] | None = None
         self._filters_ready = False
         self._fts_available = False
+        # Fixed for the store's lifetime: the write-path schema recheck in
+        # _connect must migrate toward the same trigger set every time.
+        self._use_fts = _FTS5_TRIGRAM_SUPPORTED
+        # schema_version seen when this connection last verified the schema;
+        # None forces the next write to verify again.
+        self._schema_version: int | None = None
         self._write_generation = 0
         self._notebook_cache: (
             tuple[tuple[int, int], tuple[str, ...], str, int] | None
@@ -243,6 +249,7 @@ class ReviewStore:
         self._connection_identity = None
         self._filters_ready = False
         self._fts_available = False
+        self._schema_version = None
         self._notebook_cache = None
         if connection is not None:
             try:
@@ -286,6 +293,7 @@ class ReviewStore:
         self._connection_identity = self._file_identity(self.path)
         self._filters_ready = False
         self._fts_available = False
+        self._schema_version = None
         self._notebook_cache = None
         return connection
 
@@ -327,6 +335,17 @@ class ReviewStore:
             if write:
                 connection.execute("BEGIN IMMEDIATE")
                 try:
+                    if self._filters_ready:
+                        # Another window running a different SQLite build may
+                        # have swapped the triggers since this store verified
+                        # them. A non-FTS store would then fail to prepare
+                        # UPDATE/DELETE on review; an FTS store would insert
+                        # into review_fts over rowids orphaned meanwhile.
+                        (version,) = connection.execute(
+                            "PRAGMA schema_version"
+                        ).fetchone()
+                        if version != self._schema_version:
+                            self._migrate_locked(connection, create_table=create)
                     yield connection
                     if connection.in_transaction:
                         connection.commit()
@@ -334,6 +353,9 @@ class ReviewStore:
                     if connection.in_transaction:
                         connection.rollback()
                     self._notebook_cache = None
+                    # A rolled-back migration leaves the cached version ahead
+                    # of the file; forget it so the next write verifies again.
+                    self._schema_version = None
                     raise
             else:
                 try:
@@ -349,9 +371,9 @@ class ReviewStore:
         if not columns or not self._REQUIRED_COLUMNS.issubset(columns):
             return False, columns
         objects = {
-            (row[0], row[1])
+            (row[0], row[1]): row[2] or ""
             for row in connection.execute(
-                "SELECT type, name FROM sqlite_master"
+                "SELECT type, name, sql FROM sqlite_master"
                 " WHERE type IN ('table', 'index', 'trigger')"
             )
         }
@@ -359,10 +381,21 @@ class ReviewStore:
             return False, columns
         if not all(("trigger", name) in objects for name in self._LEGACY_TRIGGERS):
             return False, columns
-        if use_fts and (
-            ("table", "review_fts") not in objects
-            or ("trigger", "review_ad_fts") not in objects
-        ):
+        # SQLite compiles every trigger body into each UPDATE or DELETE on
+        # review even when the WHEN clause is false. A body naming review_fts
+        # therefore makes update() and remove() fail to prepare on a build
+        # without FTS5 trigram, so the trigger set must match this build.
+        fts_triggers = [
+            ("trigger", "review_ad_fts") in objects,
+            *(
+                "review_fts" in objects[("trigger", name)]
+                for name in self._LEGACY_TRIGGERS
+            ),
+        ]
+        if use_fts:
+            if ("table", "review_fts") not in objects or not all(fts_triggers):
+                return False, columns
+        elif any(fts_triggers):
             return False, columns
         return True, columns
 
@@ -408,10 +441,14 @@ class ReviewStore:
     def _ensure_schema(
         self, connection: sqlite3.Connection, *, create_table: bool
     ) -> None:
-        use_fts = _FTS5_TRIGRAM_SUPPORTED
-        ready, columns = self._schema_ready(connection, use_fts=use_fts)
+        # Read the version before checking so a change another window makes
+        # after the check leaves the cached value behind the file, never ahead
+        # of it; the write path in _connect then verifies again.
+        (version,) = connection.execute("PRAGMA schema_version").fetchone()
+        ready, columns = self._schema_ready(connection, use_fts=self._use_fts)
         if ready:
-            self._fts_available = use_fts
+            self._fts_available = self._use_fts
+            self._schema_version = version
             return
         if not columns and not create_table:
             raise sqlite3.OperationalError("no such table: review")
@@ -419,131 +456,151 @@ class ReviewStore:
         # may have migrated while this connection waited to acquire it.
         connection.execute("BEGIN IMMEDIATE")
         try:
-            ready, columns = self._schema_ready(connection, use_fts=use_fts)
-            if ready:
-                connection.commit()
-                self._fts_available = use_fts
-                return
-            if not columns:
-                if not create_table:
-                    raise sqlite3.OperationalError("no such table: review")
-                connection.execute(
-                    """CREATE TABLE IF NOT EXISTS review (
-                       id TEXT PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL,
-                       status TEXT NOT NULL DEFAULT 'unreviewed',
-                       note TEXT NOT NULL DEFAULT '',
-                       source_id TEXT,
-                       search_terms TEXT,
-                       note_folded TEXT,
-                       fts_synced INTEGER NOT NULL DEFAULT 0
-                    )"""
-                )
-            else:
-                needs_backfill = False
-                if "source_id" not in columns:
-                    connection.execute("ALTER TABLE review ADD COLUMN source_id TEXT")
-                    needs_backfill = True
-                if "search_terms" not in columns:
-                    connection.execute(
-                        "ALTER TABLE review ADD COLUMN search_terms TEXT"
-                    )
-                    needs_backfill = True
-                if "note_folded" not in columns:
-                    connection.execute("ALTER TABLE review ADD COLUMN note_folded TEXT")
-                    needs_backfill = True
-                if "fts_synced" not in columns:
-                    connection.execute(
-                        "ALTER TABLE review ADD COLUMN fts_synced"
-                        " INTEGER NOT NULL DEFAULT 0"
-                    )
-                    needs_backfill = True
-                if needs_backfill:
-                    # Drop legacy triggers before backfilling so updating note_folded
-                    # and derived columns does not clear fts_synced.
-                    connection.execute("DROP TRIGGER IF EXISTS review_au_legacy_note")
-                    connection.execute(
-                        "DROP TRIGGER IF EXISTS review_au_legacy_payload"
-                    )
-                    connection.execute(
-                        "UPDATE review SET"
-                        " source_id = COALESCE(source_id, review_source(payload)),"
-                        " search_terms = COALESCE(search_terms, review_terms(payload)),"
-                        " note_folded = COALESCE(note_folded, review_fold(note))"
-                        " WHERE source_id IS NULL OR search_terms IS NULL"
-                        " OR note_folded IS NULL"
-                    )
-            # SQLite indexes implicitly end in rowid. A kind-only prefix
-            # preserves insertion order across different sources and statuses.
-            connection.execute("CREATE INDEX IF NOT EXISTS review_kind ON review(kind)")
-            connection.execute(
-                "CREATE INDEX IF NOT EXISTS review_kind_source_status"
-                " ON review (kind, source_id, status)"
-            )
-            # Partial index keeps the unindexed-legacy UNION branch O(1) when
-            # all rows are synced to review_fts.
-            connection.execute(
-                "CREATE INDEX IF NOT EXISTS review_unsynced"
-                " ON review (kind) WHERE fts_synced <= 0"
-            )
-            objects = {
-                (row[0], row[1])
-                for row in connection.execute(
-                    "SELECT type, name FROM sqlite_master"
-                    " WHERE type IN ('table', 'trigger')"
-                )
-            }
-            if use_fts:
-                fts_missing = ("table", "review_fts") not in objects
-                if fts_missing:
-                    connection.execute(
-                        "CREATE VIRTUAL TABLE IF NOT EXISTS review_fts USING fts5("
-                        "terms, note, tokenize='trigram case_sensitive 1')"
-                    )
-                    connection.execute("DROP TRIGGER IF EXISTS review_au_legacy_note")
-                    connection.execute(
-                        "DROP TRIGGER IF EXISTS review_au_legacy_payload"
-                    )
-                    connection.execute(
-                        "UPDATE review SET"
-                        " source_id = COALESCE(source_id, review_source(payload)),"
-                        " search_terms = COALESCE(search_terms, review_terms(payload)),"
-                        " note_folded = COALESCE(note_folded, review_fold(note))"
-                        " WHERE source_id IS NULL OR search_terms IS NULL"
-                        " OR note_folded IS NULL"
-                    )
-                    unsynced = connection.execute(
-                        "SELECT rowid, search_terms, note_folded FROM review"
-                        " WHERE fts_synced <= 0"
-                    ).fetchall()
-                    if unsynced:
-                        connection.executemany(
-                            "INSERT INTO review_fts (rowid, terms, note)"
-                            " VALUES (?, ?, ?)",
-                            (
-                                (
-                                    rowid,
-                                    self._fts_terms_from_fragments(
-                                        json.loads(search_terms)
-                                    ),
-                                    note_folded or "",
-                                )
-                                for rowid, search_terms, note_folded in unsynced
-                            ),
-                        )
-                        connection.execute(
-                            "UPDATE review SET fts_synced = 1 WHERE fts_synced <= 0"
-                        )
-                self._install_triggers(connection, use_fts=True)
-                self._fts_available = True
-            else:
-                self._install_triggers(connection, use_fts=False)
-                self._fts_available = False
+            self._migrate_locked(connection, create_table=create_table)
             connection.commit()
-            self._note_local_write()
         except BaseException:
             if connection.in_transaction:
                 connection.rollback()
+            self._schema_version = None
             raise
+
+    def _migrate_locked(
+        self, connection: sqlite3.Connection, *, create_table: bool
+    ) -> None:
+        """Bring the schema to this store's shape; the caller holds the write lock."""
+        use_fts = self._use_fts
+        ready, columns = self._schema_ready(connection, use_fts=use_fts)
+        if ready:
+            self._fts_available = use_fts
+            (self._schema_version,) = connection.execute(
+                "PRAGMA schema_version"
+            ).fetchone()
+            return
+        if not columns:
+            if not create_table:
+                raise sqlite3.OperationalError("no such table: review")
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS review (
+                   id TEXT PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL,
+                   status TEXT NOT NULL DEFAULT 'unreviewed',
+                   note TEXT NOT NULL DEFAULT '',
+                   source_id TEXT,
+                   search_terms TEXT,
+                   note_folded TEXT,
+                   fts_synced INTEGER NOT NULL DEFAULT 0
+                )"""
+            )
+        else:
+            needs_backfill = False
+            if "source_id" not in columns:
+                connection.execute("ALTER TABLE review ADD COLUMN source_id TEXT")
+                needs_backfill = True
+            if "search_terms" not in columns:
+                connection.execute("ALTER TABLE review ADD COLUMN search_terms TEXT")
+                needs_backfill = True
+            if "note_folded" not in columns:
+                connection.execute("ALTER TABLE review ADD COLUMN note_folded TEXT")
+                needs_backfill = True
+            if "fts_synced" not in columns:
+                connection.execute(
+                    "ALTER TABLE review ADD COLUMN fts_synced"
+                    " INTEGER NOT NULL DEFAULT 0"
+                )
+                needs_backfill = True
+            if needs_backfill:
+                # Drop legacy triggers before backfilling so updating note_folded
+                # and derived columns does not clear fts_synced.
+                connection.execute("DROP TRIGGER IF EXISTS review_au_legacy_note")
+                connection.execute("DROP TRIGGER IF EXISTS review_au_legacy_payload")
+                connection.execute(
+                    "UPDATE review SET"
+                    " source_id = COALESCE(source_id, review_source(payload)),"
+                    " search_terms = COALESCE(search_terms, review_terms(payload)),"
+                    " note_folded = COALESCE(note_folded, review_fold(note))"
+                    " WHERE source_id IS NULL OR search_terms IS NULL"
+                    " OR note_folded IS NULL"
+                )
+        # SQLite indexes implicitly end in rowid. A kind-only prefix
+        # preserves insertion order across different sources and statuses.
+        connection.execute("CREATE INDEX IF NOT EXISTS review_kind ON review(kind)")
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS review_kind_source_status"
+            " ON review (kind, source_id, status)"
+        )
+        # Partial index keeps the unindexed-legacy UNION branch O(1) when
+        # all rows are synced to review_fts.
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS review_unsynced"
+            " ON review (kind) WHERE fts_synced <= 0"
+        )
+        fts_table_exists = (
+            connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table'"
+                " AND name = 'review_fts'"
+            ).fetchone()
+            is not None
+        )
+        if use_fts:
+            if fts_table_exists:
+                # Rows deleted while review_ad_fts was absent (a build without
+                # FTS5 trigram had the database) leave index entries behind.
+                # A later insert reusing that rowid would hit FTS5's unique
+                # rowid and fail.
+                connection.execute(
+                    "DELETE FROM review_fts"
+                    " WHERE rowid NOT IN (SELECT rowid FROM review)"
+                )
+            else:
+                connection.execute(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS review_fts USING fts5("
+                    "terms, note, tokenize='trigram case_sensitive 1')"
+                )
+            connection.execute("DROP TRIGGER IF EXISTS review_au_legacy_note")
+            connection.execute("DROP TRIGGER IF EXISTS review_au_legacy_payload")
+            connection.execute(
+                "UPDATE review SET"
+                " source_id = COALESCE(source_id, review_source(payload)),"
+                " search_terms = COALESCE(search_terms, review_terms(payload)),"
+                " note_folded = COALESCE(note_folded, review_fold(note))"
+                " WHERE source_id IS NULL OR search_terms IS NULL"
+                " OR note_folded IS NULL"
+            )
+            # fts_synced <= 0 marks rows written without touching review_fts:
+            # by older clients, by a build without FTS5 trigram, or before the
+            # index existed. Their entries may be stale, so each is replaced;
+            # a plain insert over a stale rowid fails.
+            unsynced = connection.execute(
+                "SELECT rowid, search_terms, note_folded FROM review"
+                " WHERE fts_synced <= 0"
+            ).fetchall()
+            if unsynced:
+                connection.executemany(
+                    "DELETE FROM review_fts WHERE rowid = ?",
+                    ((rowid,) for rowid, _, _ in unsynced),
+                )
+                connection.executemany(
+                    "INSERT INTO review_fts (rowid, terms, note) VALUES (?, ?, ?)",
+                    (
+                        (
+                            rowid,
+                            self._fts_terms_from_fragments(json.loads(search_terms)),
+                            note_folded or "",
+                        )
+                        for rowid, search_terms, note_folded in unsynced
+                    ),
+                )
+                connection.execute(
+                    "UPDATE review SET fts_synced = 1 WHERE fts_synced <= 0"
+                )
+            self._install_triggers(connection, use_fts=True)
+        else:
+            # review_fts itself stays: dropping a virtual table needs its
+            # module, which this build lacks. Writes from this build leave
+            # rows at fts_synced <= 0, so an FTS build reindexes them above.
+            self._install_triggers(connection, use_fts=False)
+        self._fts_available = use_fts
+        (self._schema_version,) = connection.execute("PRAGMA schema_version").fetchone()
+        self._note_local_write()
 
     def put(self, id_: str, kind: str, payload: dict[str, Any]) -> None:
         fragments = self._terms_list(payload)

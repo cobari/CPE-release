@@ -2,7 +2,7 @@
   "version": "4.1",
   "tag": "v4.1",
   "source_repository": "https://github.com/cobari/CPE-release",
-  "source_commit": "70bbf7fefbcdd3d95b7b0f416188b08d042676c8",
+  "source_commit": "bea9905d6e94fc27c169aad4fa3f86127d655d90",
   "interface_languages": [
     "ko",
     "ja",
@@ -64,7 +64,7 @@
     "cpe/export/snapshot.py": "920910e6dbe66d8b9273ac6e6d08f7e6bc05a2b6b44507b2e924f00b4e1a139d",
     "cpe/gui/__init__.py": "116fafb98c1b44a055d13243e53e18ef998f0d89450803b7d17b83e35051fead",
     "cpe/gui/__main__.py": "dff30c255994400631a622efb8314e41ce0249d6b1ab1456e3927374f22db9d5",
-    "cpe/gui/app.py": "697fa004f1840988b105a210d0c33040e2838d9b46089a5df91c44b10bf9b349",
+    "cpe/gui/app.py": "1d88b395d62d274e663905ae935c3620ebfae185fd95ad188d6fcbbb9fa63568",
     "cpe/gui/assets/README.md": "1b3b2664804340be62507137bb0b81564643395a281aecbe99c0bda253c0b88e",
     "cpe/gui/assets/font-license.txt": "cc2582fa6dbd72ddfd229e709c0bae635f75a151ed1787adab9729a531b48a1f",
     "cpe/gui/assets/home-icon.png": "d6249bae07d66ea00eb7790103a3db1038f7daddcd4d0752f5526f3823be5ee6",
@@ -87,10 +87,10 @@
     "cpe/gui/patterns.py": "80950b308544615c516fe2b0d66a8ce1d04cd27fe25783358ed606cf247361a4",
     "cpe/gui/preferences.py": "ce5504ab029edc8105e20fe7a4fdc4a220142796aa5b7be618cc9b208dca97f8",
     "cpe/gui/result_snapshots.py": "c186c11093b86c2717637ecb3ec7f5a526f0ae0b46b4e36b7eef9a0232dd48f2",
-    "cpe/gui/review.py": "7d319df168ce89799faf0a9d1711a99ab48e5e48b5abe0d10bd0fd96ee4ab718",
+    "cpe/gui/review.py": "6a88c94e71d5f593557391ce8b517d277e8a2ef49cbd2b8d304ab73033a477f9",
     "cpe/gui/search_session.py": "91e609937124bb86cfe9d0f36e45c034e7717725960686fd3bb89f8890c540da",
     "cpe/gui/search_support.py": "f63e4926377f8e980218d4b988141526deb22a57429864c03d77700e1e9862ce",
-    "cpe/gui/service.py": "565807cae8f00cc5a6ddf5257cf5348db3480712ce58153be07954d1fdb52a49",
+    "cpe/gui/service.py": "5fdbc00ae4e51ac35434c14a424e37ea9d904517ccf24fa98b0bf49c7c76d642",
     "cpe/gui/sort_scope.py": "8c059037fd815a109e2cfd26b010960f90370dacd4f53fa9cce5020f7c322608",
     "cpe/gui/static/app.js": "3906f86e82ec63c52f13cb2cc3124979eb259aa42f01b65256f22bac1b40d855",
     "cpe/gui/static/index.html": "adab699cdf1f647edd88853055e5127052bf41fcb70cba7d33ed9a661c1203f2",
@@ -103,7 +103,7 @@
     "cpe/historydb/__init__.py": "fb8f9ef14e5a8d09edf903ef6bb043eda9618dda6bb53254cb076b8311c9de43",
     "cpe/historydb/search.py": "073a288c5e1f92f23a0d942511db6be025fed9e337bd5a066e1d08a3a3624081",
     "cpe/html_tree.py": "fb3f318b247a53c230f37439c566e80d6deb1660f951a65ab3e4b17901770548",
-    "cpe/http.py": "850930502b9beaa9773cd3e6ac292653b7bd128c1c1f64338245052410e8c1c4",
+    "cpe/http.py": "87a8cd092a5a37531e19fe90a192de79fc928f1776a3f371b90272648dfc6803",
     "cpe/ith/__init__.py": "c81f11f632c2c5826fefab21e0a9164ed7bc71c65ae227dbc6fd4c191fd5354b",
     "cpe/ith/search.py": "83a7c87d0cc39fa0004a96133acbf87908c027418b78b50478aa27a72b158b2f",
     "cpe/itkc/__init__.py": "ef7e10338a52e881bd8b411588d410733ad7ea735ac67d31b0f119304b4a9825",
@@ -127,7 +127,7 @@
     "cpe/local/paths.py": "b2f49f19af2cd8442c77f99fb515a80e11a2cf690b9b6dc282aacc42cafbae82",
     "cpe/local/portal.py": "1317635328fee50b60f441471264e5e92f3a620a2648f1d237d768634e2124fb",
     "cpe/local/release_jobs.py": "ca3c020e86839cd7c0826cee4f966ac50136dbc646184bb60003a3b9872a3672",
-    "cpe/local/releases.py": "21df780ff9187a2fdab553bef4bb4d1a6e5cc3a853cacc37a5bc9d45275d07b5",
+    "cpe/local/releases.py": "5b6e38c65c918e84d565179fa2232b90e5e29aa79261c944d9879ddf9f6ddc57",
     "cpe/local/rise.py": "c001777515699e221c0dc723c8633c230082e9d9f248a8b501c5f6031f437aa1",
     "cpe/local/search.py": "e036f8da507b1fa07cd3c5a1423eba00b83112b1b4c7f611bafe1c2b271c51d3",
     "cpe/local/titled_releases.py": "2b828961eaa5ed0fa0e8124c8214206739590deeeecc9971da2562d24bda63fd",
@@ -191,7 +191,7 @@
     "patterns/mvp.toml": "07055bd7ec2db385d0c7d12260efadc3af5205fa2b64b1358e2053d085b9afbb"
   },
   "native_launch_tested": true,
-  "native_test_scope": "Windows GUI --help, MCP --version (commit 70bbf7f, clean) and offline --doctor --json (13/13 passed) verified on built executables. Full check.py (4,698 pytest + 343 Node GUI tests + ruff + mypy) passed on source commit. No live provider calls.",
+  "native_test_scope": "Windows GUI --help, MCP --version (commit bea9905, clean) and offline --doctor --json (13/13 passed) verified on built executables. Full check.py (4,708 pytest + 343 Node GUI tests + ruff + mypy) passed on source commit. No live provider calls.",
   "development_config_snapshot": {
     "pyproject.toml": "45f7761db75289a84123a26dfd2ed01578063df532dd77bc47a397db661d66a1",
     "uv.lock": "45bbf49944d19042ac0de4b4a340631350a0f6d3edb78b08767b788459af1230"
@@ -238,19 +238,19 @@
     "data_policy": "docs/mcp-data-policy.md",
     "client_scope": "Official Python SDK subprocess tests; not Claude application certification."
   },
-  "binary_source_commit": "70bbf7fefbcdd3d95b7b0f416188b08d042676c8",
+  "binary_source_commit": "bea9905d6e94fc27c169aad4fa3f86127d655d90",
   "release_url": "https://github.com/cobari/CPE-release/releases/tag/v4.1",
   "released_on": "2026-12-18",
   "executables": {
     "cpe-gui.exe": {
-      "sha256": "07531998d8a6a24365ec82ca7034872407d3189011e16fc62e998b90a8d0fa35",
-      "bytes": 19032840,
-      "source_commit": "70bbf7fefbcdd3d95b7b0f416188b08d042676c8"
+      "sha256": "33c2eacf1395dbbb15d52e6511b09aeca521a886446b87f959503324170cbf52",
+      "bytes": 19034597,
+      "source_commit": "bea9905d6e94fc27c169aad4fa3f86127d655d90"
     },
     "cpe-mcp.exe": {
-      "sha256": "e296450b4b6e7c3e3664e5a6dfedaa70e717c7cdd6ff17c775ca615ec2f94ba9",
-      "bytes": 36353307,
-      "source_commit": "70bbf7fefbcdd3d95b7b0f416188b08d042676c8"
+      "sha256": "e3de2608e9e2fa9da9f3e271112a64fab42c29c3fecab11ddcbbb3919d79b82f",
+      "bytes": 36354643,
+      "source_commit": "bea9905d6e94fc27c169aad4fa3f86127d655d90"
     }
   }
 }

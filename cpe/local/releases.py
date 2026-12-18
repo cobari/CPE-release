@@ -771,6 +771,10 @@ _HARDLINK_UNSUPPORTED_ERRNOS = frozenset(
 _HARDLINK_UNSUPPORTED_WINERRORS = frozenset((1, 50))
 
 
+def _raise_walk_error(error: OSError) -> None:
+    raise error
+
+
 def _stage_existing_tree(
     target: Path,
     staged: Path,
@@ -788,7 +792,16 @@ def _stage_existing_tree(
     staged.mkdir()
     dir_stats: list[tuple[Path, Path]] = [(target, staged)]
     allow_link = True
-    for parent, directories, files in os.walk(target, followlinks=False):
+    # A directory that cannot be listed must raise here. os.walk skips it by
+    # default, which leaves its staged copy empty: the swap in _install_bundles
+    # then publishes the target without those files and moves the originals into
+    # the backup that _retire_backup deletes. Raising before the swap lets the
+    # TemporaryDirectory in _install_bundles remove the partial staged tree and
+    # leaves target untouched; cpe.local.release_jobs `convert_release` reports
+    # the OSError as release_write_failed.
+    for parent, directories, files in os.walk(
+        target, followlinks=False, onerror=_raise_walk_error
+    ):
         if checkpoint:
             checkpoint()
         parent_path = Path(parent)

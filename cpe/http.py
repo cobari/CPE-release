@@ -235,16 +235,19 @@ def parse_xml_bounded(
     insert_comments: bool = False,
     insert_pis: bool = False,
 ) -> ET.Element:
-    """Parse XML through ET.fromstring with a strict element nesting cap."""
-    raw: bytes | str = (
-        document.encode("utf-8") if isinstance(document, str) else document
-    )
+    """Parse XML through ET.fromstring with a strict element nesting cap.
+
+    A str document is already decoded, so it is fed to the parser as str: expat
+    then ignores the XML declaration's encoding. Re-encoding it to bytes would
+    make expat honour a declared EUC-KR, Big5 or UTF-16 and reject text that
+    ET.fromstring(str) accepts. Bytes keep the declared encoding.
+    """
     builder = _BoundedTreeBuilder(
         max_depth,
         insert_comments=insert_comments,
         insert_pis=insert_pis,
     )
-    return ET.fromstring(raw, parser=ET.XMLParser(target=builder))
+    return ET.fromstring(document, parser=ET.XMLParser(target=builder))
 
 
 def _default_tls_context(generation: int) -> ssl.SSLContext:

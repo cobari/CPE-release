@@ -82,6 +82,7 @@ from cpe.gui.result_snapshots import (
 )
 from cpe.gui.search_session import ItkcSearchSession
 from cpe.gui.service import (
+    STAT_MISSES_RESTORED_MTIME,
     Library,
     incremental_previous,
     search_pair,
@@ -198,7 +199,11 @@ def _home_icon(path: Path) -> str:
 
 
 def _load_folder(
-    path: str, settings: Settings, *, previous: Library | None = None
+    path: str,
+    settings: Settings,
+    *,
+    previous: Library | None = None,
+    verify_contents: bool = False,
 ) -> Library:
     """One folder as a library; a root that cannot be listed is a failed read.
 
@@ -206,8 +211,13 @@ def _load_folder(
     which suits a folder with one unreadable part. When the root itself cannot
     be listed (`skipped` holds "."), nothing was read, and opening, loading and
     rescanning must all report load_failed rather than an empty library.
+
+    verify_contents marks a rescan the user asked for: where stat cannot prove a
+    file unchanged (STAT_MISSES_RESTORED_MTIME), every file is hashed so that
+    the rescan reads every edit.
     """
-    with incremental_previous(previous):
+    strict_verify = verify_contents and STAT_MISSES_RESTORED_MTIME
+    with incremental_previous(previous, strict_verify=strict_verify):
         library = Library.load([Path(path)], settings)
     if "." in library.skipped:
         raise OSError(f"{path}: folder cannot be listed")
@@ -1104,7 +1114,9 @@ class Api:
         try:
             if not Path(path).is_dir():
                 return {"error": "load_failed", "path": path}
-            library = _load_folder(path, settings, previous=previous)
+            library = _load_folder(
+                path, settings, previous=previous, verify_contents=True
+            )
         except (InputError, OSError, NormalizationError):
             return {"error": "load_failed", "path": path}
         with self._local_lock:

@@ -78,6 +78,11 @@ _RACY_TIMESTAMP_WINDOW_NS = 2_000_000_000
 # cannot be detected by stat alone; callers needing byte-level proof in that
 # scenario must pass strict_verify=True.
 _StatFingerprint = tuple[int, int, int, int, int | None]
+# True where a stat fingerprint can match a file whose bytes changed: on Windows
+# a same-size overwrite with its mtime restored keeps size and mtime, and no
+# change time is available. A user-requested rescan must then hash every file
+# (strict_verify=True), or the edit stays invisible until the size changes.
+STAT_MISSES_RESTORED_MTIME = os.name == "nt"
 
 
 class _FileCacheEntry(NamedTuple):
