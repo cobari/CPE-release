@@ -13,6 +13,7 @@ import hashlib
 import os
 import threading
 import time
+import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
@@ -160,6 +161,17 @@ def _stat_optional(path: Path) -> tuple[os.stat_result | None, bool]:
         return None, True
     except OSError:
         return None, False
+
+
+def _caseless_path_key(key: str) -> str:
+    """Fold a scan key so names a case-insensitive filesystem may equate collide.
+
+    Used only to pick which manifest misses deserve a real `os.stat`; the stat,
+    not this fold, decides whether the sidecar exists. Folding too much costs one
+    extra stat. Folding too little (two names the filesystem equates but this
+    keeps apart) lets a cached text without a manifest ignore a newly added one.
+    """
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", key).casefold())
 
 
 def _verified_parsed_fingerprint(
@@ -547,6 +559,9 @@ class Library:
                 scan_file_stats = None
                 scan_manifest_stats = None
                 scan_manifest_unverified = set()
+            # Built on the first manifest miss in this folder, so a folder whose
+            # texts all have exactly spelled manifests never pays for it.
+            scan_manifest_caseless: set[str] | None = None
             skipped.extend(unreadable)
             for file in files:
                 relative = file.relative_to(path).as_posix()
@@ -581,12 +596,37 @@ class Library:
                                 manifest_stat_reliable = False
                             else:
                                 manifest_st = scan_manifest_stats.get(manifest_key)
+                                manifest_stat_reliable = True
+                                # A fresh load opens `manifest_path(file)` itself, so
+                                # on a filesystem that ignores case (macOS by
+                                # default, where normcase folds nothing) it reads a
+                                # sidecar listed under another spelling. A miss
+                                # here must then stat that path, or the cached
+                                # "no manifest" entry is reused and the sidecar
+                                # ignored.
+                                if manifest_st is None and (
+                                    scan_manifest_stats or scan_manifest_unverified
+                                ):
+                                    if scan_manifest_caseless is None:
+                                        scan_manifest_caseless = {
+                                            _caseless_path_key(key)
+                                            for key in (
+                                                *scan_manifest_stats,
+                                                *scan_manifest_unverified,
+                                            )
+                                        }
+                                    if (
+                                        _caseless_path_key(manifest_key)
+                                        in scan_manifest_caseless
+                                    ):
+                                        manifest_st, manifest_stat_reliable = (
+                                            _stat_optional(manifest_path(file))
+                                        )
                                 current_manifest_fp = (
                                     None
                                     if manifest_st is None
                                     else _stat_fingerprint(manifest_st)
                                 )
-                                manifest_stat_reliable = True
                         else:
                             manifest_st, manifest_stat_reliable = _stat_optional(
                                 manifest_path(file)

@@ -2,7 +2,7 @@
   "version": "4.1",
   "tag": "v4.1",
   "source_repository": "https://github.com/cobari/CPE-release",
-  "source_commit": "bea9905d6e94fc27c169aad4fa3f86127d655d90",
+  "source_commit": "31ea7b091c1de49d5af32a9b80f5b4097e779b8a",
   "interface_languages": [
     "ko",
     "ja",
@@ -15,7 +15,7 @@
   "published": true,
   "source_working_tree_modified": false,
   "source_snapshot": {
-    "CITATION.cff": "df9dda4f7e0ecf9f723bea7c0ccc4eb35e6474fa82472c9f4066e810fe433ee7",
+    "CITATION.cff": "87d8a0e86c5cde949f36a5c8cad14d53303a66169c064b21acb1f2e51d6ce307",
     "LICENSE": "d8f4d85ec92bc8e93c3a883c9aaae65c5ab9a921c4de38fb52e83d1c172e27f4",
     "cpe-gui.command": "c1ce50346d03ce8a8ff7d67209bcb45da7e57947cf13e6296261eaffd937be1b",
     "cpe-gui.sh": "12261e213e6e69259a25bf7a3af95574a174d03e151b3fb28b2b1a2d3e3b1e20",
@@ -90,7 +90,7 @@
     "cpe/gui/review.py": "6a88c94e71d5f593557391ce8b517d277e8a2ef49cbd2b8d304ab73033a477f9",
     "cpe/gui/search_session.py": "91e609937124bb86cfe9d0f36e45c034e7717725960686fd3bb89f8890c540da",
     "cpe/gui/search_support.py": "f63e4926377f8e980218d4b988141526deb22a57429864c03d77700e1e9862ce",
-    "cpe/gui/service.py": "5fdbc00ae4e51ac35434c14a424e37ea9d904517ccf24fa98b0bf49c7c76d642",
+    "cpe/gui/service.py": "5f4565d0b81ce45d72f9bf28d12c01db98392c970788c5ca0e5b5dbbadb7abd1",
     "cpe/gui/sort_scope.py": "8c059037fd815a109e2cfd26b010960f90370dacd4f53fa9cce5020f7c322608",
     "cpe/gui/static/app.js": "3906f86e82ec63c52f13cb2cc3124979eb259aa42f01b65256f22bac1b40d855",
     "cpe/gui/static/index.html": "adab699cdf1f647edd88853055e5127052bf41fcb70cba7d33ed9a661c1203f2",
@@ -127,7 +127,7 @@
     "cpe/local/paths.py": "b2f49f19af2cd8442c77f99fb515a80e11a2cf690b9b6dc282aacc42cafbae82",
     "cpe/local/portal.py": "1317635328fee50b60f441471264e5e92f3a620a2648f1d237d768634e2124fb",
     "cpe/local/release_jobs.py": "ca3c020e86839cd7c0826cee4f966ac50136dbc646184bb60003a3b9872a3672",
-    "cpe/local/releases.py": "5b6e38c65c918e84d565179fa2232b90e5e29aa79261c944d9879ddf9f6ddc57",
+    "cpe/local/releases.py": "9d2d396ad7e8d76eb68afc1370ba044bcc4a49062ca31fa2c26fcc285497f259",
     "cpe/local/rise.py": "c001777515699e221c0dc723c8633c230082e9d9f248a8b501c5f6031f437aa1",
     "cpe/local/search.py": "e036f8da507b1fa07cd3c5a1423eba00b83112b1b4c7f611bafe1c2b271c51d3",
     "cpe/local/titled_releases.py": "2b828961eaa5ed0fa0e8124c8214206739590deeeecc9971da2562d24bda63fd",
@@ -191,7 +191,7 @@
     "patterns/mvp.toml": "07055bd7ec2db385d0c7d12260efadc3af5205fa2b64b1358e2053d085b9afbb"
   },
   "native_launch_tested": true,
-  "native_test_scope": "Windows GUI --help, MCP --version (commit bea9905, clean) and offline --doctor --json (13/13 passed) verified on built executables. Full check.py (4,708 pytest + 343 Node GUI tests + ruff + mypy) passed on source commit. No live provider calls.",
+  "native_test_scope": "Windows GUI --help, MCP --version (commit 31ea7b0, clean) and offline --doctor --json (13/13 passed) verified on built executables. Full check.py (4,716 pytest + 343 Node GUI tests + ruff + mypy) passed on source commit. No live provider calls.",
   "development_config_snapshot": {
     "pyproject.toml": "45f7761db75289a84123a26dfd2ed01578063df532dd77bc47a397db661d66a1",
     "uv.lock": "45bbf49944d19042ac0de4b4a340631350a0f6d3edb78b08767b788459af1230"
@@ -238,19 +238,19 @@
     "data_policy": "docs/mcp-data-policy.md",
     "client_scope": "Official Python SDK subprocess tests; not Claude application certification."
   },
-  "binary_source_commit": "bea9905d6e94fc27c169aad4fa3f86127d655d90",
+  "binary_source_commit": "31ea7b091c1de49d5af32a9b80f5b4097e779b8a",
   "release_url": "https://github.com/cobari/CPE-release/releases/tag/v4.1",
   "released_on": "2026-12-18",
   "executables": {
     "cpe-gui.exe": {
-      "sha256": "33c2eacf1395dbbb15d52e6511b09aeca521a886446b87f959503324170cbf52",
-      "bytes": 19034597,
-      "source_commit": "bea9905d6e94fc27c169aad4fa3f86127d655d90"
+      "sha256": "a96ac48143a996c52ea904af90bc319bd2f1ccc8db61c7663b96fa94c697e02a",
+      "bytes": 19037995,
+      "source_commit": "31ea7b091c1de49d5af32a9b80f5b4097e779b8a"
     },
     "cpe-mcp.exe": {
-      "sha256": "e3de2608e9e2fa9da9f3e271112a64fab42c29c3fecab11ddcbbb3919d79b82f",
-      "bytes": 36354643,
-      "source_commit": "bea9905d6e94fc27c169aad4fa3f86127d655d90"
+      "sha256": "d6902b1ccd412a8167587303c7f369b1e8c39a5cfa932d95b475721e009d582c",
+      "bytes": 36359134,
+      "source_commit": "31ea7b091c1de49d5af32a9b80f5b4097e779b8a"
     }
   }
 }

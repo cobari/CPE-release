@@ -10,8 +10,9 @@ url: "https://cobari.github.io/CPE-release/"
 abstract: >-
   Classic Pattern Explorer (CPE) is a digital humanities research tool for
   locating and examining sentence-pattern candidates in Literary Sinitic
-  source texts across local UTF-8 libraries, 21 online historical and
-  Buddhist databases, a command-line interface, and a local stdio MCP server.
+  source texts across local UTF-8 libraries and 21 online historical and
+  Buddhist databases (two of them through a link to the provider's own
+  search page), with a command-line interface and a local stdio MCP server.
 keywords:
   - "Literary Sinitic"
   - "Classical Chinese"

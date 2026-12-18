@@ -14,9 +14,11 @@ import os
 import re
 import shutil
 import stat
+import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
@@ -77,12 +79,25 @@ def _target_lock_key(target: Path) -> str:
     Resolving the parent handles symlinks and relative segments even when target
     does not yet exist; leaving target.name unresolved keeps a symlinked target
     slot distinct from its link target so conflict checks still see it.
+
+    Two spellings that open the same `.lock` file must give one key. Otherwise
+    both threads pass the in-process lock, and the second `exclusive` call
+    locks that file through another descriptor and reports local_busy instead
+    of waiting. normcase folds case on Windows and nothing on POSIX. macOS
+    volumes are case- and normalization-insensitive by default, so `Work` and
+    `work`, or the NFC and NFD spellings of a Hangul name, are one folder there
+    and the key is folded to match. On a case-sensitive APFS volume this also
+    joins two distinct folders under one key, which only makes them wait for
+    each other.
     """
     try:
         parent = target.parent.resolve()
     except OSError:
         parent = target.parent.absolute()
-    return os.path.normcase(str(parent / target.name))
+    key = os.path.normcase(str(parent / target.name))
+    if sys.platform == "darwin":
+        key = unicodedata.normalize("NFD", unicodedata.normalize("NFD", key).casefold())
+    return key
 
 
 @contextmanager
@@ -871,7 +886,13 @@ def _install_bundles(
             # new one. Restore it before starting another import.
             backup.rename(target)
     if target.is_dir():
-        for parent, directories, files in os.walk(target, followlinks=False):
+        # A directory that cannot be listed must raise here, as in
+        # _stage_existing_tree. Skipping it would pass a directory link or a
+        # non-regular bundle inside it that staging, listing it once the error
+        # clears, then copies into the published work.
+        for parent, directories, files in os.walk(
+            target, followlinks=False, onerror=_raise_walk_error
+        ):
             for name in (*directories, *files):
                 if name.endswith(BUNDLE_SUFFIX):
                     _require_regular_bundle(Path(parent) / name)
@@ -950,6 +971,8 @@ def _install_bundles(
             receipts.update(prepared_receipts)
         if backup.exists():
             _retire_backup(backup)
+    # After publication, so a refused install leaves the parent folder as it was.
+    _remove_abandoned_backups(target)
 
 
 _RETAINED_IDS_LOCK = threading.Lock()
@@ -1156,7 +1179,9 @@ def _retire_backup(backup: Path) -> None:
     Windows can keep a just-replaced directory busy (antivirus, indexer). Deleting
     it in place would report a failed import after the new text is already
     published, and would leave the fixed name to block the next import. Renaming
-    first frees that name; a failed delete leaves only an orphan directory.
+    first frees that name; a failed delete leaves only an orphan directory, which
+    _remove_abandoned_backups deletes in a later install once this process has
+    exited. The orphan name must keep the form that function matches.
     """
     orphan = backup.with_name(f"{backup.name}.{os.getpid()}.{time.time_ns()}")
     try:
@@ -1168,6 +1193,94 @@ def _retire_backup(backup: Path) -> None:
     except OSError:
         # Cleanup is not part of the import's result.
         pass
+
+
+# The part _retire_backup appends to `.<target>.previous`: `.<pid>.<time_ns>`.
+_ORPHAN_STAMP = re.compile(r"([0-9]+)\.[0-9]+")
+
+
+def _remove_abandoned_backups(target: Path) -> None:
+    """Delete target's orphan backups left by processes that have exited.
+
+    Called with target's lock held. Every _retire_backup call for target runs
+    under that lock, so no install is renaming or deleting these meanwhile.
+    Only a real directory named exactly `.<target name>.previous.<pid>.<ns>`
+    is matched, compared case-sensitively: the live target, the fixed
+    `.previous` slot that _install_bundles restores, other works' backups and
+    any other folder never match, and a link with that name is left rather
+    than followed. A backup whose process is still running, this one included,
+    is left: a handle that made its delete fail (antivirus, indexer) may still
+    be open, and a later run retries. Failures leave the directory in place and
+    never fail the install, whose work is already published.
+    """
+    prefix = f".{target.name}.previous."
+    try:
+        with os.scandir(target.parent) as entries:
+            candidates = [entry for entry in entries if entry.name.startswith(prefix)]
+    except OSError:
+        return
+    for entry in candidates:
+        stamp = _ORPHAN_STAMP.fullmatch(entry.name, len(prefix))
+        if stamp is None:
+            continue
+        path = Path(entry.path)
+        try:
+            if not entry.is_dir(follow_symlinks=False) or is_directory_link(path):
+                continue
+        except OSError:
+            continue
+        if _process_running(int(stamp.group(1))):
+            continue
+        try:
+            shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            pass
+
+
+def _process_running(pid: int) -> bool:
+    """Whether pid may be a running process; any doubt answers True.
+
+    A reused pid of an exited process also answers True, which only keeps its
+    backup longer. On Windows os.kill(pid, 0) would terminate the process, so
+    the process handle is queried instead.
+    """
+    if pid <= 0 or pid == os.getpid():
+        return True
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        synchronize = 0x00100000
+        query_limited_information = 0x1000
+        error_invalid_parameter = 87
+        wait_object_0 = 0
+        if pid > 0xFFFFFFFF:
+            return True
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        handle = kernel32.OpenProcess(
+            synchronize | query_limited_information, False, pid
+        )
+        if not handle:
+            # Access denied and other refusals mean the process exists.
+            return ctypes.get_last_error() != error_invalid_parameter
+        try:
+            result: int = kernel32.WaitForSingleObject(handle, 0)
+            return result != wait_object_0
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, OverflowError):
+        return True
+    return True
 
 
 def bundle_name(group: str) -> str:
@@ -1184,16 +1297,32 @@ def _check_article_files(target: Path, ids: set[str]) -> None:
     accepts (a manifest saved with a UTF-8 BOM) and let the import duplicate it.
     A manifest that reader refuses is skipped: the library skips its text too,
     so its ID never reaches the search.
+
+    A directory that cannot be listed raises instead of being skipped, as in
+    _stage_existing_tree: a skipped directory's conflicting manifest would be
+    staged and published once the listing error clears. Path.rglob has no
+    error hook and skips such directories, so this walks with os.walk and
+    keeps rglob's default matching: names compared with os.path.normcase
+    (case-insensitive on Windows only), symlinked directories not descended.
     """
-    for manifest in target.rglob("*" + MANIFEST_SUFFIX):
-        text = manifest.with_name(manifest.name.removesuffix(MANIFEST_SUFFIX))
-        try:
-            content = parse_manifest_bytes(manifest, manifest.read_bytes())
-        except (OSError, InputError):
-            continue
-        text_id = content.get("text_id")
-        if isinstance(text_id, str) and text_id in ids and text.is_file():
-            raise ReleaseError("release_existing_conflict")
+    if not target.is_dir():
+        return
+    suffix = os.path.normcase(MANIFEST_SUFFIX)
+    for parent, directories, files in os.walk(
+        target, followlinks=False, onerror=_raise_walk_error
+    ):
+        for name in (*directories, *files):
+            if not os.path.normcase(name).endswith(suffix):
+                continue
+            manifest = Path(parent) / name
+            text = manifest.with_name(manifest.name.removesuffix(MANIFEST_SUFFIX))
+            try:
+                content = parse_manifest_bytes(manifest, manifest.read_bytes())
+            except (OSError, InputError):
+                continue
+            text_id = content.get("text_id")
+            if isinstance(text_id, str) and text_id in ids and text.is_file():
+                raise ReleaseError("release_existing_conflict")
 
 
 def import_release(
