@@ -8,6 +8,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from cpe._stream import emit_line
+
 
 def add_gui_arguments(parser: argparse.ArgumentParser) -> None:
     """Register CLI arguments for opening the desktop search window."""
@@ -28,34 +30,7 @@ def add_gui_arguments(parser: argparse.ArgumentParser) -> None:
 
 def _emit_stderr(text: str) -> None:
     """Write stderr lines as UTF-8 when redirected under legacy code pages."""
-    stream = sys.stderr
-    if stream is None:
-        return
-    buffer = getattr(stream, "buffer", None)
-    encoding = (getattr(stream, "encoding", None) or "").lower().replace("_", "-")
-    isatty_fn = getattr(stream, "isatty", None)
-    try:
-        is_tty = bool(isatty_fn()) if callable(isatty_fn) else False
-    except OSError:
-        is_tty = False
-    line = text + "\n"
-    if buffer is not None and not is_tty and encoding not in ("utf-8", "utf8"):
-        stream.flush()
-        buffer.write(line.encode("utf-8", errors="replace"))
-        buffer.flush()
-        return
-    try:
-        stream.write(line)
-        stream.flush()
-    except UnicodeEncodeError:
-        stream.flush()
-        if buffer is not None:
-            buffer.write(line.encode("utf-8", errors="replace"))
-            buffer.flush()
-        else:
-            fallback = getattr(stream, "encoding", None) or "utf-8"
-            stream.write(line.encode(fallback, errors="replace").decode(fallback))
-            stream.flush()
+    emit_line(text, sys.stderr)
 
 
 def run_gui(args: argparse.Namespace) -> int:

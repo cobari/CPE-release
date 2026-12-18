@@ -60,12 +60,12 @@ MAX_DOCX_BYTES = 8 * MAX_STANDALONE_BYTES
 # point is an unknown glyph: it stays in the text as typed and the report lists it
 # as a variant-table candidate; no standard character is guessed for it.
 
-# Innermost brackets first, repeated until none is left, so nested brackets go
-# with their outer pair. Braces are different: in these files they mark original
-# characters, so only the marks are removed.
-_BRACKETS = re.compile(
-    r"\[[^\[\]]*\]|\([^()]*\)|（[^（）]*）|【[^【】]*】|〔[^〔〕]*〕"
-)
+# Bracket pairs stripped together with their content in left-to-right order.
+# Crossing brackets discard unmatched openers enclosed inside a closed span.
+# Braces are different: in these files they mark original characters, so only
+# the marks are removed.
+_BRACKET_OPEN = {"[": "]", "(": ")", "（": "）", "【": "】", "〔": "〕"}
+_BRACKET_CLOSE = {close: open_ for open_, close in _BRACKET_OPEN.items()}
 _STRAY_BRACKETS = re.compile(r"[\[\]()（）【】〔〕]")
 _BRACES = re.compile(r"[{}]")
 _HAN_CHARS = r"\u3400-\u9fff\uf900-\ufaff\U00020000-\U000323af\U0002f800-\U0002fa1f"
@@ -108,12 +108,9 @@ _MIN_LEAD_HANGUL = 6
 # A short note typed after an original paragraph, set off by a wide gap.
 _NOTE_GAP = re.compile(r"\s{3,}")
 _MAX_NOTE_WORDS = 12
-# Character glosses typed after an original paragraph: a Han character, its
-# Korean meaning and its reading, repeated, as in "頹 무너질 퇴 圮 무너질 비".
-_GLOSSES = re.compile(
-    rf"(?:\s+[{_HAN_CHARS}]\s+[\uac00-\ud7a3]+"
-    r"(?:\s+[\uac00-\ud7a3]+)*?\s+[\uac00-\ud7a3])+\s*$"
-)
+# Character glosses typed after an original paragraph follow:
+# `\s+ <HAN> \s+ <HANGUL>+ (?:\s+ <HANGUL>+)* \s+ <HANGUL> \s*$`.
+# `_gloss_tail_start` scans these from the right end in linear time.
 
 # A headword of up to eight Han characters before a colon, then a definition
 # that cites the headword in quotation marks: the shape of a dictionary entry.
@@ -271,12 +268,74 @@ def is_original(text: str) -> str | None:
     )
 
 
+def _is_gloss_han(char: str) -> bool:
+    code = ord(char)
+    return (
+        0x3400 <= code <= 0x9FFF
+        or 0xF900 <= code <= 0xFAFF
+        or 0x20000 <= code <= 0x323AF
+    )
+
+
+def _is_hangul_syllable(char: str) -> bool:
+    return "\uac00" <= char <= "\ud7a3"
+
+
+def _gloss_tail_start(text: str) -> int | None:
+    """Start index of trailing character glosses, scanned right-to-left in O(N)."""
+    pos = len(text)
+    while pos > 0 and text[pos - 1].isspace():
+        pos -= 1
+    if pos == 0:
+        return None
+    matched: int | None = None
+    cur = pos
+    while cur > 0:
+        if not _is_hangul_syllable(text[cur - 1]):
+            break
+        r_start = cur - 1
+        if r_start == 0 or not text[r_start - 1].isspace():
+            break
+        j = r_start - 1
+        while j > 0 and text[j - 1].isspace():
+            j -= 1
+        if j == 0:
+            break
+        words = 0
+        while j > 0:
+            w_end = j
+            while j > 0 and _is_hangul_syllable(text[j - 1]):
+                j -= 1
+            if j == w_end:
+                break
+            if j == 0 or not text[j - 1].isspace():
+                j = w_end
+                break
+            words += 1
+            while j > 0 and text[j - 1].isspace():
+                j -= 1
+            if j >= 2 and _is_gloss_han(text[j - 1]) and text[j - 2].isspace():
+                break
+            if j == 0:
+                break
+        if words == 0:
+            break
+        if j < 2 or not _is_gloss_han(text[j - 1]) or not text[j - 2].isspace():
+            break
+        ws_start = j - 1
+        while ws_start > 0 and text[ws_start - 1].isspace():
+            ws_start -= 1
+        matched = ws_start
+        cur = ws_start
+    return matched
+
+
 def split_glosses(text: str) -> tuple[str, str] | None:
     """The original part and the character glosses typed after it, if any."""
-    match = _GLOSSES.search(text)
-    if match is None or is_original(text[: match.start()]) is not None:
+    start = _gloss_tail_start(text)
+    if start is None or is_original(text[:start]) is not None:
         return None
-    return text[: match.start()], match.group().strip()
+    return text[:start], text[start:].strip()
 
 
 def split_run_on(text: str) -> tuple[str, str] | None:
@@ -323,6 +382,43 @@ def split_run_on(text: str) -> tuple[str, str] | None:
     return head, tail.strip()
 
 
+def _strip_brackets(
+    text: str,
+) -> tuple[str, int, list[int] | None, list[tuple[int, int]]]:
+    """Strip matched bracket pairs in a single O(N) stack pass."""
+    if _STRAY_BRACKETS.search(text) is None:
+        return text, 0, None, []
+    kept: list[tuple[int, str]] = []
+    openers: dict[str, list[tuple[int, int]]] = {ch: [] for ch in _BRACKET_OPEN}
+    top_spans: list[tuple[int, int]] = []
+    removed = 0
+    for idx, ch in enumerate(text):
+        if ch in _BRACKET_OPEN:
+            openers[ch].append((len(kept), idx))
+            kept.append((idx, ch))
+        elif ch in _BRACKET_CLOSE:
+            stack = openers[_BRACKET_CLOSE[ch]]
+            if stack:
+                kidx, oidx = stack.pop()
+                for _ in range(len(kept) - kidx):
+                    _, popped_ch = kept.pop()
+                    if popped_ch in _BRACKET_OPEN:
+                        inner_stack = openers[popped_ch]
+                        if inner_stack and inner_stack[-1][0] >= kidx:
+                            inner_stack.pop()
+                while top_spans and top_spans[-1][0] >= oidx:
+                    top_spans.pop()
+                top_spans.append((oidx, idx + 1))
+                removed += 1
+            else:
+                kept.append((idx, ch))
+        else:
+            kept.append((idx, ch))
+    if not removed:
+        return text, 0, None, []
+    return "".join(ch for _, ch in kept), removed, [i for i, _ in kept], top_spans
+
+
 def _strip_brackets_with_positions(
     text: str,
 ) -> tuple[str, list[int] | None, list[tuple[int, int]]]:
@@ -333,37 +429,8 @@ def _strip_brackets_with_positions(
     `top_spans` are sorted non-overlapping original `[start, end)` spans of
     removed bracket pairs (touching pairs stay separate).
     """
-    matches = list(_BRACKETS.finditer(text))
-    if not matches:
-        return text, None, []
-    cur = text
-    pos = list(range(len(text)))
-    removed_spans: list[tuple[int, int]] = []
-    while matches:
-        next_parts: list[str] = []
-        next_pos: list[int] = []
-        last = 0
-        for match in matches:
-            span_start, span_end = match.span()
-            if span_start > last:
-                next_parts.append(cur[last:span_start])
-                next_pos.extend(pos[last:span_start])
-            removed_spans.append((pos[span_start], pos[span_end - 1] + 1))
-            last = span_end
-        if last < len(cur):
-            next_parts.append(cur[last:])
-            next_pos.extend(pos[last:])
-        cur = "".join(next_parts)
-        pos = next_pos
-        matches = list(_BRACKETS.finditer(cur))
-    top_spans: list[tuple[int, int]] = []
-    for span_start, span_end in sorted(removed_spans):
-        if top_spans and span_start < top_spans[-1][1]:
-            if span_end > top_spans[-1][1]:
-                top_spans[-1] = (top_spans[-1][0], span_end)
-        else:
-            top_spans.append((span_start, span_end))
-    return cur, pos, top_spans
+    cleaned, _, orig_positions, top_spans = _strip_brackets(text)
+    return cleaned, orig_positions, top_spans
 
 
 def _inside_removed(spans: list[tuple[int, int]], index: int) -> bool:
@@ -644,12 +711,8 @@ def _locate_references(book: Book) -> None:
 
 
 def _remove_brackets(text: str) -> tuple[str, int]:
-    removed = 0
-    while True:
-        text, count = _BRACKETS.subn("", text)
-        if not count:
-            return text, removed
-        removed += count
+    cleaned, removed, _, _ = _strip_brackets(text)
+    return cleaned, removed
 
 
 def _clean(text: str, counts: Counter[str]) -> str:

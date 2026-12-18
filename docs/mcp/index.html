@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="Connect Claude Desktop or Cursor to CPE’s local stdio MCP server for Literary Sinitic search across local texts, CBETA, NDL and ITKC.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-en.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer search screen in English.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Local MCP Server for Classical Chinese Research","description":"Connect Claude Desktop or Cursor to CPE’s local stdio MCP server for Literary Sinitic search across local texts, CBETA, NDL and ITKC.","url":"https://cobari.github.io/CPE-release/mcp/","inLanguage":"en","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-17","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Local MCP Server for Classical Chinese Research","description":"Connect Claude Desktop or Cursor to CPE’s local stdio MCP server for Literary Sinitic search across local texts, CBETA, NDL and ITKC.","url":"https://cobari.github.io/CPE-release/mcp/","inLanguage":"en","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-18","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Overview","item":"https://cobari.github.io/CPE-release/"},{"@type":"ListItem","position":2,"name":"Local MCP server","item":"https://cobari.github.io/CPE-release/mcp/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Why does my host show a reference without an excerpt?","acceptedAnswer":{"@type":"Answer","text":"CPE returns references and metadata by default. Use list_sources to see which sources are enabled and get_source_details to check their search modes. For CBETA excerpts, \"--enable-online\", \"cbeta\" allows requests and \"--allow-source-text\", \"cbeta\" allows the host to receive text."}},{"@type":"Question","name":"How do I verify a result from CBETA or NDL?","acceptedAnswer":{"@type":"Answer","text":"For CBETA, open the linked juan to read the context around the hit. For NDL, enter at least two consecutive characters and compare any OCR excerpt with the scanned page."}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../assets/icon-32.png">
@@ -116,7 +116,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   }
 }</code></pre>
         <h3 id="mcp-windows-config">Windows standalone executable template</h3>
-        <p>Windows users without Python can download standalone <a href="https://github.com/cobari/CPE-release/releases/download/v4.0/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v4.0)</a> and configure it directly in a stdio MCP host:</p>
+        <p>Windows users without Python can download standalone <a href="https://github.com/cobari/CPE-release/releases/download/v4.1/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v4.1)</a> and configure it directly in a stdio MCP host:</p>
         <button type="button" class="copy-code" hidden data-success="Copied" data-fallback="Select and copy manually">Copy code</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
@@ -207,7 +207,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     </aside>
   </main>
   <footer class="site-foot">
-    <p>Version 4.0 (tag v4.0). MIT License. An independent personal project, not affiliated with any of the institutions or databases it connects to. No database corpus, modern translation or raw API response is bundled.</p>
+    <p>Version 4.1 (tag v4.1). MIT License. An independent personal project, not affiliated with any of the institutions or databases it connects to. No database corpus, modern translation or raw API response is bundled.</p>
     <p>Source and releases on GitHub · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">Feedback and requests (Google Forms)</a></p>
   </footer>

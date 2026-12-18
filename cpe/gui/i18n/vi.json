@@ -1285,5 +1285,9 @@
   "workspace.details": "Chi tiết kết quả",
   "workspace.expand": "Mở chi tiết mọi kết quả",
   "workspace.advanced": "Cài đặt nâng cao",
-  "workspace.active": "Đang dùng cài đặt nâng cao"
+  "workspace.active": "Đang dùng cài đặt nâng cao",
+  "jump.input_label": "Số",
+  "review.filter_query_label": "Lọc văn bản",
+  "review.filter_source_label": "Nguồn",
+  "review.filter_status_label": "Trạng thái"
 }

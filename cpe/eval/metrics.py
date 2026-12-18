@@ -61,7 +61,7 @@ def iter_entries(
                 where = f"{path}:{lineno}"
                 try:
                     entry = json.loads(line, object_pairs_hook=_unique_object)
-                except json.JSONDecodeError as error:
+                except (json.JSONDecodeError, RecursionError) as error:
                     raise ValueError(f"{where}: not a JSON object ({error})") from None
                 except ValueError as error:
                     raise ValueError(f"{where}: {error}") from None

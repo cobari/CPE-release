@@ -7,6 +7,7 @@ so sharing an XML shape does not grant another release the same interpretation.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -29,6 +30,9 @@ from pathlib import Path
 from typing import Any
 
 from cpe.cancellation import Checkpoint
+from cpe.http import MAX_XML_DEPTH as MAX_XML_DEPTH
+from cpe.http import XmlDepthError
+from cpe.http import parse_xml_bounded as parse_xml_bounded
 from cpe.local.file_lock import FileBusyError, exclusive
 from cpe.local.paths import is_directory_link
 from cpe.local.txt import (
@@ -40,7 +44,89 @@ from cpe.local.txt import (
     validate_bundle_record,
 )
 
-_SAVE_LOCK = threading.Lock()
+
+@dataclass
+class _TargetLockEntry:
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    waiters: int = 0
+
+
+_TARGET_LOCKS_GUARD = threading.Lock()
+_TARGET_LOCKS: dict[str, _TargetLockEntry] = {}
+_ACTIVE_SAVE_LOCKS = 0
+
+
+class _SaveLockStatus:
+    """Read-only view of whether any per-target publication lock is held.
+
+    Validation helpers run before acquiring a target lock so disk parsing never
+    blocks other threads targeting the same work folder.
+    """
+
+    def locked(self) -> bool:
+        with _TARGET_LOCKS_GUARD:
+            return _ACTIVE_SAVE_LOCKS > 0
+
+
+_SAVE_LOCK = _SaveLockStatus()
+
+
+def _target_lock_key(target: Path) -> str:
+    """Canonical in-process lock key for a work directory target.
+
+    Resolving the parent handles symlinks and relative segments even when target
+    does not yet exist; leaving target.name unresolved keeps a symlinked target
+    slot distinct from its link target so conflict checks still see it.
+    """
+    try:
+        parent = target.parent.resolve()
+    except OSError:
+        parent = target.parent.absolute()
+    return os.path.normcase(str(parent / target.name))
+
+
+@contextmanager
+def _target_locks(targets: Iterable[Path]) -> Iterator[None]:
+    """Acquire per-target in-process locks in deterministic canonical order.
+
+    Serializes concurrent in-process publications to the same work folder while
+    allowing independent work folders to run in parallel. Deterministic sorting
+    prevents lock-order deadlocks across overlapping multi-work publishes, and
+    reference counting drops idle entries so path keys do not accumulate.
+    """
+    global _ACTIVE_SAVE_LOCKS
+    keys = sorted(
+        {_target_lock_key(target) for target in targets},
+        key=lambda key: (key.casefold(), key),
+    )
+    entries: list[tuple[str, _TargetLockEntry]] = []
+    acquired: list[tuple[str, _TargetLockEntry]] = []
+    with _TARGET_LOCKS_GUARD:
+        for key in keys:
+            entry = _TARGET_LOCKS.get(key)
+            if entry is None:
+                entry = _TargetLockEntry()
+                _TARGET_LOCKS[key] = entry
+            entry.waiters += 1
+            entries.append((key, entry))
+    try:
+        for key, entry in entries:
+            entry.lock.acquire()
+            with _TARGET_LOCKS_GUARD:
+                _ACTIVE_SAVE_LOCKS += 1
+            acquired.append((key, entry))
+        yield
+    finally:
+        for _key, entry in reversed(acquired):
+            with _TARGET_LOCKS_GUARD:
+                _ACTIVE_SAVE_LOCKS -= 1
+            entry.lock.release()
+        with _TARGET_LOCKS_GUARD:
+            for key, entry in entries:
+                entry.waiters -= 1
+                if entry.waiters == 0 and _TARGET_LOCKS.get(key) is entry:
+                    del _TARGET_LOCKS[key]
+
 
 # A release ZIP is read into memory member by member. These bounds stop a damaged
 # or hostile archive from exhausting the window; they are well above the largest
@@ -53,6 +139,22 @@ MAX_TOTAL_BYTES = 1024 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = 10_000
 MAX_COMPRESSION_RATIO = 100
 _READ_CHUNK = 64 * 1024
+_WHITESPACE_RUN = re.compile(r"[ \t\r\n]+")
+
+
+def strip_xml_indentation(value: str | None) -> str:
+    """Remove every [ \\t\\r\\n] run containing a newline in linear time.
+
+    Inline space runs without a newline (including separators inserted for
+    kspace markers) are preserved verbatim. Matching [ \\t\\r\\n]+ once per
+    run avoids quadratic backtracking on long whitespace runs without newlines.
+    """
+    if not value or "\n" not in value:
+        return value or ""
+    return _WHITESPACE_RUN.sub(
+        lambda match: "" if "\n" in match.group(0) else match.group(0), value
+    )
+
 
 # ZIP opening and decompression errors only, never publication errors.
 ZIP_READ_ERRORS = (
@@ -299,11 +401,13 @@ def parse(document: bytes) -> ET.Element:
     try:
         # A DOCTYPE may name an external DTD (history.dtd), which is never fetched:
         # ElementTree does not load external DTDs or entities.
-        return ET.fromstring(document)
+        return parse_xml_bounded(document)
+    except XmlDepthError:
+        raise ReleaseError("release_unreadable") from None
     except ET.ParseError:
         pass
     try:
-        return ET.fromstring(join_surrogates(document))
+        return parse_xml_bounded(join_surrogates(document))
     except ET.ParseError:
         raise ReleaseError("release_unreadable") from None
 
@@ -359,6 +463,7 @@ def save_bundles(
     contents: dict[str, str] = {}
     ids: set[str] = set()
     group_ids: dict[str, set[str]] = {}
+    ordered_ids: dict[str, tuple[str, ...]] = {}
     flat = True
     for group, records in groups.items():
         name = bundle_name(group)
@@ -366,6 +471,7 @@ def save_bundles(
             raise ReleaseError("release_existing_conflict")
         lines = []
         group_ids[name] = set()
+        record_ids: list[str] = []
         for original in records:
             record = dict(original)
             text_id = record.get("text_id")
@@ -377,6 +483,7 @@ def save_bundles(
                 raise ReleaseError("release_existing_conflict")
             ids.add(text_id)
             group_ids[name].add(text_id)
+            record_ids.append(text_id)
             # Only native scalar fields round-trip without coercing keys or
             # containers. Reparse any more complex JSON via the ordinary reader.
             if all(
@@ -390,11 +497,19 @@ def save_bundles(
             else:
                 flat = False
             lines.append(json.dumps(record, ensure_ascii=False) + "\n")
+        ordered_ids[name] = tuple(record_ids)
         contents[name] = "".join(lines)
     if report is not None:
         contents["import-report.json"] = report
     _save_prepared_bundles(
-        target, contents, id_prefix, group_ids, keep_existing, None, flat_records=flat
+        target,
+        contents,
+        id_prefix,
+        group_ids,
+        keep_existing,
+        None,
+        flat_records=flat,
+        ordered_expected=ordered_ids,
     )
 
 
@@ -436,6 +551,7 @@ def _save_prepared_bundles(
     checkpoint: Checkpoint,
     *,
     flat_records: bool = False,
+    ordered_expected: Mapping[str, tuple[str, ...]] | None = None,
 ) -> None:
     """Copy and validate new bytes before taking the publication lock."""
     if checkpoint:
@@ -450,12 +566,16 @@ def _save_prepared_bundles(
         staged: dict[str, Path] = {}
         groups: dict[str, set[str]] = {}
         ids: set[str] = set()
+        prewarm: list[tuple[bytes, int, tuple[str, ...]]] = []
         for name, content in contents.items():
             path = source_dir / name
             if isinstance(content, Path):
-                _copy_content(content, path, checkpoint)
+                content_digest, content_size = _copy_content(content, path, checkpoint)
             else:
                 path.write_text(content, encoding="utf-8", newline="")
+                encoded = content.encode("utf-8")
+                content_digest = hashlib.sha256(encoded).digest()
+                content_size = len(encoded)
             staged[name] = path
             if name.endswith(BUNDLE_SUFFIX):
                 if flat_records and isinstance(content, str) and expected is not None:
@@ -463,20 +583,27 @@ def _save_prepared_bundles(
                         raise ReleaseError("release_unreadable")
                     groups[name] = expected[name]
                     ids.update(expected[name])
+                    if ordered_expected is not None and name in ordered_expected:
+                        prewarm.append(
+                            (content_digest, content_size, ordered_expected[name])
+                        )
                     continue
                 found: set[str] = set()
+                ordered_found: list[str] = []
                 try:
                     for text_id in _bundle_ids(path, checkpoint):
                         if not text_id.startswith(id_prefix) or text_id in ids:
                             raise ReleaseError("release_existing_conflict")
                         ids.add(text_id)
                         found.add(text_id)
+                        ordered_found.append(text_id)
                 except InputError:
                     raise ReleaseError("release_unreadable") from None
                 if expected is not None and expected.get(name) != found:
                     raise ReleaseError("release_existing_conflict")
                 groups[name] = found
-        with _SAVE_LOCK:
+                prewarm.append((content_digest, content_size, tuple(ordered_found)))
+        with _target_locks((target,)):
             try:
                 with exclusive(target.with_name(f".{target.name}.lock")):
                     current = keep_existing and _current(target, staged, checkpoint)
@@ -486,6 +613,8 @@ def _save_prepared_bundles(
                         _install_bundles(target, staged, ids, groups, checkpoint)
             except FileBusyError:
                 raise ReleaseError("local_busy") from None
+        for bundle_digest, bundle_size, bundle_ids in prewarm:
+            _store_retained_ids(bundle_digest, bundle_ids, bundle_size)
 
 
 def publish_works(staged: Iterable[Path], folder: Path) -> None:
@@ -501,10 +630,12 @@ def publish_works(staged: Iterable[Path], folder: Path) -> None:
     when a later one conflicts, which is the partial import this prevents.
     """
     pairs = [(work, folder / work.name) for work in staged]
-    with _SAVE_LOCK:
+    with _target_locks(target for _, target in pairs):
         try:
             with ExitStack() as stack:
-                for _, target in sorted(pairs, key=lambda pair: pair[1].name):
+                for _, target in sorted(
+                    pairs, key=lambda pair: (pair[1].name.casefold(), pair[1].name)
+                ):
                     stack.enter_context(
                         exclusive(target.with_name(f".{target.name}.lock"))
                     )
@@ -557,7 +688,11 @@ def _same_content(
         return not stream.read(1)
 
 
-def _copy_content(source: Path, target: Path, checkpoint: Checkpoint) -> None:
+def _copy_content(
+    source: Path, target: Path, checkpoint: Checkpoint
+) -> tuple[bytes, int]:
+    digest = hashlib.sha256()
+    total = 0
     with source.open("rb") as incoming, target.open("wb") as output:
         while True:
             if checkpoint:
@@ -565,15 +700,18 @@ def _copy_content(source: Path, target: Path, checkpoint: Checkpoint) -> None:
             chunk = incoming.read(65536)
             if not chunk:
                 break
+            digest.update(chunk)
+            total += len(chunk)
             output.write(chunk)
+    return digest.digest(), total
 
 
 def _check_directory_slot(path: Path) -> None:
     """Require an existing target or .previous slot to be a real directory.
 
     A symlink, junction, or regular file at target or .previous would cause
-    backup retirement or shutil.copytree to raise unexpected OS errors or
-    disturb unrelated files instead of raising release_existing_conflict.
+    backup retirement or staging to raise unexpected OS errors or disturb
+    unrelated files instead of raising release_existing_conflict.
     """
     if is_directory_link(path) or path.is_symlink():
         raise ReleaseError("release_existing_conflict")
@@ -625,6 +763,78 @@ def _require_regular_bundle(path: Path) -> None:
     raise ReleaseError("release_existing_conflict")
 
 
+_HARDLINK_UNSUPPORTED_ERRNOS = frozenset(
+    code
+    for name in ("EXDEV", "EOPNOTSUPP", "ENOTSUP", "ENOSYS", "EPERM", "EACCES")
+    if (code := getattr(errno, name, None)) is not None
+)
+_HARDLINK_UNSUPPORTED_WINERRORS = frozenset((1, 50))
+
+
+def _stage_existing_tree(
+    target: Path,
+    staged: Path,
+    skip_top_names: set[str],
+    checkpoint: Checkpoint,
+) -> None:
+    """Stage unchanged files from target via hard links, falling back to copy2.
+
+    Hard-linking avoids copying every retained bundle byte on incremental
+    updates; incoming files are installed via Path.replace, so linked inodes are
+    never mutated in place. Top-level entries in skip_top_names are omitted
+    because contents will install their replacements directly. Symlinks stay
+    symlinks so staging matches shutil.copytree(..., symlinks=True).
+    """
+    staged.mkdir()
+    dir_stats: list[tuple[Path, Path]] = [(target, staged)]
+    allow_link = True
+    for parent, directories, files in os.walk(target, followlinks=False):
+        if checkpoint:
+            checkpoint()
+        parent_path = Path(parent)
+        rel = parent_path.relative_to(target)
+        is_root = rel == Path(".")
+        dst_parent = staged if is_root else staged / rel
+        if is_root and skip_top_names:
+            directories[:] = [
+                name
+                for name in directories
+                if os.path.normcase(name) not in skip_top_names
+            ]
+        for name in directories:
+            src_dir = parent_path / name
+            dst_dir = dst_parent / name
+            if src_dir.is_symlink():
+                os.symlink(os.readlink(src_dir), dst_dir)
+            else:
+                dst_dir.mkdir()
+                dir_stats.append((src_dir, dst_dir))
+        for name in files:
+            if is_root and os.path.normcase(name) in skip_top_names:
+                continue
+            if checkpoint:
+                checkpoint()
+            src_file = parent_path / name
+            dst_file = dst_parent / name
+            if src_file.is_symlink():
+                os.symlink(os.readlink(src_file), dst_file)
+                continue
+            if allow_link:
+                try:
+                    os.link(src_file, dst_file)
+                    continue
+                except OSError as error:
+                    winerror = getattr(error, "winerror", None)
+                    if (
+                        error.errno in _HARDLINK_UNSUPPORTED_ERRNOS
+                        or winerror in _HARDLINK_UNSUPPORTED_WINERRORS
+                    ):
+                        allow_link = False
+            shutil.copy2(src_file, dst_file)
+    for src_dir, dst_dir in reversed(dir_stats):
+        shutil.copystat(src_dir, dst_dir, follow_symlinks=False)
+
+
 def _install_bundles(
     target: Path,
     contents: Mapping[str, Path],
@@ -655,27 +865,39 @@ def _install_bundles(
             if any(is_directory_link(Path(parent) / name) for name in directories):
                 raise ReleaseError("release_existing_conflict")
     _check_article_files(target, ids)
+    replaced_names: set[str] = set()
+    if target.exists():
+        for name in contents:
+            existing = target / name
+            if (
+                is_directory_link(existing)
+                or existing.is_symlink()
+                or existing.is_dir()
+            ):
+                raise ReleaseError("release_existing_conflict")
+            if existing.exists():
+                if name.endswith(BUNDLE_SUFFIX):
+                    try:
+                        previous_ids = set(_retained_ids(existing, checkpoint))
+                    except InputError:
+                        raise ReleaseError("release_existing_conflict") from None
+                    # A same-name bundle may receive a full replacement, a superset,
+                    # or a subset when the importer deliberately excludes an article.
+                    # A disjoint set is a different volume or split part and would drop
+                    # every earlier article, so refuse it.
+                    if previous_ids and not previous_ids & group_ids[name]:
+                        raise ReleaseError("release_existing_conflict")
+                replaced_names.add(os.path.normcase(name))
     with tempfile.TemporaryDirectory(prefix=".release-", dir=target.parent) as temp:
         staged = Path(temp) / target.name
         if target.exists():
-            shutil.copytree(target, staged, symlinks=True)
+            _stage_existing_tree(target, staged, replaced_names, checkpoint)
         else:
             staged.mkdir()
         for name, content in contents.items():
             path = staged / name
             if is_directory_link(path) or path.is_symlink() or path.is_dir():
                 raise ReleaseError("release_existing_conflict")
-            if path.exists() and name.endswith(BUNDLE_SUFFIX):
-                try:
-                    previous_ids = set(_bundle_ids(path, checkpoint))
-                except InputError:
-                    raise ReleaseError("release_existing_conflict") from None
-                # A same-name bundle may receive a full replacement, a superset,
-                # or a subset when the importer deliberately excludes an article.
-                # A disjoint set is a different volume or split part and would drop
-                # every earlier article, so refuse it.
-                if previous_ids and not previous_ids & group_ids[name]:
-                    raise ReleaseError("release_existing_conflict")
             if checkpoint:
                 checkpoint()
             content.replace(path)
@@ -717,37 +939,194 @@ def _install_bundles(
             _retire_backup(backup)
 
 
-# Accessed only under _SAVE_LOCK. Retain IDs in order, including duplicates,
-# never article text or paths. Timestamps alone cannot detect same-size edits.
+_RETAINED_IDS_LOCK = threading.Lock()
+_RETAINED_IDS_MAX_ENTRIES = 2048
+_RETAINED_IDS_MAX_ENTRY_IDS = 4096
+_RETAINED_IDS_MAX_ENTRY_CHARS = 65536
+_RETAINED_IDS_MAX_TOTAL_BYTES = 64 * 1024 * 1024
+_UNCACHEABLE_STAMPS_MAX = 256
+
+# Guarded by _RETAINED_IDS_LOCK (held only for in-memory dict ops, never I/O).
+# Retain IDs in order, including duplicates, never article text or paths.
+# Timestamps alone cannot detect same-size edits, so lookups verify SHA-256.
 _RETAINED_IDS: OrderedDict[bytes, tuple[str, ...]] = OrderedDict()
+_RETAINED_CACHE_REF: int = id(_RETAINED_IDS)
+_RETAINED_ENTRY_META: dict[bytes, tuple[int | None, int]] = {}
+_RETAINED_SIZE_COUNTS: dict[int, int] = {}
+_RETAINED_UNKNOWN_SIZES: int = 0
+_RETAINED_TOTAL_BYTES: int = 0
+_UNCACHEABLE_STAMPS: OrderedDict[_FileStamp, None] = OrderedDict()
+
+
+def _retained_entry_bytes(ids: tuple[str, ...]) -> int:
+    """Estimated in-memory footprint for one cached bundle's digest and IDs."""
+    return 128 + len(ids) * 64 + sum(map(len, ids)) * 2
+
+
+def _sync_retained_cache_locked() -> None:
+    """Reconcile size and byte counters if _RETAINED_IDS was cleared or replaced."""
+    global _RETAINED_CACHE_REF, _RETAINED_UNKNOWN_SIZES, _RETAINED_TOTAL_BYTES
+    current_ref = id(_RETAINED_IDS)
+    if current_ref == _RETAINED_CACHE_REF and len(_RETAINED_ENTRY_META) == len(
+        _RETAINED_IDS
+    ):
+        return
+    _RETAINED_CACHE_REF = current_ref
+    if not _RETAINED_IDS:
+        _RETAINED_ENTRY_META.clear()
+        _RETAINED_SIZE_COUNTS.clear()
+        _RETAINED_UNKNOWN_SIZES = 0
+        _RETAINED_TOTAL_BYTES = 0
+        _UNCACHEABLE_STAMPS.clear()
+        return
+    old_meta = _RETAINED_ENTRY_META.copy()
+    _RETAINED_ENTRY_META.clear()
+    _RETAINED_SIZE_COUNTS.clear()
+    _RETAINED_UNKNOWN_SIZES = 0
+    _RETAINED_TOTAL_BYTES = 0
+    for key, ids in _RETAINED_IDS.items():
+        prev = old_meta.get(key)
+        file_size = prev[0] if prev is not None else None
+        entry_bytes = _retained_entry_bytes(ids)
+        _RETAINED_ENTRY_META[key] = (file_size, entry_bytes)
+        _RETAINED_TOTAL_BYTES += entry_bytes
+        if file_size is None:
+            _RETAINED_UNKNOWN_SIZES += 1
+        else:
+            _RETAINED_SIZE_COUNTS[file_size] = (
+                _RETAINED_SIZE_COUNTS.get(file_size, 0) + 1
+            )
+
+
+def _can_hit_retained_cache(file_size: int | None, stamp: _FileStamp | None) -> bool:
+    """Whether a SHA-256 pre-read could match an entry in _RETAINED_IDS.
+
+    Returning False skips the separate lookup read and falls through to the
+    single-pass validation stream, so a false negative never weakens byte
+    verification.
+    """
+    with _RETAINED_IDS_LOCK:
+        _sync_retained_cache_locked()
+        if not _RETAINED_IDS:
+            return False
+        if stamp is not None and stamp in _UNCACHEABLE_STAMPS:
+            return False
+        if file_size is None or _RETAINED_UNKNOWN_SIZES > 0:
+            return True
+        return file_size in _RETAINED_SIZE_COUNTS
+
+
+def _lookup_retained_ids(key: bytes) -> tuple[str, ...] | None:
+    with _RETAINED_IDS_LOCK:
+        _sync_retained_cache_locked()
+        result = _RETAINED_IDS.get(key)
+        if result is not None:
+            _RETAINED_IDS.move_to_end(key)
+        return result
+
+
+def _store_retained_ids(
+    digest: bytes,
+    ids: tuple[str, ...],
+    file_size: int | None,
+    stamp: _FileStamp | None = None,
+) -> None:
+    """Insert validated bundle IDs under entry-count and memory-budget caps."""
+    global _RETAINED_UNKNOWN_SIZES, _RETAINED_TOTAL_BYTES
+    if (
+        len(ids) > _RETAINED_IDS_MAX_ENTRY_IDS
+        or sum(map(len, ids)) > _RETAINED_IDS_MAX_ENTRY_CHARS
+    ):
+        if stamp is not None:
+            with _RETAINED_IDS_LOCK:
+                _sync_retained_cache_locked()
+                _UNCACHEABLE_STAMPS[stamp] = None
+                _UNCACHEABLE_STAMPS.move_to_end(stamp)
+                while len(_UNCACHEABLE_STAMPS) > _UNCACHEABLE_STAMPS_MAX:
+                    _UNCACHEABLE_STAMPS.popitem(last=False)
+        return
+    entry_bytes = _retained_entry_bytes(ids)
+    if entry_bytes > _RETAINED_IDS_MAX_TOTAL_BYTES:
+        return
+    with _RETAINED_IDS_LOCK:
+        _sync_retained_cache_locked()
+        if stamp is not None:
+            _UNCACHEABLE_STAMPS.pop(stamp, None)
+        if digest in _RETAINED_IDS:
+            prev_size, prev_bytes = _RETAINED_ENTRY_META.pop(digest, (None, 0))
+            _RETAINED_TOTAL_BYTES -= prev_bytes
+            if prev_size is None:
+                _RETAINED_UNKNOWN_SIZES = max(0, _RETAINED_UNKNOWN_SIZES - 1)
+            else:
+                remaining = _RETAINED_SIZE_COUNTS.get(prev_size, 0) - 1
+                if remaining > 0:
+                    _RETAINED_SIZE_COUNTS[prev_size] = remaining
+                else:
+                    _RETAINED_SIZE_COUNTS.pop(prev_size, None)
+        _RETAINED_IDS[digest] = ids
+        _RETAINED_IDS.move_to_end(digest)
+        _RETAINED_ENTRY_META[digest] = (file_size, entry_bytes)
+        _RETAINED_TOTAL_BYTES += entry_bytes
+        if file_size is None:
+            _RETAINED_UNKNOWN_SIZES += 1
+        else:
+            _RETAINED_SIZE_COUNTS[file_size] = (
+                _RETAINED_SIZE_COUNTS.get(file_size, 0) + 1
+            )
+        while _RETAINED_IDS and (
+            len(_RETAINED_IDS) > _RETAINED_IDS_MAX_ENTRIES
+            or _RETAINED_TOTAL_BYTES > _RETAINED_IDS_MAX_TOTAL_BYTES
+        ):
+            evicted_key, _ = _RETAINED_IDS.popitem(last=False)
+            ev_size, ev_bytes = _RETAINED_ENTRY_META.pop(evicted_key, (None, 0))
+            _RETAINED_TOTAL_BYTES -= ev_bytes
+            if ev_size is None:
+                _RETAINED_UNKNOWN_SIZES = max(0, _RETAINED_UNKNOWN_SIZES - 1)
+            else:
+                remaining = _RETAINED_SIZE_COUNTS.get(ev_size, 0) - 1
+                if remaining > 0:
+                    _RETAINED_SIZE_COUNTS[ev_size] = remaining
+                else:
+                    _RETAINED_SIZE_COUNTS.pop(ev_size, None)
 
 
 def _retained_ids(path: Path, checkpoint: Checkpoint) -> tuple[str, ...]:
     """Reuse fully validated IDs only for identical existing volume bytes."""
-    if _RETAINED_IDS:
+    stamp = _bundle_stamp(path)
+    file_size = stamp[2] if stamp is not None else None
+    if file_size is None:
+        try:
+            file_size = path.stat().st_size
+        except OSError:
+            file_size = None
+
+    if _can_hit_retained_cache(file_size, stamp):
         digest = hashlib.sha256()
         with path.open("rb") as stream:
             while chunk := stream.read(_READ_CHUNK):
                 if checkpoint:
                     checkpoint()
                 digest.update(chunk)
-        key = digest.digest()
-        if key in _RETAINED_IDS:
-            _RETAINED_IDS.move_to_end(key)
-            return _RETAINED_IDS[key]
+        cached = _lookup_retained_ids(digest.digest())
+        if cached is not None:
+            return cached
 
     # Hash the actual validation stream, independent of the lookup read.
     digest = hashlib.sha256()
+    read_size = 0
+
+    def record_bytes(chunk: bytes) -> None:
+        nonlocal read_size
+        read_size += len(chunk)
+        digest.update(chunk)
+
     found = []
-    for text_id in iter_bundle_ids(path, on_bytes=digest.update):
+    for text_id in iter_bundle_ids(path, on_bytes=record_bytes):
         if checkpoint:
             checkpoint()
         found.append(text_id)
     result = tuple(found)
-    if len(result) <= 4096 and sum(map(len, result)) <= 65536:
-        _RETAINED_IDS[digest.digest()] = result
-        if len(_RETAINED_IDS) > 64:
-            _RETAINED_IDS.popitem(last=False)
+    _store_retained_ids(digest.digest(), result, read_size, stamp)
     return result
 
 
@@ -812,7 +1191,7 @@ def import_release(
     progress: Callable[[int, int, str], None] | None = None,
 ) -> dict[str, object]:
     """Convert a release into folder; {book, articles, folder} for the status line."""
-    from cpe.local.titled_releases import NAHF_BY_ITEM
+    from cpe.local.titled_releases import NAHF_BY_ITEM, nahf_member_code
 
     if checkpoint:
         checkpoint()
@@ -828,11 +1207,8 @@ def import_release(
             # raw ZIP exception the page does not translate.
             raise ReleaseError("release_unreadable") from None
         for name in names:
-            base = name.replace("\\", "/").rsplit("/", 1)[-1]
-            if not base.lower().endswith(".xml"):
-                continue
-            code = base.split(".", 1)[0]
-            if code in NAHF_BY_ITEM and base.startswith(f"{code}.d_"):
+            code = nahf_member_code(name)
+            if code is not None:
                 nahf_codes.add(code)
         if nahf_codes and (
             len(nahf_codes) > 1 or next(iter(nahf_codes)) not in {"dh", "jo", "jb"}

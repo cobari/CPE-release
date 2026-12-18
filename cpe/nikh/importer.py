@@ -61,6 +61,7 @@ from cpe.local.releases import (
     parse,
     save_bundles,
     save_streamed_bundles,
+    strip_xml_indentation,
     unpack_document,
 )
 from cpe.local.txt import BUNDLE_SUFFIX, InputError, iter_bundle_ids
@@ -110,7 +111,6 @@ _IDEOGRAPHS = (
     (0x31350, 0x323AF),
     (0x323B0, 0x3347F),
 )
-_INDENT = re.compile(r"[ \t\r\n]*\n[ \t\r\n]*")
 _DATE = re.compile(r"^(-?\d{1,4})-(\d{2})-(\d{2})")
 # The year these releases write for an unknown date (date="9999-99-99", text 미상).
 UNKNOWN_YEAR = 9999
@@ -132,9 +132,10 @@ _STRICT_ALLOWED = frozenset(
     }
 )
 _STRICT_ALLOWED_SARYO = _STRICT_ALLOWED | SARYO_INLINE
+# Negated class excludes PROOF_OPEN and PROOF_CLOSE so unmatched opening
+# brackets cannot trigger quadratic backtracking; it already matches newlines.
 _PROOF_LABEL_RE = re.compile(
-    re.escape(PROOF_OPEN) + r".*?" + re.escape(PROOF_CLOSE),
-    flags=re.S,
+    rf"{re.escape(PROOF_OPEN)}[^{re.escape(PROOF_OPEN)}{re.escape(PROOF_CLOSE)}]*{re.escape(PROOF_CLOSE)}"
 )
 _MIXED_SCRIPT_RE = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af□]")
 
@@ -256,7 +257,9 @@ def _flat(element: ET.Element | None) -> str:
         return ""
     if element.find(f".//{NEW_CHARACTER}") is not None:
         raise _Unresolved
-    return _characters(_INDENT.sub("", "".join(element.itertext())).strip(" \t\r\n"))
+    return _characters(
+        strip_xml_indentation("".join(element.itertext())).strip(" \t\r\n")
+    )
 
 
 def _outer_paragraphs(element: ET.Element, *, saryo: bool = False) -> list[ET.Element]:
@@ -306,11 +309,11 @@ def _proofreading_text(element: ET.Element, *, saryo: bool = False) -> str:
             if child.get("type") in ORIGINAL_NOTES:
                 note = _note_text(child.find("noteContent"), saryo=saryo)
                 if note:
-                    parts.append(PROOF_OPEN + note + PROOF_CLOSE)
+                    parts.append(NESTED_NOTE_OPEN + note + NESTED_NOTE_CLOSE)
         else:
             parts.append(_proofreading_text(child, saryo=saryo))
         parts.append(child.tail or "")
-    return _INDENT.sub("", "".join(parts)).strip(" \t\r\n")
+    return strip_xml_indentation("".join(parts)).strip(" \t\r\n")
 
 
 def _paragraph_text(element: ET.Element, *, saryo: bool = False) -> str:
@@ -333,7 +336,7 @@ def _paragraph_text(element: ET.Element, *, saryo: bool = False) -> str:
         else:
             parts.append(_paragraph_text(child, saryo=saryo))
         parts.append(child.tail or "")
-    return _INDENT.sub("", "".join(parts))
+    return strip_xml_indentation("".join(parts))
 
 
 def _note_text(note: ET.Element | None, *, saryo: bool = False) -> str:
@@ -350,7 +353,7 @@ def _note_text(note: ET.Element | None, *, saryo: bool = False) -> str:
         ):
             parts.append(_paragraph_text(child, saryo=saryo))
         parts.append(child.tail or "")
-    text = _INDENT.sub("", "".join(parts)).strip(" \t\r\n")
+    text = strip_xml_indentation("".join(parts)).strip(" \t\r\n")
     # Some releases (고종·순종실록) also write the note's own 【 】 inside it; the note
     # markers replace them.
     if text.startswith("【") and text.endswith("】"):
@@ -402,7 +405,9 @@ def _articles(
             # them before the mixed-script check; source Hangul (if any) still counts.
             if strict:
                 script_body = (
-                    _PROOF_LABEL_RE.sub("", body) if PROOF_OPEN in body else body
+                    _PROOF_LABEL_RE.sub("", body)
+                    if PROOF_OPEN in body and PROOF_CLOSE in body
+                    else body
                 )
                 if _MIXED_SCRIPT_RE.search(script_body):
                     raise _Unsupported("mixed_script_or_placeholder_review")

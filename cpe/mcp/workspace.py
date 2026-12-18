@@ -15,7 +15,7 @@ import time
 from collections import deque
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict, replace
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -131,7 +131,10 @@ class WorkspacePreferences(Preferences):
         self._state_lock = threading.RLock()
         self._data: dict[str, Any] = {}
         if path is not None and path.exists():
-            value = json.loads(path.read_text(encoding="utf-8-sig"))
+            try:
+                value = json.loads(path.read_text(encoding="utf-8-sig"))
+            except RecursionError:
+                raise ValueError("MCP workspace state nesting depth exceeded") from None
             if not isinstance(value, dict):
                 raise ValueError("MCP workspace state must be an object")
             self._data = {
@@ -625,55 +628,111 @@ class Workspace:
                 for code in sources
             ):
                 return {"error": "source_disabled"}
-            rebuilt: dict[str, Library] = {}
-            try:
-                if normalization is not None:
-                    settings = replace(
-                        self.settings, normalization=options_from_mapping(normalization)
-                    )
-                    for code, library in self.api._local_libraries.items():
-                        rebuilt[code] = Library(
-                            [
-                                text_from(text.local, settings, text.era)
-                                for text in library.texts
-                            ],
-                            settings,
-                            library.skipped,
-                        )
-            except (NormalizationError, InputError):
-                return {"error": "bad_normalization"}
-            prior_sources = self.api._selected_sources.copy()
-            try:
+            if normalization is None:
                 # Acquire _local_lock before preferences._state_lock, matching Api.
-                with self.api._local_lock, self.preferences.transaction():
-                    if sources is not None or source_options is not None:
-                        answer = self.api.set_sources(
-                            sources if sources is not None else prior_sources,
-                            source_options,
-                        )
-                        if "error" in answer:
-                            raise PolicyError(str(answer["error"]))
-                    values: dict[str, Any] = {}
-                    if sort is not None:
-                        values["result_sort"] = sort
-                    if language is not None:
-                        values["language"] = language
-                    if normalization is not None:
-                        values["normalization"] = normalization
-                    self.preferences.update(values)
-            except PolicyError as error:
-                self.api._selected_sources = prior_sources
-                return {"error": error.code}
-            except OSError:
-                self.api._selected_sources = prior_sources
-                return {"error": "preferences_write_failed"}
-            if normalization is not None:
                 with self.api._local_lock:
-                    self.api._local_libraries.update(rebuilt)
-                    active = self.api._active_local
-                    self.api._library = rebuilt.get(active, Library([], settings))
+                    prior_sources = self.api._selected_sources.copy()
+                    try:
+                        with self.preferences.transaction():
+                            if sources is not None or source_options is not None:
+                                answer = self.api.set_sources(
+                                    sources if sources is not None else prior_sources,
+                                    source_options,
+                                )
+                                if "error" in answer:
+                                    raise PolicyError(str(answer["error"]))
+                            values: dict[str, Any] = {}
+                            if sort is not None:
+                                values["result_sort"] = sort
+                            if language is not None:
+                                values["language"] = language
+                            self.preferences.update(values)
+                    except PolicyError as error:
+                        self.api._selected_sources = prior_sources
+                        return {"error": error.code}
+                    except OSError:
+                        self.api._selected_sources = prior_sources
+                        return {"error": "preferences_write_failed"}
+                return self.describe()
+
+            with self.api._local_lock:
+                if self.api._local_busy:
+                    return {"error": "local_busy"}
+                base_settings = self.api._library.settings
+                active_lib = self.api._library
+                active_code = self.api._active_local
+                slots: list[tuple[str, Library, int]] = [
+                    (
+                        code,
+                        self.api._local_libraries[code],
+                        self.api._local_revisions.get(code, 0),
+                    )
+                    for code in LOCAL_SOURCES
+                    if code in self.api._local_libraries
+                    and code not in self.api._local_errors
+                ]
+                self.api._local_busy += 1
+
+            try:
+                try:
+                    settings = replace(
+                        base_settings, normalization=options_from_mapping(normalization)
+                    )
+                    rebuilt: dict[str, Library] = {
+                        code: old_lib.renormalize(settings)
+                        for code, old_lib, _rev in slots
+                    }
+                    rebuilt_active: Library | None = None
+                    if active_code not in rebuilt:
+                        rebuilt_active = active_lib.renormalize(settings)
+                except (NormalizationError, InputError):
+                    return {"error": "bad_normalization"}
+
+                # Acquire _local_lock before preferences._state_lock, matching Api.
+                with self.api._local_lock:
+                    if self.api._library is not active_lib or any(
+                        self.api._local_revisions.get(code, 0) != rev
+                        or self.api._local_libraries.get(code) is not old_lib
+                        or code in self.api._local_errors
+                        for code, old_lib, rev in slots
+                    ):
+                        return {"error": "local_busy"}
+                    prior_sources = self.api._selected_sources.copy()
+                    try:
+                        with self.preferences.transaction():
+                            if sources is not None or source_options is not None:
+                                answer = self.api.set_sources(
+                                    sources if sources is not None else prior_sources,
+                                    source_options,
+                                )
+                                if "error" in answer:
+                                    raise PolicyError(str(answer["error"]))
+                            values = {"normalization": normalization}
+                            if sort is not None:
+                                values["result_sort"] = sort
+                            if language is not None:
+                                values["language"] = language
+                            self.preferences.update(values)
+                    except PolicyError as error:
+                        self.api._selected_sources = prior_sources
+                        return {"error": error.code}
+                    except OSError:
+                        self.api._selected_sources = prior_sources
+                        return {"error": "preferences_write_failed"}
+
+                    for code, _old_lib, rev in slots:
+                        self.api._local_libraries[code] = rebuilt[code]
+                        self.api._local_revisions[code] = rev + 1
+                    self.api._library = (
+                        rebuilt.get(active_code)
+                        or rebuilt_active
+                        or Library([], settings)
+                    )
                     self.registry.settings = settings
                 self._changed()
+            finally:
+                with self.api._local_lock:
+                    self.api._local_busy -= 1
             return self.describe()
 
     def _check_destination(self, folder: str, *, write: bool = True) -> Path:
@@ -821,6 +880,8 @@ class Workspace:
         self, run: Any, *, sync_on_cancel: bool = False
     ) -> dict[str, Any]:
         with self._release_jobs_lock:
+            if self._closed.is_set():
+                return {"error": "release_cancelled"}
             if self._sync_release_active:
                 return {"error": "release_busy"}
             answer = self.api._release_jobs.start(
@@ -945,6 +1006,8 @@ class Workspace:
                 address = str(self.policy.check_library(address))
             except PolicyError as error:
                 return {"error": error.code}
+        if self._closed.is_set():
+            return {"error": "external_cancelled"}
         return self.api.start_external_preview(provider, address, revision)
 
     def _history_view(self) -> dict[str, Any]:
@@ -1219,12 +1282,16 @@ class Workspace:
         from cpe.export.snapshot import write
         from cpe.match.run import outputs_for
 
-        snapshot: dict[str, Any] = service.snapshot(search_id)
+        view = getattr(service, "snapshot_view", None)
+        snapshot: dict[str, Any] = (
+            view(search_id) if callable(view) else service.snapshot(search_id)
+        )
         if "error" in snapshot:
             return snapshot
         if self.disclosure is not None:
-            # SearchService.snapshot has already detached every row. Apply
-            # the export policy even when it differs from the publishing one.
+            # DisclosurePolicy.search(..., owned_rows=True) never mutates input
+            # rows or nested values (and snapshot.write is read-only), so
+            # snapshot_view avoids deep-copying retained immutable rows.
             snapshot = self.disclosure.search(snapshot, owned_rows=True)
         try:
             prefix = self.policy.check(output_prefix, write=True)
@@ -1496,6 +1563,11 @@ class Workspace:
             return answer
 
         outer_checkpoint = checkpoint
+        session = None
+        prior_session: ItkcSearchSession | None = None
+        prior_bytes = self._itkc_bytes
+        prior_generation = self._itkc_generation
+        prior_revision: int | None = None
         try:
             if checkpoint is not None:
                 checkpoint()
@@ -1534,7 +1606,7 @@ class Workspace:
                 self._itkc_generation += 1
                 generation, epoch = self._itkc_generation, self._epoch
 
-                prior_revision: int | None = None
+                prior_revision = None
                 session = ItkcSearchSession(
                     "itkc_" + secrets.token_urlsafe(18),
                     query,
@@ -1545,6 +1617,7 @@ class Workspace:
                         value == self._itkc_generation and epoch == self._epoch
                     ),
                     analyzer=analyze,
+                    sizer=_json_size,
                 )
                 self._itkc = session
             else:
@@ -1589,43 +1662,53 @@ class Workspace:
                 self._itkc_generation += 1
                 return {"id": id_, "state": "cleared", "cleared": True}
             with self._itkc._snapshot_lock:
-                settings_data = self._itkc._settings.to_mapping()
-                # Snapshots in _snapshots are cumulative; sizing only the latest
-                # snapshot prevents counting earlier rows N times across advances.
+                # Read only scalar metadata and the immutable Snapshot reference
+                # under _snapshot_lock; cumulative array bytes were already
+                # measured per batch outside both locks in _step_locked.
+                session_error = self._itkc._error
+                older_revisions = max(len(self._itkc._snapshots) - 1, 0)
                 latest_snap = self._itkc._snapshots.get(self._itkc.revision)
-                retained = (
-                    _json_size(
-                        {
-                            "request": self._itkc._request,
-                            "settings": settings_data,
-                            "id": self._itkc.id,
-                            "generation": self._itkc.generation,
-                            "error": self._itkc._error,
-                            "older_revisions": max(len(self._itkc._snapshots) - 1, 0),
-                        }
-                    )
-                    + 512
-                    + (
-                        _json_size(asdict(latest_snap))
-                        if latest_snap is not None
-                        else 0
-                    )
+            settings_data = self._itkc._settings.to_mapping()
+            snap_bytes = 0
+            if latest_snap is not None:
+                snap_shell = {
+                    "revision": latest_snap.revision,
+                    "completed": latest_snap.completed,
+                    "likely": [],
+                    "less": [],
+                    "source": [],
+                    "state": latest_snap.state,
+                    "coverage": latest_snap.coverage,
+                }
+                snap_bytes = (
+                    _json_size(snap_shell)
+                    + latest_snap.likely_bytes
+                    + latest_snap.less_bytes
+                    + latest_snap.source_bytes
                 )
+            retained = (
+                _json_size(
+                    {
+                        "request": self._itkc._request,
+                        "settings": settings_data,
+                        "id": self._itkc.id,
+                        "generation": self._itkc.generation,
+                        "error": session_error,
+                        "older_revisions": older_revisions,
+                    }
+                )
+                + 512
+                + snap_bytes
+            )
             limit = service._max_retained if service is not None else 64 * 1024 * 1024
             if retained > limit:
-                if prior_revision is not None:
-                    self._itkc.rollback_to(prior_revision)
-                else:
-                    self._itkc.cancel()
-                    if prior_session is not None and not self._closed.is_set():
-                        self._itkc = prior_session
-                        self._itkc_bytes = prior_bytes
-                        self._itkc_generation = prior_generation
-                    else:
-                        if prior_session is not None:
-                            prior_session.cancel()
-                        self._itkc = None
-                        self._itkc_bytes = 0
+                self._rollback_itkc_locked(
+                    session,
+                    prior_session,
+                    prior_bytes,
+                    prior_generation,
+                    prior_revision,
+                )
                 return {
                     "error": "storage_limit",
                     "bytes": retained,
@@ -1656,21 +1739,55 @@ class Workspace:
             return answer
         except InterruptedError:
             return {"error": "search_cancelled"}
+        except Exception:
+            self._rollback_itkc_locked(
+                session,
+                prior_session,
+                prior_bytes,
+                prior_generation,
+                prior_revision,
+            )
+            return {"error": "source_internal"}
         finally:
             self._lock.release()
             self._itkc_operation_lock.release()
 
+    def _rollback_itkc_locked(
+        self,
+        session: ItkcSearchSession | None,
+        prior_session: ItkcSearchSession | None,
+        prior_bytes: int,
+        prior_generation: int,
+        prior_revision: int | None,
+    ) -> None:
+        if session is None:
+            return
+        if prior_revision is not None:
+            if self._itkc is session:
+                session.rollback_to(prior_revision)
+            return
+        session.cancel()
+        if self._itkc is session:
+            if prior_session is not None and not self._closed.is_set():
+                self._itkc = prior_session
+                self._itkc_bytes = prior_bytes
+                self._itkc_generation = prior_generation
+            else:
+                if prior_session is not None:
+                    prior_session.cancel()
+                self._itkc = None
+                self._itkc_bytes = 0
+        elif prior_session is not None:
+            prior_session.cancel()
+
     def close(self) -> None:
-        self._closed.set()
-        worker = self._clear_worker
+        with self._lock:
+            self._closed.set()
+            worker = self._clear_worker
+            itkc = self._itkc
         if worker is not None and worker is not threading.current_thread():
             worker.join(timeout=1)
-        if self._itkc is not None:
-            self._itkc.cancel()
-        with self.api._external_job_lock:
-            ext_job = self.api._external_job
-            if ext_job and ext_job["result"] is None:
-                ext_job["control"].cancel.set()
-        if ext_job and ext_job.get("thread"):
-            ext_job["thread"].join(timeout=1)
+        if itkc is not None:
+            itkc.cancel()
+        self.api.close_external_jobs()
         self.api._release_jobs.close()

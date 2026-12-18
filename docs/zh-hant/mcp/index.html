@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 21 個來源。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"面向古漢語與文言文句型研究的本機 MCP 伺服器","description":"連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 21 個來源。","url":"https://cobari.github.io/CPE-release/zh-hant/mcp/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-17","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"面向古漢語與文言文句型研究的本機 MCP 伺服器","description":"連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 21 個來源。","url":"https://cobari.github.io/CPE-release/zh-hant/mcp/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-18","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概覽","item":"https://cobari.github.io/CPE-release/zh-hant/"},{"@type":"ListItem","position":2,"name":"本機 MCP 伺服器","item":"https://cobari.github.io/CPE-release/zh-hant/mcp/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"為什麼 MCP 主機只顯示出處資訊，沒有摘錄？","acceptedAnswer":{"@type":"Answer","text":"CPE 預設只傳回出處資訊和中繼資料。用 list_sources 查看已啟用的來源，用 get_source_details 查看支援的檢索方式。若要取得 CBETA 摘錄，使用 \"--enable-online\", \"cbeta\" 允許發出請求，再用 \"--allow-source-text\", \"cbeta\" 允許傳回正文給 MCP 主機。"}},{"@type":"Question","name":"如何核對 CBETA 或 NDL 的檢索結果？","acceptedAnswer":{"@type":"Answer","text":"檢索 CBETA 時，開啟結果連結指向的卷，查看命中處的上下文。檢索 NDL 時，請輸入至少兩個連續字元，並將 OCR 摘錄與該頁的掃描影像核對。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -116,7 +116,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   }
 }</code></pre>
         <h3 id="mcp-windows-config">Windows 獨立執行檔設定範例</h3>
-        <p>若無需安裝 Python 環境，可直接下載 Windows 獨立執行檔 <a href="https://github.com/cobari/CPE-release/releases/download/v4.0/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v4.0)</a> 並於 stdio MCP 用戶端中如下設定：</p>
+        <p>若無需安裝 Python 環境，可直接下載 Windows 獨立執行檔 <a href="https://github.com/cobari/CPE-release/releases/download/v4.1/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v4.1)</a> 並於 stdio MCP 用戶端中如下設定：</p>
         <button type="button" class="copy-code" hidden data-success="已複製" data-fallback="請手動選取並複製">複製程式碼</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
@@ -207,7 +207,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     </aside>
   </main>
   <footer class="site-foot">
-    <p>版本 4.0（標籤 v4.0）。MIT 授權條款。本專案為獨立個人專案，與所連線的各學術機構或資料庫均無隸屬關係。各資料庫原文語料、現代譯文及 API 原始回應均不隨軟體套件散布。</p>
+    <p>版本 4.1（標籤 v4.1）。MIT 授權條款。本專案為獨立個人專案，與所連線的各學術機構或資料庫均無隸屬關係。各資料庫原文語料、現代譯文及 API 原始回應均不隨軟體套件散布。</p>
     <p>GitHub 上的原始碼與發布 · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">提供意見與建議（Google 表單）</a></p>
   </footer>

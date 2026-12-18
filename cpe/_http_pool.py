@@ -13,7 +13,9 @@ import weakref
 from collections.abc import Callable
 from typing import Any, cast
 
-_IDLE_SECONDS = 10.0
+# Match cpe/http.py _OPENER_TRUST_REFRESH_SECONDS so idle sockets do not expire
+# before the cached stateless opener refreshes its TLS trust generation.
+_IDLE_SECONDS = 30.0
 _MAX_IDLE = 8
 _PoolKey = tuple[type[http.client.HTTPConnection], str, ssl.SSLContext | None, int]
 
@@ -87,6 +89,28 @@ _idle = _IdleConnections()
 
 class _PooledResponse(http.client.HTTPResponse):
     release: Callable[[bool], None] | None = None
+    _read_failed: bool = False
+
+    def read(self, amt: int | None = None) -> bytes:
+        try:
+            return super().read(amt)
+        except BaseException:
+            self._read_failed = True
+            raise
+
+    def read1(self, n: int = -1) -> bytes:
+        try:
+            return super().read1(n)
+        except BaseException:
+            self._read_failed = True
+            raise
+
+    def readinto(self, b: Any) -> int:
+        try:
+            return super().readinto(b)
+        except BaseException:
+            self._read_failed = True
+            raise
 
     def close(self) -> None:
         release = self.release
@@ -102,18 +126,36 @@ class _PooledResponse(http.client.HTTPResponse):
             release(reusable)
 
     def _fully_read(self) -> bool:
+        if (
+            self._read_failed
+            or self.status != 200
+            or self.version != 11
+            or self.will_close
+            or not self.isclosed()
+        ):
+            return False
         lengths = self.headers.get_all("Content-Length", [])
+        transfer_encodings = self.headers.get_all("Transfer-Encoding", [])
+        if transfer_encodings:
+            # Reuse chunked framing only when there is a single unambiguous
+            # chunked transfer coding without Content-Length or Trailer headers
+            # and http.client drained cleanly through the zero-length chunk;
+            # otherwise unread or ambiguous framing could desynchronize the next
+            # response on the same socket.
+            encoding = (
+                transfer_encodings[0].strip(" \t").lower()
+                if len(transfer_encodings) == 1
+                else ""
+            )
+            return (
+                not lengths
+                and "Trailer" not in self.headers
+                and encoding == "chunked"
+                and self.chunked is True
+                and self.chunk_left is None
+            )
         length = lengths[0].strip(" \t") if len(lengths) == 1 else ""
-        return (
-            self.status == 200
-            and self.version == 11
-            and not self.will_close
-            and "Transfer-Encoding" not in self.headers
-            and length.isascii()
-            and length.isdigit()
-            and self.length == 0
-            and self.isclosed()
-        )
+        return length.isascii() and length.isdigit() and self.length == 0
 
 
 class PooledHttpHandler(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):

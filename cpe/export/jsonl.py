@@ -7,7 +7,14 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from cpe.match.result import Boundary, FixedHit, OpenSlotHit, Result, SlotHit
+from cpe.match.result import (
+    Boundary,
+    BoundaryRange,
+    FixedHit,
+    OpenSlotHit,
+    Result,
+    SlotHit,
+)
 
 SCHEMA = "cpe.result/1"
 
@@ -90,10 +97,19 @@ def _boundary(boundary: Boundary) -> dict[str, Any]:
 
 
 def _open(hit: OpenSlotHit) -> dict[str, Any]:
+    ends = hit.ends
+    if isinstance(ends, BoundaryRange):
+        offset = ends.offset
+        serialized_ends = [
+            {"norm": position, "src": position + offset, "exact": True}
+            for position in ends.positions
+        ]
+    else:
+        serialized_ends = [_boundary(end) for end in ends]
     return {
         "name": hit.name,
         "b_start": _boundary(hit.b_start),
-        "ends": [_boundary(end) for end in hit.ends],
+        "ends": serialized_ends,
         "observed_end": _boundary(hit.observed_end),
         "truncated": hit.truncated,
         "representatives": [

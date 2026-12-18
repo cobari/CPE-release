@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import http.client
+import json
 import os
 import re
 import ssl
+import sys
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import weakref
+import xml.etree.ElementTree as ET
+from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from functools import lru_cache
 from typing import Any
@@ -20,7 +24,17 @@ from cpe._http_pool import PooledHttpHandler, _IdleConnections
 from cpe.cancellation import pause
 
 _OPENER_TRUST_REFRESH_SECONDS = 30
+_DEFAULT_TLS_LOCK = threading.Lock()
+_DEFAULT_TLS_CONTEXTS: OrderedDict[int, ssl.SSLContext] = OrderedDict()
+MAX_JSON_DEPTH = 128
+# Bounds XML element nesting well below Python's recursion limit so malformed
+# or hostile XML fails closed before recursive callers walk the tree.
+MAX_XML_DEPTH = 128
 _DEFAULT_BUILD_OPENER = urllib.request.build_opener
+PUBLIC_REPOSITORY_URL = "https://github.com/cobari/CPE-release"
+DEFAULT_USER_AGENT = (
+    f"classic-pattern-explorer (research tool; {PUBLIC_REPOSITORY_URL})"
+)
 
 
 class UnsafeRedirectError(urllib.error.URLError):
@@ -77,6 +91,25 @@ def read_bounded_response(response: Any, max_bytes: int) -> bytes:
         expected = total - len(data) if len(data) < total else None
         raise http.client.IncompleteRead(data, expected)
     return data
+
+
+def load_json_response(raw: bytes | str, *, max_depth: int = MAX_JSON_DEPTH) -> Any:
+    """Parse JSON while capping container nesting before CPython recursion limits."""
+    try:
+        value = json.loads(raw)
+    except RecursionError:
+        raise ValueError("JSON nesting depth exceeded") from None
+    if isinstance(value, (dict, list)):
+        stack: list[tuple[dict[Any, Any] | list[Any], int]] = [(value, 1)]
+        while stack:
+            current, depth = stack.pop()
+            if depth > max_depth:
+                raise ValueError("JSON nesting depth exceeded")
+            children = current.values() if isinstance(current, dict) else current
+            for child in children:
+                if isinstance(child, (dict, list)):
+                    stack.append((child, depth + 1))
+    return value
 
 
 class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -168,6 +201,71 @@ def has_xml_dtd_or_entity(data: bytes | str) -> bool:
     return "<!doctype" in lowered_text or "<!entity" in lowered_text
 
 
+class XmlDepthError(ET.ParseError):
+    """Raised when XML nesting exceeds the configured max_depth."""
+
+
+class _BoundedTreeBuilder(ET.TreeBuilder):
+    def __init__(
+        self,
+        max_depth: int,
+        *,
+        insert_comments: bool = False,
+        insert_pis: bool = False,
+    ) -> None:
+        super().__init__(insert_comments=insert_comments, insert_pis=insert_pis)
+        self._max_depth = max_depth
+        self._depth = 0
+
+    def start(self, tag: str, attrs: dict[str, str]) -> ET.Element:
+        self._depth += 1
+        if self._depth > self._max_depth:
+            raise XmlDepthError("XML nesting exceeds limit")
+        return super().start(tag, attrs)
+
+    def end(self, tag: str) -> ET.Element:
+        self._depth -= 1
+        return super().end(tag)
+
+
+def parse_xml_bounded(
+    document: bytes | str,
+    *,
+    max_depth: int = MAX_XML_DEPTH,
+    insert_comments: bool = False,
+    insert_pis: bool = False,
+) -> ET.Element:
+    """Parse XML through ET.fromstring with a strict element nesting cap."""
+    raw: bytes | str = (
+        document.encode("utf-8") if isinstance(document, str) else document
+    )
+    builder = _BoundedTreeBuilder(
+        max_depth,
+        insert_comments=insert_comments,
+        insert_pis=insert_pis,
+    )
+    return ET.fromstring(raw, parser=ET.XMLParser(target=builder))
+
+
+def _default_tls_context(generation: int) -> ssl.SSLContext:
+    """Return one shared read-only default SSLContext per trust generation.
+
+    Serializes creation under _DEFAULT_TLS_LOCK so concurrent multi-source
+    worker threads do not race on disk reads of the system CA bundle, and keeps
+    at most two recent generations so superseded trust stores can be collected.
+    """
+    with _DEFAULT_TLS_LOCK:
+        cached = _DEFAULT_TLS_CONTEXTS.get(generation)
+        if cached is not None:
+            _DEFAULT_TLS_CONTEXTS.move_to_end(generation)
+            return cached
+        context = ssl._create_default_https_context()
+        _DEFAULT_TLS_CONTEXTS[generation] = context
+        while len(_DEFAULT_TLS_CONTEXTS) > 2:
+            _DEFAULT_TLS_CONTEXTS.popitem(last=False)
+        return context
+
+
 def _has_custom_tls_env() -> bool:
     return any(
         name in os.environ
@@ -211,10 +309,18 @@ def _build_opener(
         and urllib.request.build_opener is _DEFAULT_BUILD_OPENER
         and not _has_custom_tls_env()
     ):
+        generation = (
+            int(time.monotonic() // _OPENER_TRUST_REFRESH_SECONDS)
+            if context is None
+            else 0
+        )
+        effective_context = (
+            _default_tls_context(generation) if context is None else context
+        )
         handlers.append(
             PooledHttpHandler(
-                context,
-                0,
+                effective_context,
+                generation,
                 pool=_IdleConnections(),
                 allow_cookies=True,
             )
@@ -340,11 +446,14 @@ def open_url(
             if context is None
             else 0
         )
+        effective_context = (
+            _default_tls_context(generation) if context is None else context
+        )
         opener, redirect = _stateless_openers.get(
             hosts,
             require_https,
             max_redirects,
-            context,
+            effective_context,
             proxies,
             generation,
             redirect_handler,
@@ -356,7 +465,132 @@ def open_url(
     return opener.open(request, timeout=timeout)
 
 
-class RateLimitedSession:
+class RequestBudget:
+    """Thread-safe minimum interval, call cap, and cooperative pause budget."""
+
+    def __init__(
+        self,
+        *,
+        min_interval: float = 1.0,
+        max_calls: int = 30,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+        lock: Any = None,
+    ) -> None:
+        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
+        # value would send requests to the provider faster than that spacing.
+        self.min_interval = max(1.0, min_interval)
+        self.max_calls = max_calls
+        self.clock = clock
+        self.sleep = sleep
+        self.calls = 0
+        self._last: float | None = None
+        self.lock: Any = threading.RLock() if lock is None else lock
+
+    def ensure_capacity(
+        self,
+        needed: int = 1,
+        *,
+        cap_error: Callable[[], BaseException],
+    ) -> None:
+        """Raise cap_error unless at least ``needed`` calls remain in the budget."""
+        if self.max_calls - self.calls < needed:
+            raise cap_error()
+
+    def acquire_locked(
+        self,
+        cap_error: Callable[[], BaseException],
+        *,
+        checkpoint: Callable[[], None] | None = None,
+        sleep: Callable[[float], None] | None = None,
+    ) -> None:
+        """Reserve one call while the caller holds ``self.lock``."""
+        if checkpoint is not None:
+            checkpoint()
+        if self.calls >= self.max_calls:
+            raise cap_error()
+        if self._last is not None:
+            wait = self.min_interval - (self.clock() - self._last)
+            if wait > 0:
+                pause(wait, self.sleep if sleep is None else sleep, checkpoint)
+        self._last = self.clock()
+        self.calls += 1
+
+    def acquire(
+        self,
+        cap_error: Callable[[], BaseException],
+        *,
+        checkpoint: Callable[[], None] | None = None,
+        sleep: Callable[[float], None] | None = None,
+        lock: Any = None,
+    ) -> None:
+        """Acquire ``lock`` (or ``self.lock``) and reserve one call."""
+        active_lock = self.lock if lock is None else lock
+        with active_lock:
+            self.acquire_locked(cap_error, checkpoint=checkpoint, sleep=sleep)
+
+
+class RequestBudgetMixin:
+    """Shared RequestBudget property forwarding and dataclass budget wiring."""
+
+    min_interval: float
+    max_calls: int
+    clock: Callable[[], float]
+    sleep: Callable[[float], None]
+    _budget: RequestBudget
+
+    def _init_budget(
+        self,
+        *,
+        min_interval: float,
+        max_calls: int,
+        clock: Callable[[], float],
+        sleep: Callable[[float], None],
+        lock: Any = None,
+    ) -> None:
+        self._budget = RequestBudget(
+            min_interval=min_interval,
+            max_calls=max_calls,
+            clock=clock,
+            sleep=sleep,
+            lock=lock,
+        )
+        self.min_interval = self._budget.min_interval
+
+    def __post_init__(self) -> None:
+        self._init_budget(
+            min_interval=self.min_interval,
+            max_calls=self.max_calls,
+            clock=self.clock,
+            sleep=self.sleep,
+        )
+
+    @property
+    def calls(self) -> int:
+        return self._budget.calls
+
+    @calls.setter
+    def calls(self, value: int) -> None:
+        self._budget.calls = value
+
+    @property
+    def _last(self) -> float | None:
+        return self._budget._last
+
+    @_last.setter
+    def _last(self, value: float | None) -> None:
+        self._budget._last = value
+
+    @property
+    def _lock(self) -> Any:
+        return self._budget.lock
+
+    @_lock.setter
+    def _lock(self, value: Any) -> None:
+        self._budget.lock = value
+
+
+class RateLimitedSession(RequestBudgetMixin):
     """Shared request spacing, session call cap, and bounded HTTP response reader."""
 
     def __init__(
@@ -374,15 +608,18 @@ class RateLimitedSession:
         sleep: Callable[[float], None] = time.sleep,
         lock: Any = None,
     ) -> None:
+        self._init_budget(
+            min_interval=min_interval,
+            max_calls=max_calls,
+            clock=clock,
+            sleep=sleep,
+            lock=lock,
+        )
         self.transport = transport
-        self.min_interval = max(1.0, min_interval)
         self.max_calls = max_calls
         self.timeout = timeout
         self.clock = clock
         self.sleep = sleep
-        self.calls = 0
-        self._last: float | None = None
-        self._lock: Any = threading.RLock() if lock is None else lock
         self._user_agent = user_agent
         self._max_bytes = max_bytes
         self._cap_error = cap_error
@@ -390,8 +627,7 @@ class RateLimitedSession:
 
     def ensure_capacity(self, needed: int = 1) -> None:
         """Raise cap_error unless at least ``needed`` calls remain in the budget."""
-        if self.max_calls - self.calls < needed:
-            raise self._cap_error()
+        self._budget.ensure_capacity(needed, cap_error=self._cap_error)
 
     def send(
         self,
@@ -403,18 +639,9 @@ class RateLimitedSession:
         transport: Callable[[urllib.request.Request, float], bytes] | None = None,
     ) -> bytes:
         """Send one request under the session lock with interval and size bounds."""
-        active_lock = self._lock if lock is None else lock
+        active_lock = self._budget.lock if lock is None else lock
         with active_lock:
-            if self.calls >= self.max_calls:
-                raise self._cap_error()
-            if checkpoint is not None:
-                checkpoint()
-            if self._last is not None:
-                wait = self.min_interval - (self.clock() - self._last)
-                if wait > 0:
-                    pause(wait, self.sleep, checkpoint)
-            self._last = self.clock()
-            self.calls += 1
+            self._budget.acquire_locked(self._cap_error, checkpoint=checkpoint)
             if not request.has_header("User-agent"):
                 request.add_header("User-Agent", self._user_agent)
             active_transport = self.transport if transport is None else transport
@@ -424,6 +651,8 @@ class RateLimitedSession:
                 else:
                     with open_response(request, self.timeout) as response:
                         data = read_bounded_response(response, self._max_bytes)
+            except InterruptedError:
+                raise
             except OverflowError:
                 raise self._transport_error("search_large") from None
             except (OSError, http.client.HTTPException, ValueError) as error:
@@ -431,3 +660,104 @@ class RateLimitedSession:
             if len(data) > self._max_bytes:
                 raise self._transport_error("search_large")
             return data
+
+
+class RateLimitedSearchClient:
+    """Declarative base class for search clients backed by RateLimitedSession."""
+
+    _user_agent: str
+    _max_bytes: int
+    _cap_error: type[BaseException]
+    _transport_error: Callable[[str], BaseException]
+    _allowed_hosts: tuple[str, ...] = ()
+    _require_https: bool = True
+    _max_redirects: int | None = None
+    _redirect_handler: type[urllib.request.HTTPRedirectHandler] | None = None
+    _reentrant_lock: bool = False
+    _supports_opener: bool = False
+
+    def _build_opener(self) -> urllib.request.OpenerDirector | None:
+        return None
+
+    def _init_session(
+        self,
+        transport: Callable[[urllib.request.Request, float], bytes] | None,
+        *,
+        min_interval: float,
+        max_calls: int,
+        timeout: float,
+        clock: Callable[[], float],
+        sleep: Callable[[float], None],
+    ) -> None:
+        self.transport = transport
+        self._lock: Any = (
+            threading.RLock() if self._reentrant_lock else threading.Lock()
+        )
+        max_bytes = self._max_bytes
+        module = sys.modules.get(type(self).__module__)
+        if module is not None:
+            for attr in ("MAX_RESPONSE_BYTES", "MAX_BYTES"):
+                if hasattr(module, attr):
+                    max_bytes = int(getattr(module, attr))
+                    break
+        self._session = RateLimitedSession(
+            user_agent=self._user_agent,
+            max_bytes=max_bytes,
+            cap_error=self._cap_error,
+            transport_error=self._transport_error,
+            transport=transport,
+            min_interval=min_interval,
+            max_calls=max_calls,
+            timeout=timeout,
+            clock=clock,
+            sleep=sleep,
+            lock=self._lock,
+        )
+        self.min_interval = self._session.min_interval
+        self.max_calls = max_calls
+        self.timeout = timeout
+        self.clock = clock
+        self.sleep = sleep
+        if self._supports_opener:
+            self._opener: urllib.request.OpenerDirector | None = (
+                self._build_opener() if transport is None else None
+            )
+
+    @property
+    def calls(self) -> int:
+        return self._session.calls
+
+    @calls.setter
+    def calls(self, value: int) -> None:
+        self._session.calls = value
+
+    def _open_response(self, request: urllib.request.Request, timeout: float) -> Any:
+        opener = getattr(self, "_opener", None)
+        if opener is not None:
+            return opener.open(request, timeout=timeout)
+        if not self._allowed_hosts:
+            raise AssertionError("search client has no opener or allowed_hosts")
+        open_fn = getattr(sys.modules.get(type(self).__module__), "open_url", open_url)
+        kwargs: dict[str, Any] = {
+            "timeout": timeout,
+            "allowed_hosts": self._allowed_hosts,
+            "require_https": self._require_https,
+        }
+        if self._max_redirects is not None:
+            kwargs["max_redirects"] = self._max_redirects
+        if self._redirect_handler is not None:
+            kwargs["redirect_handler"] = self._redirect_handler
+        return open_fn(request, **kwargs)
+
+    def _send(
+        self,
+        request: urllib.request.Request,
+        checkpoint: Callable[[], None] | None,
+    ) -> bytes:
+        return self._session.send(
+            request,
+            open_response=self._open_response,
+            checkpoint=checkpoint,
+            lock=self._lock,
+            transport=self.transport,
+        )

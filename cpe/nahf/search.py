@@ -9,9 +9,6 @@ the user to choose one collection and then sends one article query for the first
 from __future__ import annotations
 
 import html
-import json
-import re
-import threading
 import time
 import urllib.parse
 import urllib.request
@@ -19,8 +16,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from cpe.http import RateLimitedSession, UnsafeRedirectError, open_url
+from cpe.html_tree import strip_html_tags
+from cpe.http import (
+    RateLimitedSearchClient,
+    UnsafeRedirectError,
+    has_unsafe_query_chars,
+    load_json_response,
+)
 from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
+from cpe.http import open_url as open_url
 
 BASE = "https://contents.nahf.or.kr/"
 SEARCH_URL = BASE + "search/article/list.do"
@@ -55,7 +59,6 @@ ITEMS = (
     ("cj", "청계중일한관계사료"),
 )
 ITEM_IDS = frozenset(item_id for item_id, _ in ITEMS)
-_TAG = re.compile(r"<[^>]+>")
 _MAX_QUERY = 100
 
 Transport = Callable[[urllib.request.Request, float], bytes]
@@ -113,7 +116,7 @@ class Fetched:
 
 
 def clean(value: str) -> str:
-    return " ".join(html.unescape(_TAG.sub("", value)).split())
+    return " ".join(html.unescape(strip_html_tags(value)).split())
 
 
 def article_url(level_id: str) -> str:
@@ -136,7 +139,7 @@ def _text_field(row: dict[str, object], key: str) -> str:
 
 def parse(raw: bytes) -> Fetched:
     try:
-        payload = json.loads(raw.decode("utf-8"))
+        payload = load_json_response(raw.decode("utf-8"))
         data = payload["data"]
         rows = data["list"]
         if not isinstance(data, dict) or not isinstance(rows, list):
@@ -189,8 +192,16 @@ def parse(raw: bytes) -> Fetched:
     return Fetched(total, tuple(items))
 
 
-class NahfClient:
+class NahfClient(RateLimitedSearchClient):
     """One-item, one-page search client with request spacing and a cap."""
+
+    _user_agent = AGENT
+    _max_bytes = MAX_RESPONSE_BYTES
+    _cap_error = NahfCapReached
+    _transport_error = NahfError
+    _allowed_hosts = (_BASE_PARTS.netloc,)
+    _require_https = True
+    _redirect_handler = SafeRedirectHandler
 
     def __init__(
         self,
@@ -201,50 +212,13 @@ class NahfClient:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.transport = transport
-        self._lock = threading.Lock()
-        self._session = RateLimitedSession(
-            user_agent=AGENT,
-            max_bytes=MAX_RESPONSE_BYTES,
-            cap_error=NahfCapReached,
-            transport_error=NahfError,
-            transport=transport,
+        self._init_session(
+            transport,
             min_interval=min_interval,
             max_calls=max_calls,
             timeout=timeout,
             clock=clock,
             sleep=sleep,
-            lock=self._lock,
-        )
-        self.min_interval = self._session.min_interval
-        self.max_calls = max_calls
-        self.timeout = timeout
-        self.clock = clock
-        self.sleep = sleep
-
-    @property
-    def calls(self) -> int:
-        return self._session.calls
-
-    @calls.setter
-    def calls(self, value: int) -> None:
-        self._session.calls = value
-
-    def _send(
-        self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
-    ) -> bytes:
-        return self._session.send(
-            request,
-            open_response=lambda req, timeout: open_url(
-                req,
-                timeout=timeout,
-                allowed_hosts=(_BASE_PARTS.netloc,),
-                require_https=True,
-                redirect_handler=SafeRedirectHandler,
-            ),
-            checkpoint=checkpoint,
-            lock=self._lock,
-            transport=self.transport,
         )
 
     def search(
@@ -255,14 +229,7 @@ class NahfClient:
     ) -> Fetched:
         if item_id not in ITEM_IDS:
             raise NahfError("search_item")
-        if (
-            not term
-            or len(term) > _MAX_QUERY
-            or any(
-                ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF or ord(char) == 0x7F
-                for char in term
-            )
-        ):
+        if not term or len(term) > _MAX_QUERY or has_unsafe_query_chars(term):
             raise NahfError("search_query")
         fields = {
             "srchMode": "article",

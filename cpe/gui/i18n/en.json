@@ -1285,5 +1285,9 @@
   "workspace.details": "Result details",
   "workspace.expand": "Expand all result details",
   "workspace.advanced": "Advanced settings",
-  "workspace.active": "Advanced settings in use"
+  "workspace.active": "Advanced settings in use",
+  "jump.input_label": "Result",
+  "review.filter_query_label": "Filter text",
+  "review.filter_source_label": "Source",
+  "review.filter_status_label": "Status"
 }

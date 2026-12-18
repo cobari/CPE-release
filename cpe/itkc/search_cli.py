@@ -40,6 +40,7 @@ from pathlib import Path
 
 from cpe.export.csv_out import excel_safe
 from cpe.export.safe import check_outputs, staged
+from cpe.html_tree import strip_html_tag
 from cpe.itkc.client import (
     FIELD_ARTICLE,
     FIELD_AUTHOR,
@@ -66,9 +67,6 @@ from cpe.itkc.query import (
 
 HEADER = ["data_id", "book", "volume", "article", "author", "matched_sentence", "link"]
 _SENTENCE_RE = re.compile(r'[^.?!。？！]+(?:[.?!。？！]+["”’」』)\]]*)?')
-# The hit highlighting arrives as escaped text, not as XML elements, so it survives
-# parsing as literal "<em ...>" characters; it is markup, never source text.
-_HIGHLIGHT = re.compile(r"</?em\b[^>]*>")
 
 ClientFactory = Callable[[argparse.Namespace, Path], ITKCClient]
 
@@ -79,7 +77,7 @@ def sentences(text: str) -> list[str]:
 
 def source_text(value: str) -> str:
     """A field's own text: the API's <em> hit markup and entities are not source."""
-    return html.unescape(_HIGHLIGHT.sub("", value))
+    return html.unescape(strip_html_tag(value, "em"))
 
 
 def split_doc(doc: dict[str, str]) -> tuple[str, str]:

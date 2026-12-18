@@ -13,9 +13,7 @@ store source text.
 
 from __future__ import annotations
 
-import json
 import re
-import threading
 import time
 import urllib.parse
 import urllib.request
@@ -23,7 +21,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from cpe.http import RateLimitedSession, open_url
+from cpe.http import (
+    RateLimitedSearchClient,
+    has_unsafe_query_chars,
+    load_json_response,
+)
+from cpe.http import open_url as open_url
 
 BASE = "https://www.viet-dien.com"
 SEARCH_URL = BASE + "/api/v1/search"
@@ -107,7 +110,7 @@ def parse(raw: bytes) -> Fetched:
     if len(raw) > MAX_RESPONSE_BYTES:
         raise VietDienError("search_layout")
     try:
-        payload: Any = json.loads(raw.decode("utf-8"))
+        payload: Any = load_json_response(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         raise VietDienError("search_layout") from None
     if not isinstance(payload, dict):
@@ -163,8 +166,15 @@ def parse(raw: bytes) -> Fetched:
     return Fetched(count, tuple(items))
 
 
-class VietDienClient:
+class VietDienClient(RateLimitedSearchClient):
     """One-page search client with request spacing and a session cap."""
+
+    _user_agent = AGENT
+    _max_bytes = MAX_RESPONSE_BYTES
+    _cap_error = VietDienCapReached
+    _transport_error = VietDienError
+    _allowed_hosts = ("www.viet-dien.com",)
+    _require_https = True
 
     def __init__(
         self,
@@ -175,63 +185,20 @@ class VietDienClient:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.transport = transport
-        self._lock = threading.Lock()
-        self._session = RateLimitedSession(
-            user_agent=AGENT,
-            max_bytes=MAX_RESPONSE_BYTES,
-            cap_error=VietDienCapReached,
-            transport_error=VietDienError,
-            transport=transport,
+        self._init_session(
+            transport,
             min_interval=min_interval,
             max_calls=max_calls,
             timeout=timeout,
             clock=clock,
             sleep=sleep,
-            lock=self._lock,
-        )
-        self.min_interval = self._session.min_interval
-        self.max_calls = max_calls
-        self.timeout = timeout
-        self.clock = clock
-        self.sleep = sleep
-
-    @property
-    def calls(self) -> int:
-        return self._session.calls
-
-    @calls.setter
-    def calls(self, value: int) -> None:
-        self._session.calls = value
-
-    def _send(
-        self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
-    ) -> bytes:
-        return self._session.send(
-            request,
-            open_response=lambda req, timeout: open_url(
-                req,
-                timeout=timeout,
-                allowed_hosts=("www.viet-dien.com",),
-                require_https=True,
-            ),
-            checkpoint=checkpoint,
-            lock=self._lock,
-            transport=self.transport,
         )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None
     ) -> Fetched:
         """One user query; only the first page is read."""
-        if (
-            not term
-            or len(term) > MAX_QUERY
-            or any(
-                ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF or ord(char) == 0x7F
-                for char in term
-            )
-        ):
+        if not term or len(term) > MAX_QUERY or has_unsafe_query_chars(term):
             raise VietDienError("search_query")
         url = SEARCH_URL + "?" + urllib.parse.urlencode({"q": term, "limit": MAX_ITEMS})
         request = urllib.request.Request(url, headers={"Accept": "application/json"})

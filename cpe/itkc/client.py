@@ -7,6 +7,7 @@ transport that replays recorded or synthetic XML (AGENTS.md "Research data").
 from __future__ import annotations
 
 import http.client
+import io
 import json
 import threading
 import time
@@ -25,6 +26,7 @@ from cpe.http import (
     has_unsafe_query_chars,
     has_xml_dtd_or_entity,
     open_url,
+    read_bounded_response,
 )
 
 API_URL = "http://db.itkc.or.kr/openapi/search"
@@ -56,6 +58,7 @@ class LocalStorageError(RuntimeError):
 
 MAX_PAGES = 5
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+MAX_XML_DEPTH = 16
 
 
 @dataclass(frozen=True)
@@ -76,22 +79,56 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
         allowed_hosts=("db.itkc.or.kr",),
         require_https=False,
     ) as response:
-        data: bytes = response.read(MAX_RESPONSE_BYTES + 1)
-        if len(data) > MAX_RESPONSE_BYTES:
-            raise ApiError("ITKC response exceeds the size limit")
-        return data
+        try:
+            return read_bounded_response(response, MAX_RESPONSE_BYTES)
+        except OverflowError:
+            raise ApiError("ITKC response exceeds the size limit") from None
+        except ValueError:
+            raise ApiError("invalid Content-Length in ITKC response") from None
+
+
+def _parse_xml(content: bytes) -> ET.Element:
+    """Parse XML with a strict depth limit and non-nested doc/field tags."""
+    root: ET.Element | None = None
+    depth = 0
+    doc_depth = 0
+    field_depth = 0
+    for event, elem in ET.iterparse(io.BytesIO(content), events=("start", "end")):
+        if event == "start":
+            depth += 1
+            if depth > MAX_XML_DEPTH:
+                raise ET.ParseError("XML nesting exceeds limit")
+            if root is None:
+                root = elem
+            if elem.tag == "doc":
+                if doc_depth > 0:
+                    raise ET.ParseError("nested doc element")
+                doc_depth += 1
+            elif elem.tag == "field":
+                if field_depth > 0:
+                    raise ET.ParseError("nested field element")
+                field_depth += 1
+        else:
+            depth -= 1
+            if elem.tag == "doc":
+                doc_depth -= 1
+            elif elem.tag == "field":
+                field_depth -= 1
+    if root is None:
+        raise ET.ParseError("empty XML document")
+    return root
 
 
 def parse_response(content: bytes) -> tuple[int, list[dict[str, str]]]:
     if b"\x00" in content or has_xml_dtd_or_entity(content):
         raise ApiError("disallowed XML declaration in ITKC response")
-    root = ET.fromstring(content)
+    root = _parse_xml(content)
     headers = root.findall("header")
     if len(headers) != 1:
         raise ET.ParseError("expected one result header")
     totals = [
         _field_text(field)
-        for field in headers[0].iter("field")
+        for field in headers[0].findall("field")
         if field.get("name") == FIELD_TOTAL
     ]
     # An absent or ambiguous count is an unknown response, not evidence of zero.
@@ -101,9 +138,15 @@ def parse_response(content: bytes) -> tuple[int, list[dict[str, str]]]:
         total = int(totals[0])
     except ValueError:
         raise ET.ParseError("invalid totalCount") from None
+    doc_elements: list[ET.Element] = []
+    for child in root:
+        if child.tag == "doc":
+            doc_elements.append(child)
+        elif child.tag == "result":
+            doc_elements.extend(child.findall("doc"))
     docs = [
-        {f.get("name", ""): _field_text(f) for f in doc.iter("field")}
-        for doc in root.iter("doc")
+        {f.get("name", ""): _field_text(f) for f in doc.findall("field")}
+        for doc in doc_elements
     ]
     if len(docs) > total:
         raise ET.ParseError("document count exceeds totalCount")

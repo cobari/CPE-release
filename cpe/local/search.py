@@ -5,10 +5,10 @@ from __future__ import annotations
 import bisect
 import csv
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, overload
 
 from cpe.cancellation import Checkpoint
 from cpe.export.csv_out import (
@@ -42,8 +42,6 @@ from cpe.itkc.query import (
     QueryError,
     Regex,
     Term,
-    evaluate,
-    leaf_spans,
     near_spans_match,
     parse,
     positive_leaves,
@@ -94,6 +92,20 @@ class SearchOutputs:
     csv: Path
     jsonl: Path
     run: Path
+
+
+@dataclass(frozen=True, slots=True)
+class DisplayOccurrence:
+    """Compact hit coordinates returned by `search_text(..., display_only=True)`."""
+
+    text_id: str
+    norm_start: int
+    norm_end: int
+    src_start: int
+    src_end: int
+    boundary_start: str
+    boundary_end: str
+    hit_src_spans: tuple[tuple[int, int], ...]
 
 
 def normalize_query(node: Node, options: Options) -> Node:
@@ -168,112 +180,449 @@ def candidate_terms(node: Node) -> tuple[str, ...]:
     return _required_terms(node) or ()
 
 
-def _required_terms(node: Node) -> tuple[str, ...] | None:
-    """Terms one of which occurs in every segment where `node` is true, or None.
+def candidate_term_groups(node: Node) -> tuple[tuple[str, ...], ...]:
+    """All required disjunctive literal groups; empty when a regex is present.
+
+    Regex failure is observable even when no literal could match.
+    """
+    if _collect_regex_leaves(node):
+        return ()
+    return _required_term_groups(node)
+
+
+def _dedupe_groups(groups: Sequence[tuple[str, ...]]) -> tuple[tuple[str, ...], ...]:
+    if len(groups) <= 1:
+        return tuple(groups)
+    seen: set[frozenset[str]] = set()
+    unique: list[tuple[str, ...]] = []
+    unique_sets: list[frozenset[str]] = []
+    for group in groups:
+        term_set = frozenset(group)
+        if term_set in seen:
+            continue
+        seen.add(term_set)
+        unique.append(group)
+        unique_sets.append(term_set)
+    if len(unique) <= 1:
+        return tuple(unique)
+    # Drop any group strictly subsumed by another required group: whenever a
+    # smaller required group holds, every superset group also holds.
+    if len(unique) <= 32:
+        return tuple(
+            group
+            for idx, (group, term_set) in enumerate(
+                zip(unique, unique_sets, strict=True)
+            )
+            if not any(
+                other_idx != idx and other_set < term_set
+                for other_idx, other_set in enumerate(unique_sets)
+            )
+        )
+    singletons = {group[0] for group in unique if len(group) == 1}
+    if not singletons:
+        return tuple(unique)
+    return tuple(
+        group
+        for group in unique
+        if len(group) == 1 or not any(term in singletons for term in group)
+    )
+
+
+def _required_term_groups(node: Node) -> tuple[tuple[str, ...], ...]:
+    """Required literal disjunction groups for every segment where `node` is true.
 
     Follows `evaluate` in cpe/itkc/query.py: a Term is true only with a span in
     the segment, And only when every child is, Or only when some child is, and
     NEAR only when both leaves have spans. Not and Regex can be true with no
-    term present, so they give no bound. If `evaluate` changes, a segment it
-    accepts without any of these terms would silently drop out of the search.
+    term present, so they give no bound (`()`). If `evaluate` changes, a segment
+    it accepts without satisfying every returned group would silently drop out
+    of the search.
     """
     if isinstance(node, Term):
-        return (node.text,)
+        return ((node.text,),)
     if isinstance(node, Near):
-        for leaf in (node.left, node.right):
-            if isinstance(leaf, Term):
-                return (leaf.text,)
-        return None
-    if isinstance(node, And):
-        bounds = [
-            bound
-            for child in node.children
-            if (bound := _required_terms(child)) is not None
+        near_groups = [
+            (leaf.text,) for leaf in (node.left, node.right) if isinstance(leaf, Term)
         ]
-        return min(bounds, key=len) if bounds else None
-    if isinstance(node, Or):
-        terms: list[str] = []
+        return _dedupe_groups(near_groups)
+    if isinstance(node, And):
+        collected: list[tuple[str, ...]] = []
         for child in node.children:
-            bound = _required_terms(child)
-            if bound is None:
-                return None
-            terms.extend(bound)
-        return tuple(dict.fromkeys(terms))
-    return None
+            collected.extend(_required_term_groups(child))
+        return _dedupe_groups(collected)
+    if isinstance(node, Or):
+        branch_groups = [_required_term_groups(child) for child in node.children]
+        if not branch_groups or any(not groups for groups in branch_groups):
+            return ()
+        branch_sets = [
+            {frozenset(group) for group in groups} for groups in branch_groups
+        ]
+        shared_sets = set.intersection(*branch_sets)
+        out: list[tuple[str, ...]] = [
+            group for group in branch_groups[0] if frozenset(group) in shared_sets
+        ]
+        remaining = [
+            [group for group in groups if frozenset(group) not in shared_sets]
+            for groups in branch_groups
+        ]
+        if all(remaining):
+            # Union one smallest remaining group per branch to keep Or reduction
+            # linear instead of expanding the Cartesian product across branches.
+            terms: list[str] = []
+            for groups in remaining:
+                smallest = min(groups, key=len)
+                terms.extend(smallest)
+            out.append(tuple(dict.fromkeys(terms)))
+        return _dedupe_groups(out)
+    return ()
 
 
-def _segment_allowed(
-    barriers: Sequence[int], offset: int
+def _required_terms(node: Node) -> tuple[str, ...] | None:
+    """Terms one of which occurs in every segment where `node` is true, or None."""
+    groups = _required_term_groups(node)
+    return min(groups, key=len) if groups else None
+
+
+@dataclass(frozen=True, slots=True)
+class _SlotLeaf:
+    slot: int
+
+
+@dataclass(frozen=True, slots=True)
+class _SlotNot:
+    child: _SlotNode
+
+
+@dataclass(frozen=True, slots=True)
+class _SlotAnd:
+    children: tuple[_SlotNode, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _SlotOr:
+    children: tuple[_SlotNode, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _SlotNear:
+    left: int
+    right: int
+    dist: int
+
+
+_SlotNode = _SlotLeaf | _SlotNot | _SlotAnd | _SlotOr | _SlotNear
+
+_PROBE_FALSE = -1
+_PROBE_TRUE = -2
+
+
+def _compile_query(
+    tree: Node,
+) -> tuple[_SlotNode, list[Leaf], list[str | None], tuple[int, ...], bool]:
+    """Assign each unique leaf in `tree` an integer slot index once per search."""
+    leaf_to_slot: dict[Leaf, int] = {}
+    slot_leaves: list[Leaf] = []
+    slot_terms: list[str | None] = []
+    has_regex = False
+
+    def register(leaf: Leaf) -> int:
+        nonlocal has_regex
+        slot = leaf_to_slot.get(leaf)
+        if slot is None:
+            slot = len(slot_leaves)
+            leaf_to_slot[leaf] = slot
+            slot_leaves.append(leaf)
+            if isinstance(leaf, Term):
+                slot_terms.append(leaf.text)
+            else:
+                slot_terms.append(None)
+                has_regex = True
+        return slot
+
+    def compile_node(node: Node) -> _SlotNode:
+        if isinstance(node, Term | Regex):
+            return _SlotLeaf(register(node))
+        if isinstance(node, Not):
+            return _SlotNot(compile_node(node.child))
+        if isinstance(node, And):
+            return _SlotAnd(tuple(compile_node(child) for child in node.children))
+        if isinstance(node, Or):
+            return _SlotOr(tuple(compile_node(child) for child in node.children))
+        return _SlotNear(register(node.left), register(node.right), node.dist)
+
+    compiled = compile_node(tree)
+    positive_slots = tuple(
+        dict.fromkeys(leaf_to_slot[leaf] for leaf in positive_leaves(tree))
+    )
+    return compiled, slot_leaves, slot_terms, positive_slots, has_regex
+
+
+def _doc_allowed_fn(
+    barriers: Sequence[int],
 ) -> Callable[[int, int], bool] | None:
     if not barriers:
         return None
+    n_barriers = len(barriers)
+    bisect_right = bisect.bisect_right
 
-    def allowed(start: int, end: int, offset: int = offset) -> bool:
+    def allowed(start: int, end: int) -> bool:
         # No term, phrase, regex hit or NEAR stretch crosses a note barrier
-        # (spec 2.5); in segment coordinates, so shift by the segment start.
-        index = bisect.bisect_right(barriers, offset + start)
-        return index >= len(barriers) or barriers[index] >= offset + end
+        # (spec 2.5); spans are tested in normalized document coordinates.
+        index = bisect_right(barriers, start)
+        return index >= n_barriers or barriers[index] >= end
 
     return allowed
 
 
-def _probe_next_regex(
-    node: Node,
-    body: str,
-    allowed_fn: Callable[[int, int], bool] | None,
-    cache: dict[Leaf, list[tuple[int, int]]],
-) -> bool | Regex:
-    """Evaluate fast Term leaves and yield the next needed Regex left-to-right."""
-    if isinstance(node, Term):
-        if node not in cache:
-            cache[node] = leaf_spans(node, body, allowed_fn)
-        return bool(cache[node])
-    if isinstance(node, Regex):
-        if node not in cache:
-            return node
-        return bool(cache[node])
-    if isinstance(node, Not):
-        result = _probe_next_regex(node.child, body, allowed_fn, cache)
-        return result if isinstance(result, Regex) else not result
-    if isinstance(node, And):
+def _allowed_for_segment(
+    barriers: Sequence[int],
+    doc_allowed: Callable[[int, int], bool] | None,
+    seg_start: int,
+    seg_end: int,
+) -> Callable[[int, int], bool] | None:
+    """Return `doc_allowed` only if a barrier falls strictly inside the segment."""
+    if doc_allowed is None:
+        return None
+    index = bisect.bisect_right(barriers, seg_start)
+    if index < len(barriers) and barriers[index] < seg_end:
+        return doc_allowed
+    return None
+
+
+def _term_spans_in_segment(
+    doc_text: str,
+    term: str,
+    seg_start: int,
+    seg_end: int,
+    allowed: Callable[[int, int], bool] | None,
+) -> list[tuple[int, int]]:
+    """Find occurrences of `term` in `[seg_start, seg_end)` using document coords."""
+    found: list[tuple[int, int]] = []
+    term_len = len(term)
+    pos = doc_text.find(term, seg_start, seg_end)
+    if allowed is None or term_len <= 1:
+        while pos != -1:
+            found.append((pos, pos + term_len))
+            pos = doc_text.find(term, pos + 1, seg_end)
+    else:
+        while pos != -1:
+            end = pos + term_len
+            if allowed(pos, end):
+                found.append((pos, end))
+            pos = doc_text.find(term, pos + 1, seg_end)
+    return found
+
+
+class _SegmentState:
+    """Reusable per-segment slot cache; avoids closure and dict churn per segment."""
+
+    __slots__ = (
+        "doc_text",
+        "slot_leaves",
+        "slot_terms",
+        "_empty_slots",
+        "slots",
+        "seg_start",
+        "seg_end",
+        "allowed",
+        "body",
+    )
+
+    def __init__(
+        self,
+        doc_text: str,
+        slot_leaves: Sequence[Leaf],
+        slot_terms: Sequence[str | None],
+        n_slots: int,
+    ) -> None:
+        self.doc_text = doc_text
+        self.slot_leaves = slot_leaves
+        self.slot_terms = slot_terms
+        self._empty_slots: list[list[tuple[int, int]] | None] = [None] * n_slots
+        self.slots: list[list[tuple[int, int]] | None] = [None] * n_slots
+        self.seg_start = 0
+        self.seg_end = 0
+        self.allowed: Callable[[int, int], bool] | None = None
+        self.body: str | None = None
+
+    def reset(
+        self,
+        seg_start: int,
+        seg_end: int,
+        allowed: Callable[[int, int], bool] | None,
+    ) -> None:
+        self.seg_start = seg_start
+        self.seg_end = seg_end
+        self.allowed = allowed
+        self.body = None
+        self.slots[:] = self._empty_slots
+
+    def load_slots(
+        self,
+        seg_start: int,
+        seg_end: int,
+        allowed: Callable[[int, int], bool] | None,
+        seg_slots: list[list[tuple[int, int]] | None] | None,
+    ) -> None:
+        self.seg_start = seg_start
+        self.seg_end = seg_end
+        self.allowed = allowed
+        self.body = None
+        if seg_slots is None:
+            self.slots[:] = self._empty_slots
+        else:
+            self.slots = seg_slots
+
+    def spans(self, slot: int) -> list[tuple[int, int]]:
+        cached = self.slots[slot]
+        if cached is not None:
+            return cached
+        term = self.slot_terms[slot]
+        if term is not None:
+            found = _term_spans_in_segment(
+                self.doc_text, term, self.seg_start, self.seg_end, self.allowed
+            )
+        else:
+            body = self.body
+            if body is None:
+                body = self.doc_text[self.seg_start : self.seg_end]
+                self.body = body
+            leaf = self.slot_leaves[slot]
+            assert isinstance(leaf, Regex)
+            try:
+                raw = regex_worker.spans(leaf.pattern, body)
+            except (OSError, EOFError, TimeoutError, ValueError) as error:
+                raise QueryError(str(error)) from None
+            seg_start = self.seg_start
+            allowed = self.allowed
+            if allowed is None:
+                found = [(seg_start + s, seg_start + e) for s, e in raw]
+            else:
+                found = [
+                    (ds, de)
+                    for s, e in raw
+                    if allowed(ds := seg_start + s, de := seg_start + e)
+                ]
+        self.slots[slot] = found
+        return found
+
+
+def _eval_compiled(node: _SlotNode, state: _SegmentState) -> bool:
+    if isinstance(node, _SlotLeaf):
+        return bool(state.spans(node.slot))
+    if isinstance(node, _SlotNot):
+        return not _eval_compiled(node.child, state)
+    if isinstance(node, _SlotAnd):
         for child in node.children:
-            result = _probe_next_regex(child, body, allowed_fn, cache)
-            if isinstance(result, Regex):
-                return result
-            if not result:
+            if not _eval_compiled(child, state):
                 return False
         return True
-    if isinstance(node, Or):
+    if isinstance(node, _SlotOr):
         for child in node.children:
-            result = _probe_next_regex(child, body, allowed_fn, cache)
-            if isinstance(result, Regex):
-                return result
-            if result:
+            if _eval_compiled(child, state):
                 return True
         return False
-    left_res = _probe_next_regex(node.left, body, allowed_fn, cache)
-    if isinstance(left_res, Regex):
-        return left_res
-    if not left_res:
+    left = state.spans(node.left)
+    if not left:
         return False
-    right_res = _probe_next_regex(node.right, body, allowed_fn, cache)
-    if isinstance(right_res, Regex):
-        return right_res
-    if not right_res:
-        return False
-    return near_spans_match(cache[node.left], cache[node.right], node.dist, allowed_fn)
+    return near_spans_match(left, state.spans(node.right), node.dist, state.allowed)
 
 
-def _batch_leaf_into_caches(
+def _probe_next_regex_slot(
+    node: _SlotNode,
+    doc_text: str,
+    seg_start: int,
+    seg_end: int,
+    allowed: Callable[[int, int], bool] | None,
+    slot_terms: Sequence[str | None],
+    seg_slots: list[list[tuple[int, int]] | None],
+) -> int:
+    """Evaluate fast Term slots and yield the next needed Regex slot left-to-right.
+
+    Returns `_PROBE_TRUE`, `_PROBE_FALSE`, or a non-negative Regex slot index.
+    """
+    if isinstance(node, _SlotLeaf):
+        slot = node.slot
+        cached = seg_slots[slot]
+        if cached is not None:
+            return _PROBE_TRUE if cached else _PROBE_FALSE
+        term = slot_terms[slot]
+        if term is None:
+            return slot
+        found = _term_spans_in_segment(doc_text, term, seg_start, seg_end, allowed)
+        seg_slots[slot] = found
+        return _PROBE_TRUE if found else _PROBE_FALSE
+    if isinstance(node, _SlotNot):
+        res = _probe_next_regex_slot(
+            node.child, doc_text, seg_start, seg_end, allowed, slot_terms, seg_slots
+        )
+        if res >= 0:
+            return res
+        return _PROBE_FALSE if res == _PROBE_TRUE else _PROBE_TRUE
+    if isinstance(node, _SlotAnd):
+        for child in node.children:
+            res = _probe_next_regex_slot(
+                child, doc_text, seg_start, seg_end, allowed, slot_terms, seg_slots
+            )
+            if res >= 0:
+                return res
+            if res == _PROBE_FALSE:
+                return _PROBE_FALSE
+        return _PROBE_TRUE
+    if isinstance(node, _SlotOr):
+        for child in node.children:
+            res = _probe_next_regex_slot(
+                child, doc_text, seg_start, seg_end, allowed, slot_terms, seg_slots
+            )
+            if res >= 0:
+                return res
+            if res == _PROBE_TRUE:
+                return _PROBE_TRUE
+        return _PROBE_FALSE
+    left_slot = node.left
+    left_spans = seg_slots[left_slot]
+    if left_spans is None:
+        left_term = slot_terms[left_slot]
+        if left_term is None:
+            return left_slot
+        left_spans = _term_spans_in_segment(
+            doc_text, left_term, seg_start, seg_end, allowed
+        )
+        seg_slots[left_slot] = left_spans
+    if not left_spans:
+        return _PROBE_FALSE
+    right_slot = node.right
+    right_spans = seg_slots[right_slot]
+    if right_spans is None:
+        right_term = slot_terms[right_slot]
+        if right_term is None:
+            return right_slot
+        right_spans = _term_spans_in_segment(
+            doc_text, right_term, seg_start, seg_end, allowed
+        )
+        seg_slots[right_slot] = right_spans
+    if not right_spans:
+        return _PROBE_FALSE
+    return (
+        _PROBE_TRUE
+        if near_spans_match(left_spans, right_spans, node.dist, allowed)
+        else _PROBE_FALSE
+    )
+
+
+def _batch_slot_into_caches(
+    slot: int,
     leaf: Regex,
     indices: Sequence[int],
-    text: NormalizedText,
+    doc_text: str,
     segments: Sequence[seg.Segment],
-    allowed_fns: Sequence[Callable[[int, int], bool] | None],
-    caches: dict[int, dict[Leaf, list[tuple[int, int]]]],
+    barriers: Sequence[int],
+    doc_allowed: Callable[[int, int], bool] | None,
+    caches: dict[int, list[list[tuple[int, int]] | None]],
+    n_slots: int,
     checkpoint: Checkpoint,
 ) -> None:
-    bodies = [text.text[segments[i].start : segments[i].end] for i in indices]
+    bodies = [doc_text[segments[i].start : segments[i].end] for i in indices]
     try:
         batch = regex_worker.spans_batch(leaf.pattern, bodies, checkpoint=checkpoint)
     except InterruptedError:
@@ -281,12 +630,180 @@ def _batch_leaf_into_caches(
     except (OSError, EOFError, TimeoutError, ValueError) as error:
         raise QueryError(str(error)) from None
     for idx, raw in zip(indices, batch, strict=True):
-        allowed_fn = allowed_fns[idx]
-        caches.setdefault(idx, {})[leaf] = (
-            [span for span in raw if allowed_fn(span[0], span[1])]
-            if allowed_fn is not None
-            else raw
+        seg_item = segments[idx]
+        seg_start = seg_item.start
+        seg_allowed = _allowed_for_segment(
+            barriers, doc_allowed, seg_start, seg_item.end
         )
+        seg_slots = caches.get(idx)
+        if seg_slots is None:
+            seg_slots = [None] * n_slots
+            caches[idx] = seg_slots
+        if seg_allowed is None:
+            seg_slots[slot] = [(seg_start + s, seg_start + e) for s, e in raw]
+        else:
+            seg_slots[slot] = [
+                (ds, de)
+                for s, e in raw
+                if seg_allowed(ds := seg_start + s, de := seg_start + e)
+            ]
+
+
+def _identity_pos(pos: int) -> int:
+    return pos
+
+
+def _source_mappers(
+    normalized: NormalizedText,
+) -> tuple[bool, Callable[[int], int], Callable[[int], int]]:
+    """Hoist `src_start`/`src_end` dispatch once per `search_text` call."""
+    if normalized._identity_spans:
+        return True, _identity_pos, _identity_pos
+    text_len = len(normalized.text)
+    runs = normalized._run_spans
+    if runs is not None:
+        norm_starts = runs._norm_starts
+        src_starts = runs._src_starts
+        runs_len = runs._length
+        if len(norm_starts) == 1:
+            offset = src_starts[0]
+            if offset == 0:
+                return True, _identity_pos, _identity_pos
+
+            def shift(pos: int, _offset: int = offset) -> int:
+                return pos + _offset
+
+            return False, shift, shift
+        end_fallback = src_starts[-1] + (runs_len - norm_starts[-1]) if runs_len else 0
+        start_fallback = src_starts[0] if runs_len else 0
+        bisect_right = bisect.bisect_right
+
+        def run_src_start(pos: int) -> int:
+            if pos < text_len:
+                run = bisect_right(norm_starts, pos) - 1
+                return src_starts[run] + (pos - norm_starts[run])
+            return end_fallback
+
+        def run_src_end(pos: int) -> int:
+            if pos > 0:
+                p1 = pos - 1
+                run = bisect_right(norm_starts, p1) - 1
+                return src_starts[run] + (p1 - norm_starts[run]) + 1
+            return start_fallback
+
+        return False, run_src_start, run_src_end
+    starts = normalized._unit_starts
+    if starts is not None:
+        end_fallback = starts[-1] + 1 if starts else 0
+        start_fallback = starts[0] if starts else 0
+
+        def unit_src_start(pos: int) -> int:
+            return starts[pos] if pos < text_len else end_fallback
+
+        def unit_src_end(pos: int) -> int:
+            return starts[pos - 1] + 1 if pos > 0 else start_fallback
+
+        return False, unit_src_start, unit_src_end
+    spans = normalized.spans
+    end_fallback = spans[-1][1] if spans else 0
+    start_fallback = spans[0][0] if spans else 0
+
+    def general_src_start(pos: int) -> int:
+        return spans[pos][0] if pos < text_len else end_fallback
+
+    def general_src_end(pos: int) -> int:
+        return spans[pos - 1][1] if pos > 0 else start_fallback
+
+    return False, general_src_start, general_src_end
+
+
+def _full_record(
+    query: str,
+    text: LocalText,
+    normalized: NormalizedText,
+    mode: str,
+    segment: seg.Segment,
+    warned: bool,
+    found: Sequence[tuple[int, int]],
+) -> dict[str, Any]:
+    # Spec 3.5 applies to the grading of word-search records as well.
+    graded = seg.effective(segment) if warned else segment
+    src = normalized.src_span(segment.start, segment.end)
+    return {
+        "schema": "cpe.occurrence/1",
+        "result_id": "",
+        "kind": "occurrence",
+        "query": query,
+        "source": "local",
+        "text_id": text.text_id,
+        "mode": mode,
+        "segment": {
+            "norm": [segment.start, segment.end],
+            "src": [src.start, src.end],
+            "src_deleted": [list(span) for span in src.deleted],
+            "boundary_start": segment.boundary_start,
+            "boundary_end": segment.boundary_end,
+        },
+        "evidence": seg.evidence(graded, text.range),
+        "context_status": seg.context_status(graded),
+        "grade": "record_candidate",
+        "editorial_boundaries": "editorial"
+        in (segment.boundary_start, segment.boundary_end),
+        "long_segment_warning": warned,
+        "hits": [_hit(normalized, start, end) for start, end in found],
+        "review_status": "unreviewed",
+    }
+
+
+@overload
+def search_text(
+    tree: Node,
+    query: str,
+    text: LocalText,
+    normalized: NormalizedText,
+    settings: Settings,
+    mode: str = "sentence",
+    checkpoint: Checkpoint = None,
+    segments: Sequence[seg.Segment] | None = None,
+    *,
+    segment_starts: Sequence[int] | None = None,
+    warn_long: bool | None = None,
+    display_only: Literal[False] = False,
+) -> list[dict[str, Any]]: ...
+
+
+@overload
+def search_text(
+    tree: Node,
+    query: str,
+    text: LocalText,
+    normalized: NormalizedText,
+    settings: Settings,
+    mode: str = "sentence",
+    checkpoint: Checkpoint = None,
+    segments: Sequence[seg.Segment] | None = None,
+    *,
+    segment_starts: Sequence[int] | None = None,
+    warn_long: bool | None = None,
+    display_only: Literal[True],
+) -> list[DisplayOccurrence]: ...
+
+
+@overload
+def search_text(
+    tree: Node,
+    query: str,
+    text: LocalText,
+    normalized: NormalizedText,
+    settings: Settings,
+    mode: str = "sentence",
+    checkpoint: Checkpoint = None,
+    segments: Sequence[seg.Segment] | None = None,
+    *,
+    segment_starts: Sequence[int] | None = None,
+    warn_long: bool | None = None,
+    display_only: bool,
+) -> list[dict[str, Any]] | list[DisplayOccurrence]: ...
 
 
 def search_text(
@@ -299,180 +816,335 @@ def search_text(
     checkpoint: Checkpoint = None,
     segments: Sequence[seg.Segment] | None = None,
     *,
+    segment_starts: Sequence[int] | None = None,
     warn_long: bool | None = None,
     display_only: bool = False,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any]] | list[DisplayOccurrence]:
     """One record per segment of `text` that satisfies the query (spec 14.2).
 
     `segments`, when given, must be `_segments(text, normalized, settings, mode)`;
     a caller that already split the text passes it to avoid splitting twice.
-    `warn_long`, when given, is the caller's already-computed
+    `segment_starts`, when given alongside `segments`, must be the parallel
+    sequence of `segment.start` offsets so segment skipping bisects integers
+    directly. `warn_long`, when given, is the caller's already-computed
     `long_warning(segments, settings)` result, so the segments are not rescanned.
     """
     if segments is None:
         segments = _segments(text, normalized, settings, mode)
-    warned = long_warning(segments, settings) if warn_long is None else warn_long
-    barriers = normalized.sorted_barriers
-    leaves = positive_leaves(tree)
-    regex_leaves = _collect_regex_leaves(tree)
-    use_batch = (
-        bool(segments)
-        and bool(regex_leaves)
-        and regex_worker.spans is regex_worker._ORIG_SPANS
+        segment_starts = None
+    warned = (
+        False
+        if display_only
+        else (long_warning(segments, settings) if warn_long is None else warn_long)
     )
-    allowed_fns: list[Callable[[int, int], bool] | None] = []
-    caches: dict[int, dict[Leaf, list[tuple[int, int]]]] = {}
+    barriers = normalized.sorted_barriers
+    doc_allowed = _doc_allowed_fn(barriers)
+    doc_text = normalized.text
+    text_id = text.text_id
+
+    if isinstance(tree, Term):
+        term = tree.text
+        term_needs_barrier = doc_allowed is not None and len(term) > 1
+        term_visited = seg.containing(
+            doc_text, (term,), segments, checkpoint, starts=segment_starts
+        )
+        if display_only:
+            identity_spans, to_src_start, to_src_end = _source_mappers(normalized)
+            display_records: list[DisplayOccurrence] = []
+            for seg_index in term_visited:
+                segment = segments[seg_index]
+                if checkpoint:
+                    checkpoint()
+                seg_start = segment.start
+                seg_end = segment.end
+                seg_allowed = (
+                    _allowed_for_segment(barriers, doc_allowed, seg_start, seg_end)
+                    if term_needs_barrier
+                    else None
+                )
+                found = _term_spans_in_segment(
+                    doc_text, term, seg_start, seg_end, seg_allowed
+                )
+                if not found:
+                    continue
+                if identity_spans:
+                    display_records.append(
+                        DisplayOccurrence(
+                            text_id,
+                            seg_start,
+                            seg_end,
+                            seg_start,
+                            seg_end,
+                            segment.boundary_start,
+                            segment.boundary_end,
+                            tuple(found),
+                        )
+                    )
+                else:
+                    if len(found) == 1:
+                        a, b = found[0]
+                        hit_src: tuple[tuple[int, int], ...] = (
+                            (to_src_start(a), to_src_end(b)),
+                        )
+                    else:
+                        hit_src = tuple(
+                            [(to_src_start(a), to_src_end(b)) for a, b in found]
+                        )
+                    display_records.append(
+                        DisplayOccurrence(
+                            text_id,
+                            seg_start,
+                            seg_end,
+                            to_src_start(seg_start),
+                            to_src_end(seg_end),
+                            segment.boundary_start,
+                            segment.boundary_end,
+                            hit_src,
+                        )
+                    )
+            return display_records
+        full_records: list[dict[str, Any]] = []
+        for seg_index in term_visited:
+            segment = segments[seg_index]
+            if checkpoint:
+                checkpoint()
+            seg_start = segment.start
+            seg_end = segment.end
+            seg_allowed = (
+                _allowed_for_segment(barriers, doc_allowed, seg_start, seg_end)
+                if term_needs_barrier
+                else None
+            )
+            found = _term_spans_in_segment(
+                doc_text, term, seg_start, seg_end, seg_allowed
+            )
+            if not found:
+                continue
+            full_records.append(
+                _full_record(query, text, normalized, mode, segment, warned, found)
+            )
+        return full_records
+
+    compiled, slot_leaves, slot_terms, positive_slots, has_regex = _compile_query(tree)
+    n_slots = len(slot_leaves)
+    single_positive_term = (
+        len(positive_slots) == 1 and slot_terms[positive_slots[0]] is not None
+    )
+    use_batch = (
+        bool(segments) and has_regex and regex_worker.spans is regex_worker._ORIG_SPANS
+    )
+    caches: dict[int, list[list[tuple[int, int]] | None]] = {}
     outcomes: list[bool | None] = []
     if use_batch:
         # Demand-driven waves preserve left-to-right boolean short-circuiting so
         # regexes never run on segments already ruled out by cheaper leaves.
-        allowed_fns = [
-            _segment_allowed(barriers, segment.start) for segment in segments
-        ]
         outcomes = [None] * len(segments)
         active = list(range(len(segments)))
         while active:
-            pending: dict[Regex, list[int]] = {}
+            pending: dict[int, list[int]] = {}
             for seg_index in active:
                 if checkpoint:
                     checkpoint()
                 segment = segments[seg_index]
-                body = normalized.text[segment.start : segment.end]
-                seg_cache = caches.setdefault(seg_index, {})
-                probed = _probe_next_regex(
-                    tree, body, allowed_fns[seg_index], seg_cache
+                seg_start = segment.start
+                seg_end = segment.end
+                seg_allowed = _allowed_for_segment(
+                    barriers, doc_allowed, seg_start, seg_end
                 )
-                if isinstance(probed, Regex):
+                seg_slots = caches.get(seg_index)
+                if seg_slots is None:
+                    seg_slots = [None] * n_slots
+                    caches[seg_index] = seg_slots
+                probed = _probe_next_regex_slot(
+                    compiled,
+                    doc_text,
+                    seg_start,
+                    seg_end,
+                    seg_allowed,
+                    slot_terms,
+                    seg_slots,
+                )
+                if probed >= 0:
                     pending.setdefault(probed, []).append(seg_index)
                 else:
-                    outcomes[seg_index] = probed
-                    if not probed:
+                    matched = probed == _PROBE_TRUE
+                    outcomes[seg_index] = matched
+                    if not matched:
                         caches.pop(seg_index, None)
             if not pending:
                 break
-            for leaf, indices in pending.items():
-                _batch_leaf_into_caches(
-                    leaf, indices, normalized, segments, allowed_fns, caches, checkpoint
+            for slot, indices in pending.items():
+                leaf = slot_leaves[slot]
+                assert isinstance(leaf, Regex)
+                _batch_slot_into_caches(
+                    slot,
+                    leaf,
+                    indices,
+                    doc_text,
+                    segments,
+                    barriers,
+                    doc_allowed,
+                    caches,
+                    n_slots,
+                    checkpoint,
                 )
             active = sorted(idx for indices in pending.values() for idx in indices)
-        for highlight_leaf in leaves:
-            if isinstance(highlight_leaf, Regex):
+        for slot in positive_slots:
+            if slot_terms[slot] is None:
+                leaf = slot_leaves[slot]
+                assert isinstance(leaf, Regex)
                 missing = [
                     idx
                     for idx, matched in enumerate(outcomes)
-                    if matched and highlight_leaf not in caches.get(idx, ())
+                    if matched
+                    and (
+                        (seg_cache := caches.get(idx)) is None
+                        or seg_cache[slot] is None
+                    )
                 ]
                 if missing:
-                    _batch_leaf_into_caches(
-                        highlight_leaf,
+                    _batch_slot_into_caches(
+                        slot,
+                        leaf,
                         missing,
-                        normalized,
+                        doc_text,
                         segments,
-                        allowed_fns,
+                        barriers,
+                        doc_allowed,
                         caches,
+                        n_slots,
                         checkpoint,
                     )
 
     # Only a regex-free query skips segments: evaluating a regex can raise (a
     # worker timeout or failure), and skipping its segments would turn that
     # error into an empty result.
-    required = None if regex_leaves else _required_terms(tree)
-    visited = (
-        range(len(segments))
-        if required is None
-        else seg.containing(normalized.text, required, segments, checkpoint)
-    )
-    records: list[dict[str, Any]] = []
+    required_groups = () if has_regex else _required_term_groups(tree)
+    visited: Iterable[int]
+    if not required_groups:
+        visited = range(len(segments))
+    elif len(required_groups) == 1:
+        visited = seg.containing(
+            doc_text,
+            required_groups[0],
+            segments,
+            checkpoint,
+            starts=segment_starts,
+        )
+    else:
+        visited = seg.containing_all(
+            doc_text,
+            required_groups,
+            segments,
+            checkpoint,
+            starts=segment_starts,
+        )
+    state = _SegmentState(doc_text, slot_leaves, slot_terms, n_slots)
+    if display_only:
+        identity_spans, to_src_start, to_src_end = _source_mappers(normalized)
+        display_records = []
+        for seg_index in visited:
+            segment = segments[seg_index]
+            if checkpoint:
+                checkpoint()
+            seg_start = segment.start
+            seg_end = segment.end
+            seg_allowed = _allowed_for_segment(
+                barriers, doc_allowed, seg_start, seg_end
+            )
+            if use_batch:
+                if not outcomes[seg_index]:
+                    continue
+                state.load_slots(
+                    seg_start, seg_end, seg_allowed, caches.pop(seg_index, None)
+                )
+            else:
+                state.reset(seg_start, seg_end, seg_allowed)
+                if not _eval_compiled(compiled, state):
+                    continue
+            if not positive_slots:
+                found = []
+            elif single_positive_term:
+                found = state.spans(positive_slots[0])
+            elif len(positive_slots) == 1:
+                raw_spans = state.spans(positive_slots[0])
+                found = raw_spans if len(raw_spans) <= 1 else sorted(set(raw_spans))
+            else:
+                span_set: set[tuple[int, int]] = set()
+                for slot in positive_slots:
+                    span_set.update(state.spans(slot))
+                found = sorted(span_set)
+            if identity_spans:
+                display_records.append(
+                    DisplayOccurrence(
+                        text_id,
+                        seg_start,
+                        seg_end,
+                        seg_start,
+                        seg_end,
+                        segment.boundary_start,
+                        segment.boundary_end,
+                        tuple(found),
+                    )
+                )
+            else:
+                if not found:
+                    hit_src = ()
+                elif len(found) == 1:
+                    a, b = found[0]
+                    hit_src = ((to_src_start(a), to_src_end(b)),)
+                else:
+                    hit_src = tuple(
+                        [(to_src_start(a), to_src_end(b)) for a, b in found]
+                    )
+                display_records.append(
+                    DisplayOccurrence(
+                        text_id,
+                        seg_start,
+                        seg_end,
+                        to_src_start(seg_start),
+                        to_src_end(seg_end),
+                        segment.boundary_start,
+                        segment.boundary_end,
+                        hit_src,
+                    )
+                )
+        return display_records
+
+    full_records = []
     for seg_index in visited:
         segment = segments[seg_index]
         if checkpoint:
             checkpoint()
+        seg_start = segment.start
+        seg_end = segment.end
+        seg_allowed = _allowed_for_segment(barriers, doc_allowed, seg_start, seg_end)
         if use_batch:
             if not outcomes[seg_index]:
                 continue
-            allowed_fn = allowed_fns[seg_index]
-            span_cache = caches.pop(seg_index, {})
-        else:
-            allowed_fn = _segment_allowed(barriers, segment.start)
-            span_cache = {}
-        body = normalized.text[segment.start : segment.end]
-
-        def find_spans(
-            leaf: Leaf,
-            *,
-            _body: str = body,
-            _allowed: Callable[[int, int], bool] | None = allowed_fn,
-            _cache: dict[Leaf, list[tuple[int, int]]] = span_cache,
-        ) -> list[tuple[int, int]]:
-            cached = _cache.get(leaf)
-            if cached is None:
-                cached = leaf_spans(leaf, _body, _allowed)
-                _cache[leaf] = cached
-            return cached
-
-        if not use_batch and not evaluate(
-            tree, body, allowed_fn, find_spans=find_spans
-        ):
-            continue
-        found = sorted(
-            {
-                (segment.start + start, segment.start + end)
-                for leaf in leaves
-                for start, end in find_spans(leaf)
-            }
-        )
-        if display_only:
-            # Rendering only needs outer source coordinates, not deletion
-            # provenance, grades or joined notes for each individual hit.
-            records.append(
-                {
-                    "text_id": text.text_id,
-                    "segment": {
-                        "norm": [segment.start, segment.end],
-                        "src": [
-                            normalized.src_start(segment.start),
-                            normalized.src_end(segment.end),
-                        ],
-                        "boundary_start": segment.boundary_start,
-                        "boundary_end": segment.boundary_end,
-                    },
-                    "hits": [
-                        {"src": [normalized.src_start(a), normalized.src_end(b)]}
-                        for a, b in found
-                    ],
-                }
+            state.load_slots(
+                seg_start, seg_end, seg_allowed, caches.pop(seg_index, None)
             )
-            continue
-        # Spec 3.5 applies to the grading of word-search records as well.
-        graded = seg.effective(segment) if warned else segment
-        src = normalized.src_span(segment.start, segment.end)
-        records.append(
-            {
-                "schema": "cpe.occurrence/1",
-                "result_id": "",
-                "kind": "occurrence",
-                "query": query,
-                "source": "local",
-                "text_id": text.text_id,
-                "mode": mode,
-                "segment": {
-                    "norm": [segment.start, segment.end],
-                    "src": [src.start, src.end],
-                    "src_deleted": [list(span) for span in src.deleted],
-                    "boundary_start": segment.boundary_start,
-                    "boundary_end": segment.boundary_end,
-                },
-                "evidence": seg.evidence(graded, text.range),
-                "context_status": seg.context_status(graded),
-                "grade": "record_candidate",
-                "editorial_boundaries": "editorial"
-                in (segment.boundary_start, segment.boundary_end),
-                "long_segment_warning": warned,
-                "hits": [_hit(normalized, start, end) for start, end in found],
-                "review_status": "unreviewed",
-            }
+        else:
+            state.reset(seg_start, seg_end, seg_allowed)
+            if not _eval_compiled(compiled, state):
+                continue
+        if not positive_slots:
+            found = []
+        elif single_positive_term:
+            found = state.spans(positive_slots[0])
+        elif len(positive_slots) == 1:
+            raw_spans = state.spans(positive_slots[0])
+            found = raw_spans if len(raw_spans) <= 1 else sorted(set(raw_spans))
+        else:
+            span_set = set()
+            for slot in positive_slots:
+                span_set.update(state.spans(slot))
+            found = sorted(span_set)
+        full_records.append(
+            _full_record(query, text, normalized, mode, segment, warned, found)
         )
-    return records
+    return full_records
 
 
 def _hit(normalized: NormalizedText, start: int, end: int) -> dict[str, Any]:
@@ -558,6 +1230,7 @@ def search_files(
             if mode == "sentence"
             else _segments(text, normalized, settings, mode)
         )
+        segment_starts = view.starts if mode == "sentence" else None
         warn = long_warning(segments, settings)
         if warn:
             warnings.append(text.text_id)
@@ -570,6 +1243,7 @@ def search_files(
                 settings,
                 mode,
                 segments=segments,
+                segment_starts=segment_starts,
                 warn_long=warn,
             )
         )
@@ -664,26 +1338,43 @@ def csv_row(
 
 
 def occurrence_display(
-    record: dict[str, Any], view: TextView
+    record: dict[str, Any] | DisplayOccurrence, view: TextView
 ) -> tuple[str, str, str, ContextEdges]:
     """Render a word hit with the context flags from the same source bounds."""
     reference, gone = view.reference, view.hidden
-    start, end = record["segment"]["src"]
     marks: list[tuple[int, int, str, str]] = []
-    for hit in record["hits"]:
-        s, e = hit["src"]
-        # Spec 14.2: touching spans share one bracket, unlike the match CSV (11).
-        if marks and s <= marks[-1][1]:
-            prev_s, prev_e, opening, closing = marks[-1]
-            if e > prev_e:
-                marks[-1] = (prev_s, e, opening, closing)
-        else:
-            marks.append((s, e, "【", "】"))
+    if isinstance(record, DisplayOccurrence):
+        start, end = record.src_start, record.src_end
+        norm_start, norm_end = record.norm_start, record.norm_end
+        boundary_start = record.boundary_start
+        boundary_end = record.boundary_end
+        for s, e in record.hit_src_spans:
+            # Spec 14.2: touching spans share one bracket, unlike the match CSV (11).
+            if marks and s <= marks[-1][1]:
+                prev_s, prev_e, opening, closing = marks[-1]
+                if e > prev_e:
+                    marks[-1] = (prev_s, e, opening, closing)
+            else:
+                marks.append((s, e, "【", "】"))
+    else:
+        seg_info = record["segment"]
+        start, end = seg_info["src"]
+        norm_start, norm_end = seg_info["norm"]
+        boundary_start = seg_info["boundary_start"]
+        boundary_end = seg_info["boundary_end"]
+        for hit in record["hits"]:
+            s, e = hit["src"]
+            # Spec 14.2: touching spans share one bracket, unlike the match CSV (11).
+            if marks and s <= marks[-1][1]:
+                prev_s, prev_e, opening, closing = marks[-1]
+                if e > prev_e:
+                    marks[-1] = (prev_s, e, opening, closing)
+            else:
+                marks.append((s, e, "【", "】"))
     text = render_marked(reference, start, end, marks, gone)
-    norm_start, norm_end = record["segment"]["norm"]
     before, after, edges = context_with_edges(view, norm_start, norm_end, start, end)
-    if record["segment"]["boundary_start"] == "truncated":
+    if boundary_start == "truncated":
         text = "…" + text
-    if record["segment"]["boundary_end"] == "truncated":
+    if boundary_end == "truncated":
         text = text + "…"
     return before, text, after, edges

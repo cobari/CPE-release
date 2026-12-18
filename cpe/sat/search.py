@@ -15,14 +15,15 @@ from __future__ import annotations
 
 import html
 import re
-import threading
 import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from cpe.http import RateLimitedSession, open_url
+from cpe.html_tree import replace_html_tag, strip_html_tags
+from cpe.http import RateLimitedSearchClient, has_unsafe_query_chars
+from cpe.http import open_url as open_url
 
 BASE = "https://21dzk.l.u-tokyo.ac.jp/SAT/"
 SEARCH_URL = BASE + "ddb-sat2.php"
@@ -33,15 +34,15 @@ MAX_QUERY = 100
 AGENT = "classic-pattern-explorer (research tool; personal non-commercial use)"
 
 Transport = Callable[[urllib.request.Request, float], bytes]
-_TAG = re.compile(r"<[^>]+>")
-_IMG = re.compile(r"<img\b[^>]*>", re.I)
-_TOTAL = re.compile(r'name="totalHits"[^>]*>\s*(\d+)\s+hits?')
+_TOTAL_MARKER = 'name="totalHits"'
+_TOTAL_VALUE = re.compile(r"\s*([0-9]+)\s+hits?")
+_COUNT_INT = re.compile(r"(?:0|[1-9][0-9]*)")
 _NUMBER = re.compile(r"[0-9A-Za-z]{1,10}\Z")
 _USEID = re.compile(r"[0-9A-Za-z_,]{1,64}\Z")
 _NUMBER_MARKER = re.compile(r"\(No\.\s*([0-9A-Za-z]+)\)")
 _SHOW_LINK = re.compile(
     r'<a href="(?P<href>[^"]+)">\[show\]</a>\s*'
-    r"\((?P<hits>\d+)\s+hits?\)\s*\Z"
+    r"\((?P<hits>[0-9]+)\s+hits?\)\s*\Z"
 )
 
 
@@ -54,12 +55,9 @@ class SatCapReached(RuntimeError):
 
 
 def _count(value: str) -> int:
-    if len(value) > 1000:
+    if len(value) > 1000 or not _COUNT_INT.fullmatch(value):
         raise SatError("search_layout")
-    try:
-        return int(value)
-    except ValueError:
-        raise SatError("search_layout") from None
+    return int(value)
 
 
 @dataclass(frozen=True)
@@ -83,13 +81,15 @@ class Fetched:
 
 
 def _clean(raw: str) -> str:
-    return html.unescape(_TAG.sub("", raw)).strip()
+    return html.unescape(strip_html_tags(raw)).strip()
 
 
 def _snippet(raw: str) -> tuple[str, int, bool]:
     """Snippet text, with image-only glyphs kept as an explicit placeholder."""
-    glyphs = len(_IMG.findall(raw))
-    value = _clean(_IMG.sub("□", raw))
+    replaced, glyphs = replace_html_tag(
+        raw, "img", "□", allow_closing=False, ignore_case=True
+    )
+    value = _clean(replaced)
     truncated = len(value) > MAX_SNIPPET
     if truncated:
         value = value[: MAX_SNIPPET - 1] + "…"
@@ -124,6 +124,19 @@ def _detail_url(raw: str) -> str | None:
     )
 
 
+def _parse_total(text: str) -> int:
+    pos = 0
+    while (marker := text.find(_TOTAL_MARKER, pos)) >= 0:
+        gt = text.find(">", marker + len(_TOTAL_MARKER))
+        if gt < 0:
+            break
+        match = _TOTAL_VALUE.match(text, gt + 1)
+        if match is not None:
+            return _count(match.group(1))
+        pos = gt + 1
+    raise SatError("search_layout")
+
+
 def parse(raw: bytes) -> Fetched:
     """The first result group, validated field by field; drift fails closed."""
     if len(raw) > MAX_RESPONSE_BYTES:
@@ -132,10 +145,7 @@ def parse(raw: bytes) -> Fetched:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         raise SatError("search_layout") from None
-    total_match = _TOTAL.search(text)
-    if total_match is None:
-        raise SatError("search_layout")
-    total = _count(total_match.group(1))
+    total = _parse_total(text)
     marker = text.find("mode=detail")
     if marker < 0:
         if total == 0:
@@ -192,8 +202,15 @@ def parse(raw: bytes) -> Fetched:
     return Fetched(total, tuple(items))
 
 
-class SatClient:
+class SatClient(RateLimitedSearchClient):
     """One-query client with request spacing and a session cap."""
+
+    _user_agent = AGENT
+    _max_bytes = MAX_RESPONSE_BYTES
+    _cap_error = SatCapReached
+    _transport_error = SatError
+    _allowed_hosts = ("21dzk.l.u-tokyo.ac.jp",)
+    _require_https = True
 
     def __init__(
         self,
@@ -204,63 +221,20 @@ class SatClient:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.transport = transport
-        self._lock = threading.Lock()
-        self._session = RateLimitedSession(
-            user_agent=AGENT,
-            max_bytes=MAX_RESPONSE_BYTES,
-            cap_error=SatCapReached,
-            transport_error=SatError,
-            transport=transport,
+        self._init_session(
+            transport,
             min_interval=min_interval,
             max_calls=max_calls,
             timeout=timeout,
             clock=clock,
             sleep=sleep,
-            lock=self._lock,
-        )
-        self.min_interval = self._session.min_interval
-        self.max_calls = max_calls
-        self.timeout = timeout
-        self.clock = clock
-        self.sleep = sleep
-
-    @property
-    def calls(self) -> int:
-        return self._session.calls
-
-    @calls.setter
-    def calls(self, value: int) -> None:
-        self._session.calls = value
-
-    def _send(
-        self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
-    ) -> bytes:
-        return self._session.send(
-            request,
-            open_response=lambda req, timeout: open_url(
-                req,
-                timeout=timeout,
-                allowed_hosts=("21dzk.l.u-tokyo.ac.jp",),
-                require_https=True,
-            ),
-            checkpoint=checkpoint,
-            lock=self._lock,
-            transport=self.transport,
         )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None
     ) -> Fetched:
         """One user query; only the first result group is read."""
-        if (
-            not term
-            or len(term) > MAX_QUERY
-            or any(
-                ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF or ord(char) == 0x7F
-                for char in term
-            )
-        ):
+        if not term or len(term) > MAX_QUERY or has_unsafe_query_chars(term):
             raise SatError("search_query")
         url = (
             SEARCH_URL

@@ -192,6 +192,10 @@ function applyCatalog() {
   updateExternal();
   updateLanguageList();
   updateSortStatus();
+  const startupBox = typeof document.getElementById === "function" ? document.getElementById("startup-error") : null;
+  if (startupBox && !startupBox.classList.contains("is-inactive")) {
+    setLiveStatusText(document.getElementById("startup-error-text"), t("error.start_failed"));
+  }
   refreshSourceGuide();
   placeSourceGuide();
 }
@@ -765,22 +769,36 @@ document.getElementById("ctp-import").addEventListener("click", async () => {
 });
 
 // Preview tokens identify downloaded text; job IDs identify cancellable work.
-function setLiveStatusText(el, nextText, { reannounce = false } = {}) {
+function setLiveStatusText(el, nextText, { reannounce = false, defer = false } = {}) {
   if (!el) return;
   const text = String(nextText ?? "");
-  if (!reannounce) {
-    if (el.textContent !== text) el.textContent = text;
-    return;
-  }
-  if (el.textContent === text && text) {
-    el.textContent = "";
-    if (typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => { el.textContent = text; });
+  const seq = (el._liveStatusSeq || 0) + 1;
+  el._liveStatusSeq = seq;
+  const applyText = () => {
+    if (el._liveStatusSeq !== seq) return;
+    if (el.dataset) delete el.dataset.livePending;
+    if (!reannounce) {
+      if (el.textContent !== text) el.textContent = text;
+      return;
+    }
+    if (el.textContent === text && text) {
+      el.textContent = "";
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => {
+          if (el._liveStatusSeq === seq) el.textContent = text;
+        });
+      } else {
+        el.textContent = text;
+      }
     } else {
       el.textContent = text;
     }
+  };
+  if (defer && text && typeof requestAnimationFrame === "function") {
+    if (el.dataset) el.dataset.livePending = "1";
+    requestAnimationFrame(applyText);
   } else {
-    el.textContent = text;
+    applyText();
   }
 }
 function handoffDisabledControlFocus(control, willDisable, ...fallbacks) {
@@ -817,12 +835,14 @@ function showRiseError(answer, retryCallback) {
   const errEl = document.getElementById("external-rise-error");
   const retryBtn = document.getElementById("external-rise-retry");
   if (!stateEl || !errEl) return;
-  errEl.textContent = errorText(answer.error, answer);
   if (retryBtn) {
     retryBtn.classList.remove("is-hidden");
     riseRetryAction = retryCallback;
   }
-  stateEl.classList.remove("is-hidden");
+  stateEl.classList.remove("is-inactive");
+  const msg = errorText(answer.error, answer);
+  if (typeof setLiveStatusText === "function") setLiveStatusText(errEl, msg, { reannounce: Boolean(msg) });
+  else errEl.textContent = msg;
   riseState.alert = "error";
 }
 function showRiseEmpty(i18nKey) {
@@ -830,9 +850,11 @@ function showRiseEmpty(i18nKey) {
   const errEl = document.getElementById("external-rise-error");
   const retryBtn = document.getElementById("external-rise-retry");
   if (!stateEl || !errEl) return;
-  errEl.textContent = t(i18nKey);
   if (retryBtn) retryBtn.classList.add("is-hidden");
-  stateEl.classList.remove("is-hidden");
+  stateEl.classList.remove("is-inactive");
+  const msg = t(i18nKey);
+  if (typeof setLiveStatusText === "function") setLiveStatusText(errEl, msg, { reannounce: Boolean(msg) });
+  else errEl.textContent = msg;
   const status = document.getElementById("external-status");
   if (status) {
     status.classList.remove("is-error");
@@ -844,10 +866,13 @@ function showRiseEmpty(i18nKey) {
 function hideRiseError() {
   const stateEl = document.getElementById("external-rise-state");
   const errEl = document.getElementById("external-rise-error");
-  if (stateEl) stateEl.classList.add("is-hidden");
+  if (stateEl) stateEl.classList.add("is-inactive");
   // A successful retry must not leave the previous message in the hidden
   // error element; the next failure sets its own text via showRiseError.
-  if (errEl) errEl.textContent = "";
+  if (errEl) {
+    if (typeof setLiveStatusText === "function") setLiveStatusText(errEl, "");
+    else errEl.textContent = "";
+  }
   const status = document.getElementById("external-status");
   if (status) {
     status.classList.remove("is-error");
@@ -1238,7 +1263,7 @@ function clearExternalPreview() {
   updateExternal();
 }
 async function showExternalUnit() {
-  if (!external.units.length) return;
+  if (!external.units.length) return true;
   const view = ++external.view;
   const sourceLink = document.getElementById("external-source");
   document.getElementById("external-text").value = "";
@@ -1246,16 +1271,23 @@ async function showExternalUnit() {
   sourceLink.classList.add("is-hidden");
   try {
     const answer = await api().external_unit(external.token, document.getElementById("external-unit").value);
-    if (view !== external.view) return;
-    if (answer.error) { externalError(answer); return; }
+    if (view !== external.view) return false;
+    if (answer.error) { externalError(answer); return false; }
     document.getElementById("external-text").value = answer.text;
     const hasWebSource = typeof answer.source === "string" && /^https?:\/\//.test(answer.source);
     if (hasWebSource) sourceLink.href = answer.source;
     sourceLink.classList.toggle("is-hidden", !hasWebSource);
+    const statusEl = document.getElementById("external-status");
+    if (statusEl?.classList.contains("is-error")) {
+      statusEl.classList.remove("is-error");
+      statusEl.textContent = "";
+    }
     updateExternal();
+    return true;
   } catch {
-    if (view !== external.view) return;
+    if (view !== external.view) return false;
     externalError({ error: "external_network" });
+    return false;
   }
 }
 // #external-status is a polite live region. The <progress> bar follows every
@@ -1373,6 +1405,7 @@ document.getElementById("ctp-find-link").addEventListener("click", event => {
 document.querySelectorAll("dialog").forEach(dialog => {
 dialog.addEventListener("keydown", event => {
   if (event.key !== "Tab") return;
+  if (typeof dialog.matches === "function" && !dialog.matches(":modal")) return;
   const focusable = [...dialog.querySelectorAll('button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, textarea, a[href], [tabindex="0"]')]
     .filter(el => el.getClientRects().length && !el.disabled && el.tabIndex >= 0);
   if (!focusable.length) return;
@@ -1466,7 +1499,11 @@ document.getElementById("external-fetch").addEventListener("click", async () => 
     document.getElementById("external-range").classList.toggle("is-hidden", !pages.length);
     if (pages.length) { document.getElementById("external-from").value = pages[0]; document.getElementById("external-to").value = pages[pages.length - 1]; }
     document.getElementById("external-preview").classList.remove("is-hidden");
-    await showExternalUnit(); status.textContent = t(answer.units.length ? "external.ready" : "external.empty");
+    const shown = await showExternalUnit();
+    if (shown) {
+      status.classList.remove("is-error");
+      status.textContent = t(answer.units.length ? "external.ready" : "external.empty");
+    }
   } catch {
     if (external.job) api().cancel_external(external.job)?.catch?.(() => {});
     externalError({ error: "external_network" });
@@ -1836,6 +1873,13 @@ async function waitRelease(jobId) {
       }
       await new Promise(resolve => setTimeout(resolve, 250));
     }
+  } catch (error) {
+    try {
+      if (typeof api().cancel_release_import === "function") {
+        await api().cancel_release_import(jobId);
+      }
+    } catch {}
+    throw error;
   } finally {
     if (progress) {
       progress.removeAttribute("value");
@@ -1874,26 +1918,34 @@ async function runRelease(taskText, call, name) {
 async function runReleaseTask(taskText, call, name) {
   const status = document.getElementById("status");
   const task = document.getElementById("task");
+  const taskTextEl = document.getElementById("task-text");
   const opener = document.getElementById("release-open");
+  const writeLive = (el, text, opts) => {
+    if (typeof setLiveStatusText === "function") setLiveStatusText(el, text, opts);
+    else if (el) el.textContent = text || "";
+  };
   status.classList.remove("is-error");
-  status.textContent = "";
+  writeLive(status, "");
   document.getElementById("batch-details").classList.add("is-hidden");
   opener.disabled = true;
-  document.getElementById("task-text").textContent = taskText;
   task.title = t("release.working");
-  task.classList.remove("is-hidden");
+  task.classList.remove("is-inactive");
+  writeLive(taskTextEl, taskText, { reannounce: true });
   let answer;
   try {
     answer = await call();
   } catch {
     answer = { error: "import_internal" };
   } finally {
-    task.classList.add("is-hidden");
+    task.classList.add("is-inactive");
+    writeLive(taskTextEl, "");
   }
   if (answer.cancelled) return;
   if (answer.error) {
+    const bar = document.getElementById("results-bar");
+    const wasHidden = Boolean(bar?.classList?.contains("is-hidden"));
     status.classList.add("is-error");
-    status.textContent = errorText(answer.error, answer);
+    writeLive(status, errorText(answer.error, answer), { reannounce: true, defer: wasHidden });
     syncResultsBar();
     return;
   }
@@ -2856,8 +2908,12 @@ function setExportStatus(messageOrKey, state = null) {
   exportStatusState = state;
   const status = typeof document.getElementById === "function" ? document.getElementById("export-status") : null;
   if (!status) return;
-  status.textContent = messageOrKey || "";
-  status.classList.toggle("is-hidden", !messageOrKey);
+  const text = messageOrKey || "";
+  if (typeof setLiveStatusText === "function") {
+    setLiveStatusText(status, text, { reannounce: Boolean(text) });
+  } else {
+    status.textContent = text;
+  }
   status.classList.toggle("is-error", Boolean(state?.isError));
 }
 // The state keeps the bridge's raw values (numbers in vars are counts, count
@@ -3481,8 +3537,9 @@ async function selectWorkFinderOnline(match) {
   if (!box.checked && sources().length >= MAX_SOURCES) {
     const note = typeof document.getElementById === "function" ? document.getElementById("sources-selection-notice") : null;
     if (note) {
-      note.classList.remove("is-hidden");
-      note.textContent = t("source.pick");
+      const msg = t("source.pick");
+      if (typeof setLiveStatusText === "function") setLiveStatusText(note, msg, { reannounce: true });
+      else note.textContent = msg;
     }
     allSourceBoxes().find(item => item.checked)?.focus();
     return;
@@ -3584,7 +3641,8 @@ function syncResultsBar() {
   const bar = document.getElementById("results-bar");
   if (!bar) return;
   const hasPanels = Boolean(document.querySelector("#panels .panel"));
-  const hasStatus = Boolean(document.getElementById("status").textContent);
+  const statusEl = document.getElementById("status");
+  const hasStatus = Boolean(statusEl.textContent || statusEl.dataset?.livePending);
   bar.classList.toggle("is-hidden", !hasPanels && !hasStatus);
   const ready = exportablePanels();
   const busy = typeof searchBusy !== "undefined" ? Boolean(searchBusy) : false;
@@ -3632,8 +3690,9 @@ function updateSelectionNotice() {
       : source === "nahf"
         ? request?.item !== nahfItem
         : source === "ships" && request?.database !== shipsDatabase));
-  notice.classList.toggle("is-hidden", !changed);
-  notice.textContent = changed ? t("results.selection_changed") : "";
+  const text = changed ? t("results.selection_changed") : "";
+  if (typeof setLiveStatusText === "function") setLiveStatusText(notice, text);
+  else notice.textContent = text;
 }
 
 // The next search's target, shown beside the fields. `#selection-notice` says
@@ -3664,27 +3723,32 @@ function updateSearchScope() {
 
 // Only a submit with no usable source shows this reason; ordinary navigation to
 // the Sources view must not report a search error the researcher did not make.
+let sourceChoiceReasonVisible = false;
 function showSourceChoiceReason() {
   const note = document.getElementById("sources-selection-notice");
   if (!note) return;
-  note.classList.remove("is-hidden");
-  note.textContent = t("sources.selection_required");
+  sourceChoiceReasonVisible = true;
+  const text = t("sources.selection_required");
+  if (typeof setLiveStatusText === "function") setLiveStatusText(note, text, { reannounce: true });
+  else note.textContent = text;
 }
 function clearSourceChoiceReason() {
   const note = document.getElementById("sources-selection-notice");
   if (!note) return;
-  note.textContent = "";
-  note.classList.add("is-hidden");
+  sourceChoiceReasonVisible = false;
+  if (typeof setLiveStatusText === "function") setLiveStatusText(note, "");
+  else note.textContent = "";
 }
 function syncSourceChoiceReason() {
   const note = document.getElementById("sources-selection-notice");
-  if (!note || note.classList.contains("is-hidden")) return;
+  if (!note || !sourceChoiceReasonVisible) return;
   // A visible reason follows the catalog and disappears as soon as the
   // selection can run, so it never lingers over a usable target.
   if (hasUsableSources()) { clearSourceChoiceReason(); return; }
   const text = t("sources.selection_required");
   // Repeating the same sentence on every source edit would re-announce it.
-  if (note.textContent !== text) note.textContent = text;
+  if (typeof setLiveStatusText === "function") setLiveStatusText(note, text);
+  else if (note.textContent !== text) note.textContent = text;
 }
 
 function clearResults() {
@@ -4016,11 +4080,43 @@ function labelGroup(section, labelKey, owner, count) {
   }
 }
 
+function setPageError(pageErrorEl, message, onRetry = null) {
+  if (!pageErrorEl) return;
+  const msgEl = pageErrorEl.querySelector?.(".page-error-message");
+  const retryBtn = pageErrorEl.querySelector?.(".page-retry");
+  const text = message || "";
+  if (text) {
+    pageErrorEl.classList.remove("is-inactive");
+    if (retryBtn) {
+      retryBtn.onclick = onRetry;
+      retryBtn.classList.remove("is-hidden");
+    }
+    if (msgEl) {
+      if (typeof setLiveStatusText === "function") setLiveStatusText(msgEl, text, { reannounce: true });
+      else msgEl.textContent = text;
+    }
+  } else {
+    pageErrorEl.classList.add("is-inactive");
+    if (retryBtn) {
+      retryBtn.onclick = null;
+      retryBtn.classList.add("is-hidden");
+    }
+    if (msgEl) {
+      if (typeof setLiveStatusText === "function") setLiveStatusText(msgEl, "");
+      else msgEl.textContent = "";
+    }
+  }
+}
+
 function fill(section, rows, labelKey, keepVisibleWhenEmpty = false, keepHidden = false, owner = "") {
   section._sessionLoadToken = null;
   section.setAttribute?.("aria-busy", "false");
-  section.querySelector(".page-error")?.classList.add("is-hidden");
-  section.querySelector(".page-loading")?.classList.add("is-hidden");
+  setPageError(section.querySelector(".page-error"), "");
+  const loadingEl = section.querySelector(".page-loading");
+  if (loadingEl) {
+    if (typeof setLiveStatusText === "function") setLiveStatusText(loadingEl, "");
+    else loadingEl.textContent = "";
+  }
   const list = section.querySelector(".list");
   const navigation = section.querySelector(".result-pages");
   if (navigation) {
@@ -4124,8 +4220,11 @@ function fill(section, rows, labelKey, keepVisibleWhenEmpty = false, keepHidden 
 // and the list scrolls so that result is at the top.
 function setupJump(section, total, go) {
   const box = section.querySelector(".jump-to");
+  const label = section.querySelector(".jump > label");
   const options = section.querySelector(".jump datalist");
   if (!section.id) section.id = `group-${Math.random().toString(36).slice(2)}`;
+  box.id = `${section.id}-jump`;
+  if (label) label.htmlFor = box.id;
   options.id = `${section.id}-jumps`;
   box.setAttribute("list", options.id);
   box.max = String(total);
@@ -4219,8 +4318,12 @@ let sortSaveError = false;
 function updateSortStatus() {
   const status = document.getElementById("sort-status");
   if (!status) return;
-  status.textContent = sortSaveError ? t("sort.not_saved") : "";
-  status.classList.toggle("is-hidden", !sortSaveError);
+  const text = sortSaveError ? t("sort.not_saved") : "";
+  if (typeof setLiveStatusText === "function") {
+    setLiveStatusText(status, text, { reannounce: Boolean(text) });
+  } else {
+    status.textContent = text;
+  }
 }
 async function restoreSort() {
   const version = sortSaveVersion;
@@ -4431,8 +4534,8 @@ function renderPanel(panel, name, answer, request) {
     panel.classList.remove("is-loading");
     likely.classList.add("is-hidden");
     less.classList.add("is-hidden");
-    if (continuation) continuation.classList.add("is-hidden");
-    if (sortScope) sortScope.classList.add("is-hidden");
+    if (continuation) continuation.classList.add("is-inactive");
+    if (sortScope) sortScope.classList.add("is-inactive");
     return;
   }
   status.classList.toggle("is-error", Boolean(answer && answer.error));
@@ -4441,16 +4544,16 @@ function renderPanel(panel, name, answer, request) {
     status.textContent = t("results.searching");
     likely.classList.add("is-hidden");
     less.classList.add("is-hidden");
-    if (continuation) continuation.classList.add("is-hidden");
-    if (sortScope) sortScope.classList.add("is-hidden");
+    if (continuation) continuation.classList.add("is-inactive");
+    if (sortScope) sortScope.classList.add("is-inactive");
     return;
   }
   if (answer.error) {
     status.textContent = errorText(answer.error, answer);
     likely.classList.add("is-hidden");
     less.classList.add("is-hidden");
-    if (continuation) continuation.classList.add("is-hidden");
-    if (sortScope) sortScope.classList.add("is-hidden");
+    if (continuation) continuation.classList.add("is-inactive");
+    if (sortScope) sortScope.classList.add("is-inactive");
     return;
   }
   // A text folder is named as in Sources (its folder name); the full path is
@@ -4462,8 +4565,8 @@ function renderPanel(panel, name, answer, request) {
   if ((name === "ships" || name === "engishiki") && answer.source?.external_only === true && external) {
     likely.classList.add("is-hidden");
     less.classList.add("is-hidden");
-    if (continuation) continuation.classList.add("is-hidden");
-    if (sortScope) sortScope.classList.add("is-hidden");
+    if (continuation) continuation.classList.add("is-inactive");
+    if (sortScope) sortScope.classList.add("is-inactive");
     const link = external.querySelector("a");
     setPanelControlText(panel, link, t("source.external.open"));
     link.href = answer.external_search_url;
@@ -4586,6 +4689,11 @@ function renderPanelSortScope(panel, source, entry, stats) {
   if (!scopeEl) return;
   const noteEl = scopeEl.querySelector(".panel-sort-note");
   const btnEl = scopeEl.querySelector(".panel-sort-toggle");
+  const setNoteText = next => {
+    if (!noteEl) return;
+    if (typeof setLiveStatusText === "function") setLiveStatusText(noteEl, next, { reannounce: Boolean(next) });
+    else noteEl.textContent = next;
+  };
   const order = globalSortOrder();
   const isLocal = typeof LOCAL_SOURCES !== "undefined" && LOCAL_SOURCES.includes(source);
   scopeEl.classList.remove("is-partial-active");
@@ -4609,15 +4717,16 @@ function renderPanelSortScope(panel, source, entry, stats) {
     };
     if (order === "source") {
       if (serverSort.applied === serverSort.default || !supported.includes("source")) {
-        scopeEl.classList.add("is-hidden");
+        scopeEl.classList.add("is-inactive");
+        setNoteText("");
         if (btnEl) {
           btnEl.classList.add("is-hidden");
           btnEl.onclick = null;
         }
         return;
       }
-      scopeEl.classList.remove("is-hidden");
-      if (noteEl) noteEl.textContent = t("sort.server_stale_source");
+      scopeEl.classList.remove("is-inactive");
+      setNoteText(t("sort.server_stale_source"));
       if (btnEl) {
         setPanelControlText(panel, btnEl, t("sort.server_requery_source"));
         btnEl.classList.remove("is-hidden");
@@ -4632,22 +4741,21 @@ function renderPanelSortScope(panel, source, entry, stats) {
     if (order === "era" || order === "era-desc") {
       const hasAny = (stats?.total || 0) > 0 || (entry?.answer?.source?.total || 0) > 0;
       if (!hasAny) {
-        scopeEl.classList.add("is-hidden");
+        scopeEl.classList.add("is-inactive");
+        setNoteText("");
         if (btnEl) {
           btnEl.classList.add("is-hidden");
           btnEl.onclick = null;
         }
         return;
       }
-      scopeEl.classList.remove("is-hidden");
+      scopeEl.classList.remove("is-inactive");
       if (serverSort.applied === order) {
         scopeEl.classList.add("is-server-sorted");
-        if (noteEl) {
-          noteEl.textContent = t(
-            order === "era" ? "sort.server_applied_asc" : "sort.server_applied_desc",
-            { basis }
-          );
-        }
+        setNoteText(t(
+          order === "era" ? "sort.server_applied_asc" : "sort.server_applied_desc",
+          { basis }
+        ));
         if (btnEl) {
           btnEl.classList.add("is-hidden");
           btnEl.onclick = null;
@@ -4655,12 +4763,10 @@ function renderPanelSortScope(panel, source, entry, stats) {
         return;
       }
       if (supported.includes(order)) {
-        if (noteEl) {
-          noteEl.textContent = t(
-            order === "era" ? "sort.server_available_asc" : "sort.server_available_desc",
-            { basis }
-          );
-        }
+        setNoteText(t(
+          order === "era" ? "sort.server_available_asc" : "sort.server_available_desc",
+          { basis }
+        ));
         if (btnEl) {
           setPanelControlText(panel, btnEl, t("sort.server_requery"));
           btnEl.classList.remove("is-hidden");
@@ -4672,7 +4778,7 @@ function renderPanelSortScope(panel, source, entry, stats) {
         }
         return;
       }
-      if (noteEl) noteEl.textContent = t("sort.server_asc_only", { basis });
+      setNoteText(t("sort.server_asc_only", { basis }));
       if (btnEl) {
         btnEl.classList.add("is-hidden");
         btnEl.onclick = null;
@@ -4686,20 +4792,21 @@ function renderPanelSortScope(panel, source, entry, stats) {
     || !stats
     || stats.total === 0
   ) {
-    scopeEl.classList.add("is-hidden");
+    scopeEl.classList.add("is-inactive");
+    setNoteText("");
     if (btnEl) {
       btnEl.classList.add("is-hidden");
       btnEl.onclick = null;
     }
     return;
   }
-  scopeEl.classList.remove("is-hidden");
+  scopeEl.classList.remove("is-inactive");
   const kindKey = stats.kinds.length === 1 && Object.prototype.hasOwnProperty.call(DATE_KIND_KEYS, stats.kinds[0])
     ? DATE_KIND_KEYS[stats.kinds[0]]
     : "";
   const fmt = value => (typeof numberText === "function" ? numberText(value) : String(value));
   if (stats.dated === 0) {
-    if (noteEl) noteEl.textContent = t("sort.online_no_dates");
+    setNoteText(t("sort.online_no_dates"));
     scopeEl.classList.remove("is-partial-active");
     if (btnEl) {
       btnEl.classList.add("is-hidden");
@@ -4708,11 +4815,9 @@ function renderPanelSortScope(panel, source, entry, stats) {
     return;
   }
   if (entry?.sortReceivedOptIn) {
-    if (noteEl) {
-      noteEl.textContent = kindKey
-        ? t("sort.online_partial_active_kind", { dated: fmt(stats.dated), received: fmt(stats.total), kind: t(kindKey) })
-        : t("sort.online_partial_active", { dated: fmt(stats.dated), received: fmt(stats.total) });
-    }
+    setNoteText(kindKey
+      ? t("sort.online_partial_active_kind", { dated: fmt(stats.dated), received: fmt(stats.total), kind: t(kindKey) })
+      : t("sort.online_partial_active", { dated: fmt(stats.dated), received: fmt(stats.total) }));
     scopeEl.classList.add("is-partial-active");
     if (btnEl) {
       setPanelControlText(panel, btnEl, t("sort.online_restore_source"));
@@ -4725,11 +4830,9 @@ function renderPanelSortScope(panel, source, entry, stats) {
     }
     return;
   }
-  if (noteEl) {
-    noteEl.textContent = kindKey
-      ? t("sort.online_kept_source_kind", { dated: fmt(stats.dated), received: fmt(stats.total), kind: t(kindKey) })
-      : t("sort.online_kept_source", { dated: fmt(stats.dated), received: fmt(stats.total) });
-  }
+  setNoteText(kindKey
+    ? t("sort.online_kept_source_kind", { dated: fmt(stats.dated), received: fmt(stats.total), kind: t(kindKey) })
+    : t("sort.online_kept_source", { dated: fmt(stats.dated), received: fmt(stats.total) }));
   scopeEl.classList.remove("is-partial-active");
   if (btnEl) {
     setPanelControlText(panel, btnEl, t("sort.online_apply_received", { received: fmt(stats.total) }));
@@ -5041,8 +5144,11 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
   const navigation = section.querySelector(".result-pages");
   const pageErrorEl = section.querySelector(".page-error");
   const loadingEl = section.querySelector(".page-loading");
-  if (pageErrorEl) pageErrorEl.classList.add("is-hidden");
-  if (loadingEl) loadingEl.classList.add("is-hidden");
+  setPageError(pageErrorEl, "");
+  if (loadingEl) {
+    if (typeof setLiveStatusText === "function") setLiveStatusText(loadingEl, "");
+    else loadingEl.textContent = "";
+  }
 
   const answer = entry.answer;
   const session = answer?.session;
@@ -5117,7 +5223,10 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
   const showSessionPage = async (targetStart, move = false) => {
     section._sessionLoadToken = null;
     section.setAttribute("aria-busy", "false");
-    if (loadingEl) loadingEl.classList.add("is-hidden");
+    if (loadingEl) {
+      if (typeof setLiveStatusText === "function") setLiveStatusText(loadingEl, "");
+      else loadingEl.textContent = "";
+    }
     start = targetStart;
     shown = Math.min(start + PAGE, total);
     section.dataset.start = String(start);
@@ -5136,7 +5245,7 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
       sessionPageCache.delete(cacheKey);
       sessionPageCache.set(cacheKey, rows);
       list.replaceChildren(...rows.map((row, i) => card(row, start + i + 1, section)));
-      if (pageErrorEl) pageErrorEl.classList.add("is-hidden");
+      setPageError(pageErrorEl, "");
       if (move) section.scrollIntoView?.({ block: "start" });
       return;
     }
@@ -5145,11 +5254,12 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
     section._sessionLoadToken = reqToken;
 
     try {
-      if (pageErrorEl) pageErrorEl.classList.add("is-hidden");
+      setPageError(pageErrorEl, "");
       section.setAttribute("aria-busy", "true");
       if (loadingEl) {
-        loadingEl.textContent = t("sources.loading");
-        loadingEl.classList.remove("is-hidden");
+        const loadingText = t("sources.loading");
+        if (typeof setLiveStatusText === "function") setLiveStatusText(loadingEl, loadingText);
+        else loadingEl.textContent = loadingText;
       }
       list.replaceChildren();
       const apiObj = typeof api === "function" ? api() : null;
@@ -5174,13 +5284,7 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
 
       if (res && res.error) {
         page.dirty = true;
-        if (pageErrorEl) {
-          const msgEl = pageErrorEl.querySelector(".page-error-message");
-          if (msgEl) msgEl.textContent = errorText(res.error, res) || t("itkc.page_error");
-          const retryBtn = pageErrorEl.querySelector(".page-retry");
-          if (retryBtn) retryBtn.onclick = () => showSessionPage(start);
-          pageErrorEl.classList.remove("is-hidden");
-        }
+        setPageError(pageErrorEl, errorText(res.error, res) || t("itkc.page_error"), () => showSessionPage(start));
         return;
       }
 
@@ -5190,23 +5294,20 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
       // the full session; revisiting an evicted slice is a local bridge read.
       while (sessionPageCache.size > 4) sessionPageCache.delete(sessionPageCache.keys().next().value);
       list.replaceChildren(...rows.map((row, i) => card(row, start + i + 1, section)));
-      if (pageErrorEl) pageErrorEl.classList.add("is-hidden");
+      setPageError(pageErrorEl, "");
       if (move) section.scrollIntoView?.({ block: "start" });
     } catch {
       if (section._sessionLoadToken !== reqToken) return;
       if (section.isConnected === false || !lastAnswers.includes(entry) || entry.answer !== answer) return;
       page.dirty = true;
-      if (pageErrorEl) {
-        const msgEl = pageErrorEl.querySelector(".page-error-message");
-        if (msgEl) msgEl.textContent = t("itkc.page_error");
-        const retryBtn = pageErrorEl.querySelector(".page-retry");
-        if (retryBtn) retryBtn.onclick = () => showSessionPage(start);
-        pageErrorEl.classList.remove("is-hidden");
-      }
+      setPageError(pageErrorEl, t("itkc.page_error"), () => showSessionPage(start));
     } finally {
       if (section._sessionLoadToken === reqToken) {
         section.setAttribute("aria-busy", "false");
-        if (loadingEl) loadingEl.classList.add("is-hidden");
+        if (loadingEl) {
+          if (typeof setLiveStatusText === "function") setLiveStatusText(loadingEl, "");
+          else loadingEl.textContent = "";
+        }
       }
     }
   };
@@ -5258,13 +5359,21 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
 function renderSessionContinuation(panel, entry) {
   const continuation = panel.querySelector(".panel-continuation");
   if (!continuation) return;
+  const statusEl = continuation.querySelector(".continuation-status");
+  const setContStatus = (next, isError = false) => {
+    if (!statusEl) return;
+    if (typeof setLiveStatusText === "function") setLiveStatusText(statusEl, next, { reannounce: Boolean(next) });
+    else statusEl.textContent = next;
+    statusEl.classList.toggle("is-error", isError);
+  };
   const session = entry.answer?.session;
   if (!session) {
-    continuation.classList.add("is-hidden");
+    continuation.classList.add("is-inactive");
+    setContStatus("");
     return;
   }
   continuation.dataset.continuation = "session";
-  continuation.classList.remove("is-hidden");
+  continuation.classList.remove("is-inactive");
   const scopeEl = continuation.querySelector(".continuation-scope");
   if (scopeEl) scopeEl.textContent = t("itkc.scope_hint");
 
@@ -5273,7 +5382,6 @@ function renderSessionContinuation(panel, entry) {
     progressEl.textContent = t("itkc.progress", { completed: numberText(session.completed), total: numberText(session.total) });
   }
 
-  const statusEl = continuation.querySelector(".continuation-status");
   const advanceBtn = continuation.querySelector(".continuation-advance");
   const applyBtn = continuation.querySelector(".continuation-apply");
   const retryBtn = continuation.querySelector(".continuation-retry");
@@ -5290,10 +5398,7 @@ function renderSessionContinuation(panel, entry) {
       advanceBtn.disabled = true;
     }
     if (retryBtn) retryBtn.classList.add("is-hidden");
-    if (statusEl) {
-      statusEl.textContent = t("results.stopped");
-      statusEl.classList.remove("is-error");
-    }
+    setContStatus(t("results.stopped"), false);
     return;
   }
 
@@ -5321,12 +5426,9 @@ function renderSessionContinuation(panel, entry) {
       advanceBtn.disabled = true;
     }
     if (retryBtn) retryBtn.classList.add("is-hidden");
-    if (statusEl) {
-      const c = { code: session.next_collection };
-      const nextName = c.code ? t(`source.itkc.${c.code}`) : "";
-      statusEl.textContent = t("itkc.advancing", { name: nextName });
-      statusEl.classList.remove("is-error");
-    }
+    const c = { code: session.next_collection };
+    const nextName = c.code ? t(`source.itkc.${c.code}`) : "";
+    setContStatus(t("itkc.advancing", { name: nextName }), false);
     return;
   }
 
@@ -5335,10 +5437,7 @@ function renderSessionContinuation(panel, entry) {
     if (advanceBtn) {
       advanceBtn.classList.add("is-hidden");
     }
-    if (statusEl) {
-      statusEl.textContent = errorText(session.advanceError, entry.answer);
-      statusEl.classList.add("is-error");
-    }
+    setContStatus(errorText(session.advanceError, entry.answer), true);
     if (retryBtn) {
       if (isCap) {
         retryBtn.classList.add("is-hidden");
@@ -5358,10 +5457,7 @@ function renderSessionContinuation(panel, entry) {
 
   if (isComplete) {
     if (advanceBtn) advanceBtn.classList.add("is-hidden");
-    if (statusEl) {
-      statusEl.textContent = t("itkc.complete", { total: numberText(session.total) });
-      statusEl.classList.remove("is-error");
-    }
+    setContStatus(t("itkc.complete", { total: numberText(session.total) }), false);
   } else {
     // Paused state
     if (advanceBtn) {
@@ -5371,12 +5467,9 @@ function renderSessionContinuation(panel, entry) {
       advanceBtn.title = t("itkc.advance_hint");
       advanceBtn.onclick = () => advanceItkcSession(entry, panel);
     }
-    if (statusEl) {
-      const c = { code: session.next_collection };
-      const nextName = c.code ? t(`source.itkc.${c.code}`) : "";
-      statusEl.textContent = t("itkc.paused", { next: nextName });
-      statusEl.classList.remove("is-error");
-    }
+    const c = { code: session.next_collection };
+    const nextName = c.code ? t(`source.itkc.${c.code}`) : "";
+    setContStatus(t("itkc.paused", { next: nextName }), false);
   }
 }
 
@@ -5455,15 +5548,23 @@ function applySessionResults(entry, panel) {
 function renderPageContinuation(panel, entry) {
   const continuation = panel.querySelector(".panel-continuation");
   if (!continuation) return;
+  const statusEl = continuation.querySelector(".continuation-status");
+  const setContStatus = (next, isError = false) => {
+    if (!statusEl) return;
+    if (typeof setLiveStatusText === "function") setLiveStatusText(statusEl, next, { reannounce: Boolean(next) });
+    else statusEl.textContent = next;
+    statusEl.classList.toggle("is-error", isError);
+  };
   const cont = entry.answer?.continuation;
   const reviewed = entry.answer?.source?.reviewed !== false;
   if (!cont || cont.mode !== "page" || !reviewed || (cont.max_pages || 1) <= 1) {
     delete continuation.dataset.continuation;
-    continuation.classList.add("is-hidden");
+    continuation.classList.add("is-inactive");
+    setContStatus("");
     return;
   }
   continuation.dataset.continuation = "page";
-  continuation.classList.remove("is-hidden");
+  continuation.classList.remove("is-inactive");
   const fmt = value => (typeof numberText === "function" ? numberText(value) : String(value));
   const busy = typeof searchBusy !== "undefined" ? Boolean(searchBusy) : false;
 
@@ -5485,7 +5586,6 @@ function renderPageContinuation(panel, entry) {
     });
   }
 
-  const statusEl = continuation.querySelector(".continuation-status");
   const advanceBtn = continuation.querySelector(".continuation-advance");
   const applyBtn = continuation.querySelector(".continuation-apply");
   const retryBtn = continuation.querySelector(".continuation-retry");
@@ -5495,7 +5595,7 @@ function renderPageContinuation(panel, entry) {
     if (applyBtn) { applyBtn.classList.add("is-hidden"); applyBtn.disabled = true; applyBtn.onclick = null; }
     if (advanceBtn) { advanceBtn.classList.add("is-hidden"); advanceBtn.disabled = true; }
     if (retryBtn) retryBtn.classList.add("is-hidden");
-    if (statusEl) { statusEl.textContent = t("results.stopped"); statusEl.classList.remove("is-error"); }
+    setContStatus(t("results.stopped"), false);
     return;
   }
 
@@ -5524,19 +5624,17 @@ function renderPageContinuation(panel, entry) {
       setPanelControlText(panel, advanceBtn, t("continuation.page_next", { next: fmt(nextNum), max: fmt(cont.max_pages || 5) }));
     }
     if (retryBtn) retryBtn.classList.add("is-hidden");
-    if (statusEl) {
-      statusEl.textContent = t("continuation.page_loading", { next: fmt(nextNum), max: fmt(cont.max_pages || 5) });
-      statusEl.classList.remove("is-error");
-    }
+    setContStatus(t("continuation.page_loading", { next: fmt(nextNum), max: fmt(cont.max_pages || 5) }), false);
     return;
   }
 
   if (pending) {
     if (advanceBtn) { advanceBtn.classList.add("is-hidden"); advanceBtn.disabled = true; }
     if (retryBtn) retryBtn.classList.add("is-hidden");
-    if (statusEl) {
-      statusEl.textContent = t("continuation.page_ready", { page: fmt(pending.continuation?.page || nextNum) });
-      statusEl.classList.remove("is-error");
+    if (cont.advanceError) {
+      setContStatus(errorText(cont.advanceError, entry.answer), true);
+    } else {
+      setContStatus(t("continuation.page_ready", { page: fmt(pending.continuation?.page || nextNum) }), false);
     }
     return;
   }
@@ -5544,10 +5642,7 @@ function renderPageContinuation(panel, entry) {
   if (cont.advanceError) {
     const isTerminal = cont.advanceError === "page_repeated" || cont.advanceError === "source_cap" || cont.stoppedRepeated;
     if (advanceBtn) advanceBtn.classList.add("is-hidden");
-    if (statusEl) {
-      statusEl.textContent = errorText(cont.advanceError, entry.answer);
-      statusEl.classList.add("is-error");
-    }
+    setContStatus(errorText(cont.advanceError, entry.answer), true);
     if (retryBtn) {
       if (isTerminal) {
         retryBtn.classList.add("is-hidden");
@@ -5565,22 +5660,13 @@ function renderPageContinuation(panel, entry) {
 
   if (cont.stoppedRepeated) {
     if (advanceBtn) advanceBtn.classList.add("is-hidden");
-    if (statusEl) {
-      statusEl.textContent = t("error.page_repeated");
-      statusEl.classList.add("is-error");
-    }
+    setContStatus(t("error.page_repeated"), true);
   } else if (atLimit) {
     if (advanceBtn) advanceBtn.classList.add("is-hidden");
-    if (statusEl) {
-      statusEl.textContent = t("continuation.page_limit", { max: fmt(cont.max_pages || 5) });
-      statusEl.classList.remove("is-error");
-    }
+    setContStatus(t("continuation.page_limit", { max: fmt(cont.max_pages || 5) }), false);
   } else if (atEnd) {
     if (advanceBtn) advanceBtn.classList.add("is-hidden");
-    if (statusEl) {
-      statusEl.textContent = t("continuation.page_end", { total: fmt(cont.total || 0) });
-      statusEl.classList.remove("is-error");
-    }
+    setContStatus(t("continuation.page_end", { total: fmt(cont.total || 0) }), false);
   } else {
     if (advanceBtn) {
       advanceBtn.classList.remove("is-hidden");
@@ -5589,10 +5675,7 @@ function renderPageContinuation(panel, entry) {
       advanceBtn.title = t("continuation.page_next_hint", { max: fmt(cont.max_pages || 5) });
       advanceBtn.onclick = () => advanceDocuSkyPage(entry, panel);
     }
-    if (statusEl) {
-      statusEl.textContent = t("continuation.page_paused", { next: fmt(nextNum), max: fmt(cont.max_pages || 5) });
-      statusEl.classList.remove("is-error");
-    }
+    setContStatus(t("continuation.page_paused", { next: fmt(nextNum), max: fmt(cont.max_pages || 5) }), false);
   }
 }
 
@@ -5663,6 +5746,7 @@ async function applyDocuSkyPage(entry, panel) {
     // cont.applying holds the button disabled until the first call answers.
     const answer = entry.answer;
     let merged;
+    cont.advanceError = null;
     cont.applying = true;
     renderPageContinuation(panel, entry);
     try {
@@ -5762,13 +5846,19 @@ form.addEventListener("submit", async event => {
   const failValidation = (field, key, vars) => {
     terminalStatusKey = "";
     const message = t(key, vars);
+    const bar = document.getElementById("results-bar");
+    const wasHidden = Boolean(bar?.classList?.contains("is-hidden"));
+    bar?.classList?.remove("is-hidden");
     const status = document.getElementById("status");
-    status.textContent = message;
     status.classList?.add("is-error");
+    if (typeof setLiveStatusText === "function") {
+      setLiveStatusText(status, message, { reannounce: true, defer: wasHidden });
+    } else {
+      status.textContent = message;
+    }
     document.getElementById("search-validation-detail").textContent = message;
     globalThis.workspaceUI?.reveal(field);
     setSearchFieldInvalid(field, true);
-    document.getElementById("results-bar").classList.remove("is-hidden");
     field?.focus?.();
   };
   if (currentMode === "pattern") {
@@ -5882,10 +5972,16 @@ document.getElementById("pattern-file-pick")?.addEventListener("click", async ()
   if (!res || res.cancelled) return;
   if (res.error) {
     terminalStatusKey = "";
+    const bar = document.getElementById("results-bar");
+    const wasHidden = Boolean(bar?.classList?.contains("is-hidden"));
     const status = document.getElementById("status");
-    status.textContent = errorText(res.error, res);
     status.classList.add("is-error");
-    document.getElementById("results-bar").classList.remove("is-hidden");
+    if (typeof setLiveStatusText === "function") {
+      setLiveStatusText(status, errorText(res.error, res), { reannounce: true, defer: wasHidden });
+    } else {
+      status.textContent = errorText(res.error, res);
+    }
+    bar.classList.remove("is-hidden");
     syncResultsBar();
     return;
   }
@@ -5941,7 +6037,9 @@ async function exportSnapshots(request, report = setExportStatus) {
       if (await askExportOverwrite(res.path)) {
         res = await api().export_results("", res.overwrite_token);
       } else {
-        await api().cancel_export("", res.overwrite_token);
+        if (typeof api().cancel_export === "function") {
+          try { await api().cancel_export("", res.overwrite_token); } catch {}
+        }
         report(t("export.cancelled"), { type: "key", key: "export.cancelled", isError: false });
         return;
       }
@@ -5999,9 +6097,13 @@ let patternPresetBusy = false;
 
 function setInlineStatus(el, text, isError = false) {
   if (!el) return;
-  el.textContent = text || "";
-  el.classList.toggle("is-hidden", !text);
-  el.classList.toggle("is-error", Boolean(isError && text));
+  const value = text || "";
+  if (typeof setLiveStatusText === "function") {
+    setLiveStatusText(el, value, { reannounce: Boolean(value) });
+  } else {
+    el.textContent = value;
+  }
+  el.classList.toggle("is-error", Boolean(isError && value));
 }
 
 // Transfer focus before hiding the active control. An asynchronous response
@@ -6284,6 +6386,12 @@ document.getElementById("norm-reset")?.addEventListener("click", async () => {
       clear_variants: true,
     });
     await commitNormalizationResponse(res);
+  } catch {
+    setInlineStatus(
+      document.getElementById("norm-status"),
+      errorText("normalization_conflict"),
+      true
+    );
   } finally {
     normBusy = false;
     syncNormalizationButtons();
@@ -6299,6 +6407,12 @@ document.getElementById("norm-variants-pick")?.addEventListener("click", async (
     const res = await bridge.pick_normalization_variants(t("review.compare_variant_filetype"));
     if (res?.cancelled) return;
     await commitNormalizationResponse(res);
+  } catch {
+    setInlineStatus(
+      document.getElementById("norm-status"),
+      errorText("normalization_conflict"),
+      true
+    );
   } finally {
     normBusy = false;
     syncNormalizationButtons();
@@ -6313,6 +6427,12 @@ document.getElementById("norm-variants-clear")?.addEventListener("click", async 
   try {
     const res = await bridge.clear_normalization_variants();
     await commitNormalizationResponse(res);
+  } catch {
+    setInlineStatus(
+      document.getElementById("norm-status"),
+      errorText("normalization_conflict"),
+      true
+    );
   } finally {
     normBusy = false;
     syncNormalizationButtons();
@@ -6377,6 +6497,12 @@ document.getElementById("pattern-preset-delete")?.addEventListener("click", asyn
       document.getElementById("pattern-preset-status"),
       t("search.pattern.preset_deleted", { name: preset?.name || "" }),
       false
+    );
+  } catch {
+    setInlineStatus(
+      document.getElementById("pattern-preset-status"),
+      errorText("bad_preset"),
+      true
     );
   } finally {
     patternPresetBusy = false;
@@ -6536,11 +6662,23 @@ document.getElementById("local-context-dialog")?.addEventListener("close", () =>
 // error card reuses the catalog when it exists and otherwise shows its keys.
 function showStartupError() {
   const box = document.getElementById("startup-error");
-  box.classList.remove("is-hidden");
+  const text = document.getElementById("startup-error-text");
+  const retry = document.getElementById("startup-retry");
+  box.classList.remove("is-inactive");
+  retry?.classList?.remove("is-hidden");
   translate(box);
+  const message = t("error.start_failed");
+  if (typeof setLiveStatusText === "function") setLiveStatusText(text, message, { reannounce: true });
+  else if (text) text.textContent = message;
 }
 function hideStartupError() {
-  document.getElementById("startup-error").classList.add("is-hidden");
+  const box = document.getElementById("startup-error");
+  const text = document.getElementById("startup-error-text");
+  const retry = document.getElementById("startup-retry");
+  box.classList.add("is-inactive");
+  retry?.classList?.add("is-hidden");
+  if (typeof setLiveStatusText === "function") setLiveStatusText(text, "");
+  else if (text) text.textContent = "";
 }
 
 function languageKeydown(event, code) {

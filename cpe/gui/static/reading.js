@@ -36,6 +36,37 @@
   advanced.onclick = () => disclose(advanced, !expanded(advanced));
   keep.onchange = () => { if (keep.checked) setFolded(false); };
   const inReader = () => !exit.hidden;
+  let exitSpaceFrame = null;
+
+  function syncReadingExitSpace() {
+    const style = document.documentElement?.style;
+    if (!style) return;
+    if (!inReader()) {
+      if (style.getPropertyValue("--reading-exit-space")) style.removeProperty("--reading-exit-space");
+      return;
+    }
+    const height = Math.ceil(exit.getBoundingClientRect().height);
+    const space = `${height + 20}px`;
+    if (style.getPropertyValue("--reading-exit-space") !== space) {
+      style.setProperty("--reading-exit-space", space);
+    }
+  }
+
+  function scheduleReadingExitSpace() {
+    if (!inReader()) return;
+    if (typeof requestAnimationFrame !== "function") {
+      syncReadingExitSpace();
+      return;
+    }
+    if (exitSpaceFrame !== null) return;
+    exitSpaceFrame = requestAnimationFrame(() => {
+      exitSpaceFrame = null;
+      syncReadingExitSpace();
+    });
+  }
+
+  if (typeof ResizeObserver === "function") new ResizeObserver(scheduleReadingExitSpace).observe(exit);
+  else if (typeof window !== "undefined") window.addEventListener("resize", scheduleReadingExitSpace);
 
   function reader(active) {
     if (inReader() === active) return;
@@ -47,6 +78,7 @@
     showTools(null);
     document.body.classList.toggle("reading-only", active);
     exit.hidden = !active;
+    syncReadingExitSpace();
     if (anchor && scroller.scrollTop > 0) {
       scroller.scrollTop += anchor.getBoundingClientRect().top - previous;
     }
@@ -300,13 +332,17 @@
   }
   observer.observe(search, {attributes: true, attributeFilter: ["class"]});
   observer.observe(document.documentElement, {attributes: true, attributeFilter: ["lang"]});
+  const writeCopyFeedback = text => {
+    if (typeof setLiveStatusText === "function") setLiveStatusText(feedback, text, { reannounce: Boolean(text) });
+    else feedback.textContent = text;
+  };
   copy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(expression.value);
-      feedback.textContent = t("reading.copied");
+      writeCopyFeedback(t("reading.copied"));
     } catch {
       expression.select();
-      feedback.textContent = t("reading.manual");
+      writeCopyFeedback(t("reading.manual"));
     }
   };
 
@@ -355,7 +391,9 @@
       event.preventDefault();
       const index = cards.indexOf(event.target.closest(".card"));
       const next = cards[Math.max(0, Math.min(cards.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))];
+      if (next === document.activeElement) return;
       next.tabIndex = -1;
+      next.addEventListener("blur", () => next.removeAttribute("tabindex"), { once: true });
       next.focus();
     } else if (event.altKey && ["+", "=", "-"].includes(event.key) && panels.children.length) {
       event.preventDefault();

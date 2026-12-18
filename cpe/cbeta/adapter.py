@@ -19,10 +19,8 @@ from __future__ import annotations
 
 import html
 import http.client
-import json
 import re
 import ssl
-import threading
 import time
 import urllib.parse
 import urllib.request
@@ -31,9 +29,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cpe.cancellation import Checkpoint, pause
+from cpe.cancellation import Checkpoint
+from cpe.html_tree import strip_html_tag
 from cpe.http import (
+    DEFAULT_USER_AGENT,
+    PUBLIC_REPOSITORY_URL,
+    RequestBudget,
+    RequestBudgetMixin,
     has_unsafe_query_chars,
+    load_json_response,
     open_url,
     read_bounded_response,
     relaxed_tls_context,
@@ -42,8 +46,8 @@ from cpe.local.txt import LocalText
 
 API_URL = "https://cbdata.dila.edu.tw/stable/search/all_in_one"
 READER_URL = "https://cbetaonline.dila.edu.tw/zh/"
-PROJECT_URL = "https://github.com/cobari/CPE"
-AGENT = f"classic-pattern-explorer (research tool; {PROJECT_URL})"
+PROJECT_URL = PUBLIC_REPOSITORY_URL
+AGENT = DEFAULT_USER_AGENT
 ROWS = 50
 SORT_ORDERS: dict[str, str | None] = {
     "source": None,
@@ -55,7 +59,6 @@ AROUND = 40
 # A KWIC page of ROWS short excerpts is far smaller; a larger reply is refused
 # instead of being read into memory whole.
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-_MARK = re.compile(r"</?mark\b[^>]*>")
 
 Transport = Callable[[str, dict[str, Any], float], bytes]
 
@@ -92,7 +95,7 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
 
 
 @dataclass
-class CbetaClient:
+class CbetaClient(RequestBudgetMixin):
     """Project safeguards, not published CBETA limits: 1 s between requests, 200 a
     session, no retry loop (a failure is reported to the researcher)."""
 
@@ -102,14 +105,7 @@ class CbetaClient:
     timeout: float = 60.0
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
-    calls: int = 0
-    _last: float | None = field(default=None, repr=False)
-    _lock: Any = field(default_factory=threading.Lock, repr=False)
-
-    def __post_init__(self) -> None:
-        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
-        # value would send requests to the provider faster than that spacing.
-        self.min_interval = max(1.0, self.min_interval)
+    _budget: RequestBudget = field(init=False, repr=False)
 
     def search(
         self,
@@ -140,18 +136,10 @@ class CbetaClient:
             or has_unsafe_query_chars(phrase)
         ):
             raise CbetaError("invalid query")
-        if checkpoint:
-            checkpoint()
-        if self.calls >= self.max_calls:
-            raise CbetaCapReached(f"request cap {self.max_calls} reached")
-        if self._last is not None:
-            wait = self.min_interval - (self.clock() - self._last)
-            if wait > 0:
-                pause(wait, self.sleep, checkpoint)
-        if checkpoint:
-            checkpoint()
-        self._last = self.clock()
-        self.calls += 1
+        self._budget.acquire_locked(
+            lambda: CbetaCapReached(f"request cap {self.max_calls} reached"),
+            checkpoint=checkpoint,
+        )
         params: dict[str, Any] = {
             "q": phrase,
             "rows": ROWS,
@@ -166,7 +154,9 @@ class CbetaClient:
             raw = self.transport(API_URL, params, self.timeout)
             if len(raw) > MAX_RESPONSE_BYTES:
                 raise ValueError("response too large")
-            data = json.loads(raw)
+            data = load_json_response(raw)
+        except InterruptedError:
+            raise
         except (
             OSError,
             http.client.HTTPException,
@@ -182,7 +172,7 @@ class CbetaClient:
 
 
 def excerpt_text(kwic: str) -> str:
-    return html.unescape(_MARK.sub("", kwic)).strip()
+    return html.unescape(strip_html_tag(kwic, "mark")).strip()
 
 
 def reader_link(result: dict[str, Any]) -> str:

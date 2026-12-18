@@ -1285,5 +1285,9 @@
   "workspace.details": "结果详情",
   "workspace.expand": "展开所有结果详情",
   "workspace.advanced": "高级设置",
-  "workspace.active": "已应用高级设置"
+  "workspace.active": "已应用高级设置",
+  "jump.input_label": "编号",
+  "review.filter_query_label": "筛选词",
+  "review.filter_source_label": "来源",
+  "review.filter_status_label": "状态"
 }

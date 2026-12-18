@@ -107,6 +107,126 @@ class _UnitSpans(Sequence[tuple[int, int]]):
         return f"_UnitSpans(len={len(self._starts)})"
 
 
+class _RunSpans(Sequence[tuple[int, int]]):
+    """Compact strict 1-to-1 source spans encoded as contiguous kept runs."""
+
+    __slots__ = ("_norm_starts", "_src_starts", "_length")
+
+    def __init__(
+        self,
+        norm_starts: array[int],
+        src_starts: array[int],
+        length: int,
+    ) -> None:
+        if len(norm_starts) != len(src_starts):
+            raise ValueError("norm_starts and src_starts must have equal length")
+        if length < 0:
+            raise ValueError("length must be non-negative")
+        if length == 0:
+            if norm_starts:
+                raise ValueError("empty _RunSpans cannot have runs")
+        elif not norm_starts or norm_starts[0] != 0:
+            raise ValueError("non-empty _RunSpans must start at normalized index 0")
+        self._norm_starts = norm_starts
+        self._src_starts = src_starts
+        self._length = length
+
+    def _src_at(self, index: int) -> int:
+        run = bisect_right(self._norm_starts, index) - 1
+        return self._src_starts[run] + (index - self._norm_starts[run])
+
+    def __len__(self) -> int:
+        return self._length
+
+    @overload
+    def __getitem__(self, index: int) -> tuple[int, int]: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[tuple[int, int], ...]: ...
+
+    def __getitem__(
+        self, index: int | slice
+    ) -> tuple[int, int] | tuple[tuple[int, int], ...]:
+        if isinstance(index, slice):
+            start, stop, step = index.indices(self._length)
+            if step == 1:
+                if start >= stop:
+                    return ()
+                norm_starts = self._norm_starts
+                src_starts = self._src_starts
+                run_count = len(norm_starts)
+                run = bisect_right(norm_starts, start) - 1
+                result: list[tuple[int, int]] = []
+                pos = start
+                while pos < stop:
+                    run_end = (
+                        norm_starts[run + 1] if run + 1 < run_count else self._length
+                    )
+                    limit = stop if stop < run_end else run_end
+                    offset = src_starts[run] - norm_starts[run]
+                    result.extend(
+                        (i + offset, i + offset + 1) for i in range(pos, limit)
+                    )
+                    pos = limit
+                    run += 1
+                return tuple(result)
+            out: list[tuple[int, int]] = []
+            for i in range(start, stop, step):
+                s = self._src_at(i)
+                out.append((s, s + 1))
+            return tuple(out)
+        if index < 0:
+            index += self._length
+        if not 0 <= index < self._length:
+            raise IndexError("span index out of range")
+        start = self._src_at(index)
+        return (start, start + 1)
+
+    def __iter__(self) -> Iterator[tuple[int, int]]:
+        norm_starts = self._norm_starts
+        src_starts = self._src_starts
+        run_count = len(norm_starts)
+        length = self._length
+        for run in range(run_count):
+            ns = norm_starts[run]
+            ne = norm_starts[run + 1] if run + 1 < run_count else length
+            ss = src_starts[run]
+            for s in range(ss, ss + (ne - ns)):
+                yield (s, s + 1)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, _RunSpans):
+            if self._length != other._length:
+                return False
+            if (
+                self._norm_starts == other._norm_starts
+                and self._src_starts == other._src_starts
+            ):
+                return True
+            return all(a == b for a, b in zip(self, other, strict=True))
+        if isinstance(other, _IdentitySpans):
+            if self._length != other._n:
+                return False
+            if self._length == 0:
+                return True
+            if len(self._norm_starts) == 1 and self._src_starts[0] == 0:
+                return True
+            return all(a == b for a, b in zip(self, other, strict=True))
+        if isinstance(other, Sequence) and not isinstance(
+            other, (str, bytes, bytearray)
+        ):
+            return len(other) == self._length and all(
+                a == b for a, b in zip(self, other, strict=True)
+            )
+        return NotImplemented
+
+    def __hash__(self) -> int:
+        return hash(tuple(self))
+
+    def __repr__(self) -> str:
+        return f"_RunSpans(len={self._length}, runs={len(self._norm_starts)})"
+
+
 @dataclass(frozen=True)
 class SourceSpan:
     """A source span `[start, end)` and the deleted source spans inside it."""
@@ -137,19 +257,24 @@ class NormalizedText:
     _contiguous: bool = field(default=False, compare=False, repr=False)
     _identity_spans: bool = field(init=False, compare=False, repr=False)
     _unit_starts: array[int] | None = field(init=False, compare=False, repr=False)
-
+    _run_spans: _RunSpans | None = field(init=False, compare=False, repr=False)
     _strict_units: bool = field(init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         spans = self.spans
-        object.__setattr__(
-            self, "_strict_units", type(spans) is _UnitSpans and spans._strict
-        )
         if len(spans) != len(self.text):
             raise ValueError("every normalized code point needs one source span")
+        object.__setattr__(
+            self,
+            "_strict_units",
+            type(spans) is _RunSpans or (type(spans) is _UnitSpans and spans._strict),
+        )
         object.__setattr__(self, "_identity_spans", isinstance(spans, _IdentitySpans))
         object.__setattr__(
             self, "_unit_starts", spans._starts if type(spans) is _UnitSpans else None
+        )
+        object.__setattr__(
+            self, "_run_spans", spans if type(spans) is _RunSpans else None
         )
 
     @cached_property
@@ -160,6 +285,26 @@ class NormalizedText:
         spans = self.spans
         if self._identity_spans or len(spans) <= 1:
             return True, (), ()
+        runs = self._run_spans
+        if runs is not None:
+            norm_starts = runs._norm_starts
+            src_starts = runs._src_starts
+            run_count = len(norm_starts)
+            if run_count <= 1:
+                return True, (), ()
+            run_positions: list[int] = []
+            run_gaps: list[tuple[int, int]] = []
+            for run in range(1, run_count):
+                prev_end = src_starts[run - 1] + (
+                    norm_starts[run] - norm_starts[run - 1]
+                )
+                next_start = src_starts[run]
+                if next_start < prev_end:
+                    return False, (), ()
+                if next_start > prev_end:
+                    run_positions.append(norm_starts[run])
+                    run_gaps.append((prev_end, next_start))
+            return True, tuple(run_positions), tuple(run_gaps)
         positions: list[int] = []
         gaps: list[tuple[int, int]] = []
         starts = self._unit_starts
@@ -192,11 +337,14 @@ class NormalizedText:
         return True, tuple(positions), tuple(gaps)
 
     @cached_property
-    def _removal_index(self) -> dict[str, tuple[tuple[int, int, int], ...]]:
-        return {
-            name: tuple(sorted(getattr(self, name)))
-            for name in ("notes", "annotations")
-        }
+    def _removal_index(
+        self,
+    ) -> dict[str, tuple[tuple[int, ...], tuple[tuple[int, int, int], ...]]]:
+        index: dict[str, tuple[tuple[int, ...], tuple[tuple[int, int, int], ...]]] = {}
+        for name in ("notes", "annotations"):
+            items = tuple(sorted(getattr(self, name)))
+            index[name] = (tuple(item[0] for item in items), items)
+        return index
 
     @cached_property
     def sorted_barriers(self) -> tuple[int, ...]:
@@ -211,15 +359,22 @@ class NormalizedText:
             name == "annotations" and not self.annotations
         ):
             return ()
-        items = self._removal_index[name]
-        first = bisect_right(items, start, key=lambda item: item[0])
-        last = bisect_left(items, end, key=lambda item: item[0])
+        positions, items = self._removal_index[name]
+        first = bisect_right(positions, start)
+        last = bisect_left(positions, end, first)
         return items[first:last]
 
     def src_start(self, position: int) -> int:
         """Source position of a normalized boundary used as a start (spec 1.7)."""
         if self._identity_spans:
             return position if position < len(self.text) else len(self.text)
+        runs = self._run_spans
+        if runs is not None:
+            if position < len(self.text):
+                return runs._src_at(position)
+            if runs._length:
+                return runs._src_starts[-1] + (runs._length - runs._norm_starts[-1])
+            return 0
         starts = self._unit_starts
         if starts is not None:
             if position < len(self.text):
@@ -233,6 +388,11 @@ class NormalizedText:
         """Source position of a normalized boundary used as an end (spec 1.7)."""
         if self._identity_spans:
             return position if position > 0 else 0
+        runs = self._run_spans
+        if runs is not None:
+            if position > 0:
+                return runs._src_at(position - 1) + 1
+            return runs._src_starts[0] if runs._length else 0
         starts = self._unit_starts
         if starts is not None:
             if position > 0:
@@ -241,6 +401,11 @@ class NormalizedText:
         if position > 0:
             return self.spans[position - 1][1]
         return self.spans[0][0] if self.spans else 0
+
+    @property
+    def all_boundaries_exact(self) -> bool:
+        """Whether every boundary in this normalized text is exact (spec 1.7)."""
+        return self._identity_spans or self._strict_units
 
     def is_exact(self, position: int) -> bool:
         """Whether a boundary falls between different source spans (spec 1.7)."""
@@ -259,6 +424,28 @@ class NormalizedText:
             raise ValueError(f"not a non-empty normalized span: [{start}, {end})")
         if self._identity_spans:
             return SourceSpan(start, end, ())
+        runs = self._run_spans
+        if runs is not None:
+            norm_starts = runs._norm_starts
+            src_starts = runs._src_starts
+            start_run = bisect_right(norm_starts, start) - 1
+            src_start = src_starts[start_run] + (start - norm_starts[start_run])
+            if end - start == 1:
+                return SourceSpan(src_start, src_start + 1, ())
+            next_run = start_run + 1
+            if next_run == len(norm_starts) or end <= norm_starts[next_run]:
+                return SourceSpan(src_start, src_start + (end - start), ())
+            end_run = bisect_right(norm_starts, end - 1, next_run) - 1
+            src_end = src_starts[end_run] + (end - norm_starts[end_run])
+            run_deleted: list[tuple[int, int]] = []
+            for run in range(next_run, end_run + 1):
+                prev_end = src_starts[run - 1] + (
+                    norm_starts[run] - norm_starts[run - 1]
+                )
+                next_start = src_starts[run]
+                if next_start > prev_end:
+                    run_deleted.append((prev_end, next_start))
+            return SourceSpan(src_start, src_end, tuple(run_deleted))
         starts = self._unit_starts
         if starts is None:
             src_start, src_end = self.spans[start][0], self.spans[end - 1][1]

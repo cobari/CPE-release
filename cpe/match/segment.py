@@ -101,6 +101,8 @@ def containing(
     literals: Sequence[str],
     segments: Sequence[Segment],
     checkpoint: Checkpoint = None,
+    *,
+    starts: Sequence[int] | None = None,
 ) -> Iterator[int]:
     """Indices, ascending, of the segments holding a whole occurrence of a literal.
 
@@ -111,24 +113,32 @@ def containing(
     only part of an occurrence, cut by its end, is rightly left out.
     `checkpoint` runs before each jump over segments, so the wait for
     cancellation is bounded by one search per literal, not by a segment count.
+    `starts`, when provided, must be the parallel sequence of `segment.start`
+    offsets so jumps bisect integers directly without a key callback.
     """
+    if not segments or not literals:
+        return
+    segment_starts: Sequence[int] | None = starts
     # Each literal's first occurrence at or after the start of an earlier
     # segment (-1: none). Segment starts only grow, so an entry not behind the
     # current start is still the first occurrence at or after it.
     upcoming = [text.find(literal) for literal in literals]
     index = 0
-    while index < len(segments):
+    num_segments = len(segments)
+    while index < num_segments:
         segment = segments[index]
+        seg_start = segment.start
+        seg_end = segment.end
         nearest = -1
         for slot, literal in enumerate(literals):
             position = upcoming[slot]
-            if 0 <= position < segment.start:
-                position = upcoming[slot] = text.find(literal, segment.start)
+            if 0 <= position < seg_start:
+                position = upcoming[slot] = text.find(literal, seg_start)
             if position < 0:
                 continue
             # Later occurrences end later, so if the first one is cut by the
             # segment end, none of this literal fits in the segment.
-            if position + len(literal) <= segment.end:
+            if position + len(literal) <= seg_end:
                 break
             if nearest < 0 or position < nearest:
                 nearest = position
@@ -137,19 +147,159 @@ def containing(
                 return
             if checkpoint:
                 checkpoint()
+            if segment_starts is None:
+                segment_starts = [item.start for item in segments]
             # No literal starts in [segment.start, nearest), so no segment that
             # ends at or before `nearest` holds one; resume at the segment
             # starting at or before it, or the next one if that is this one.
             index = max(
-                index + 1, bisect.bisect_right(segments, nearest, key=_start) - 1
+                index + 1,
+                bisect.bisect_right(segment_starts, nearest, index + 1) - 1,
             )
             continue
         yield index
         index += 1
 
 
-def _start(segment: Segment) -> int:
-    return segment.start
+@dataclass(slots=True)
+class _GroupState:
+    literals: tuple[str, ...]
+    lengths: tuple[int, ...]
+    upcoming: list[int]
+    single: str | None
+    single_len: int
+
+
+def containing_all(
+    text: str,
+    groups: Sequence[Sequence[str]],
+    segments: Sequence[Segment],
+    checkpoint: Checkpoint = None,
+    *,
+    starts: Sequence[int] | None = None,
+) -> Iterator[int]:
+    """Indices, ascending, of segments holding a whole occurrence from every group.
+
+    `segments` must be sorted and non-overlapping, as `split` returns them.
+    A segment index is yielded if and only if for every group in `groups` there
+    is a literal in that group with `text.find(literal, seg.start, seg.end) >= 0`.
+    Failing groups move to the front of the check order so the rarest group
+    drives leapfrog jumps across non-matching segments.
+    `checkpoint` runs before each jump over segments so cancellation stays
+    bounded. `starts`, when provided, must be the parallel sequence of
+    `segment.start` offsets so jumps bisect integers directly.
+    """
+    if not segments:
+        return
+    if not groups:
+        yield from range(len(segments))
+        return
+    cleaned = [tuple(dict.fromkeys(group)) for group in groups]
+    if any(not group for group in cleaned):
+        return
+    if len(cleaned) == 1:
+        yield from containing(text, cleaned[0], segments, checkpoint, starts=starts)
+        return
+
+    find = text.find
+    bisect_right = bisect.bisect_right
+    # Check smaller groups first during initialization so an absent singleton
+    # short-circuits before scanning multi-literal disjunctions.
+    order: list[_GroupState] = []
+    for literals in sorted(cleaned, key=len):
+        if len(literals) == 1:
+            lit = literals[0]
+            pos = find(lit)
+            if pos < 0:
+                return
+            order.append(_GroupState(literals, (len(lit),), [pos], lit, len(lit)))
+        else:
+            upcoming = [find(lit) for lit in literals]
+            if all(pos < 0 for pos in upcoming):
+                return
+            order.append(
+                _GroupState(
+                    literals,
+                    tuple(len(lit) for lit in literals),
+                    upcoming,
+                    None,
+                    0,
+                )
+            )
+
+    segment_starts: Sequence[int] | None = starts
+    num_segments = len(segments)
+    num_groups = len(order)
+    index = 0
+    while index < num_segments:
+        segment = segments[index]
+        seg_start = segment.start
+        seg_end = segment.end
+        for g_pos in range(num_groups):
+            group = order[g_pos]
+            single = group.single
+            if single is not None:
+                upcoming = group.upcoming
+                pos = upcoming[0]
+                if pos < seg_start:
+                    pos = find(single, seg_start)
+                    if pos < 0:
+                        return
+                    upcoming[0] = pos
+                if pos + group.single_len <= seg_end:
+                    continue
+                # A match cut by `seg_end` cannot fit in this segment or any
+                # later segment (all later segments start at or after `seg_end`).
+                if pos < seg_end:
+                    pos = find(single, seg_end)
+                    if pos < 0:
+                        return
+                    upcoming[0] = pos
+                nearest = pos
+            else:
+                literals = group.literals
+                lengths = group.lengths
+                upcoming = group.upcoming
+                nearest = -1
+                matched = False
+                for slot in range(len(literals)):
+                    pos = upcoming[slot]
+                    if pos < 0:
+                        continue
+                    if pos < seg_start:
+                        pos = upcoming[slot] = find(literals[slot], seg_start)
+                        if pos < 0:
+                            continue
+                    if pos + lengths[slot] <= seg_end:
+                        matched = True
+                        break
+                    if pos < seg_end:
+                        pos = upcoming[slot] = find(literals[slot], seg_end)
+                        if pos < 0:
+                            continue
+                    if nearest < 0 or pos < nearest:
+                        nearest = pos
+                if matched:
+                    continue
+                if nearest < 0:
+                    return
+            if g_pos > 0:
+                order.insert(0, order.pop(g_pos))
+            if checkpoint:
+                checkpoint()
+            if segment_starts is None:
+                segment_starts = [item.start for item in segments]
+            target = bisect_right(segment_starts, nearest, index + 1) - 1
+            if target <= index:
+                index += 1
+            elif segments[target].end <= nearest:
+                index = target + 1
+            else:
+                index = target
+            break
+        else:
+            yield index
+            index += 1
 
 
 def window(

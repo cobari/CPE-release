@@ -24,14 +24,16 @@ from __future__ import annotations
 
 import html
 import re
-import threading
 import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from html.parser import HTMLParser
 
-from cpe.http import RateLimitedSession, has_unsafe_query_chars, open_url
+from cpe.html_tree import strip_html_tags
+from cpe.http import RateLimitedSearchClient, has_unsafe_query_chars
+from cpe.http import open_url as open_url
 
 SITES = ("diachronic", "ancient", "goryeo", "joseon", "modern", "contemp")
 LIST_URL = "https://db.history.go.kr/{site}/search/searchResultList.do"
@@ -43,19 +45,9 @@ AGENT = "classic-pattern-explorer (research tool; personal non-commercial use)"
 
 Transport = Callable[[urllib.request.Request, float], bytes]
 
-_TAG = re.compile(r"<[^>]+>")
-_DIV = re.compile(r"<(/?)div\b[^>]*>")
-_FORM = re.compile(r'<form[^>]*id="itemSearchForm"')
-_ITEM = re.compile(r'<li id="detail_search_item_li_([A-Za-z0-9_$]+)">(.*?)</li>', re.S)
-_TABLE = '<div class="list-table">'
-_TOTAL = re.compile(r'<div class="total-num">[^<]*<b>([0-9,]+)</b>')
-_ROW = '<div class="list-item">'
-_ROW_LINK = re.compile(
-    r"<a\b[^>]*onclick=\"fnGoItemLevel\('[^']*', '([A-Za-z0-9_$]+)', '\d+'\)"
-    r'[^"]*">(.*?)</a>',
-    re.S,
-)
-_SNIPPET = re.compile(r'<div class="simple">(.*?)</div>', re.S)
+_CATALOG_LI_ID = re.compile(r"detail_search_item_li_([A-Za-z0-9_$]+)")
+_ONCLICK = re.compile(r"fnGoItemLevel\('[^']*', '([A-Za-z0-9_$]+)', '\d+'\)")
+_TOTAL_INT = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3})*|[1-9][0-9]*)")
 _LEVEL_ID = re.compile(r"[A-Za-z0-9_$]{2,80}")
 
 
@@ -100,7 +92,186 @@ def article_url(level_id: str) -> str:
 
 def clean(fragment: str) -> str:
     """Result markup to readable text with entities decoded and spaces collapsed."""
-    return " ".join(html.unescape(_TAG.sub("", fragment)).split())
+    return " ".join(html.unescape(strip_html_tags(fragment)).split())
+
+
+class _CatalogParser(HTMLParser):
+    """Single-pass HTMLParser extracting era catalog items in linear time."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.form_found = False
+        self.form_closed = False
+        self.items: list[CatalogItem] = []
+        self._form_depth = 0
+        self._seen: set[str] = set()
+        self._li_depth = 0
+        self._current_id = ""
+        self._label_parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = {k: v or "" for k, v in attrs}
+        if tag == "form":
+            if (
+                not self.form_closed
+                and self._form_depth == 0
+                and attr_map.get("id") == "itemSearchForm"
+            ):
+                self.form_found = True
+                self._form_depth = 1
+            elif self._form_depth > 0:
+                self._form_depth += 1
+            return
+        if tag == "li":
+            if self._li_depth > 0:
+                self._li_depth += 1
+                return
+            match = _CATALOG_LI_ID.fullmatch(attr_map.get("id", ""))
+            if match is not None:
+                self._li_depth = 1
+                self._current_id = match.group(1)
+                self._label_parts.clear()
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "form" and self._form_depth > 0:
+            self._form_depth -= 1
+            if self._form_depth == 0:
+                self.form_closed = True
+        elif tag == "li" and self._li_depth > 0:
+            self._li_depth -= 1
+            if self._li_depth == 0:
+                if self._current_id not in self._seen:
+                    self._seen.add(self._current_id)
+                    label = " ".join("".join(self._label_parts).split())
+                    self.items.append(CatalogItem(self._current_id, label))
+                self._current_id = ""
+                self._label_parts.clear()
+
+    def handle_data(self, data: str) -> None:
+        if self._li_depth > 0:
+            self._label_parts.append(data)
+
+
+class _SearchParser(HTMLParser):
+    """Single-pass HTMLParser extracting total hits and result rows in linear time."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.table_found = False
+        self.table_closed = False
+        self.total_raw: str | None = None
+        self.items: list[Item] = []
+        self._table_depth = 0
+        self._total_num_depth = 0
+        self._in_total_b = False
+        self._total_parts: list[str] = []
+        self._row_depth = 0
+        self._level_id = ""
+        self._in_title = False
+        self._title_parts: list[str] = []
+        self._snippet_depth = 0
+        self._snippet_found = False
+        self._snippet_parts: list[str] = []
+
+    def _reset_row(self) -> None:
+        self._level_id = ""
+        self._in_title = False
+        self._title_parts.clear()
+        self._snippet_depth = 0
+        self._snippet_found = False
+        self._snippet_parts.clear()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attr_map = {k: v or "" for k, v in attrs}
+        if tag == "div":
+            classes = attr_map.get("class", "").split()
+            if self._total_num_depth > 0:
+                self._total_num_depth += 1
+            elif self.total_raw is None and "total-num" in classes:
+                self._total_num_depth = 1
+
+            if self._table_depth > 0:
+                self._table_depth += 1
+                if self._row_depth == 0 and "list-item" in classes:
+                    self._row_depth = 1
+                    self._reset_row()
+                elif self._row_depth > 0:
+                    self._row_depth += 1
+                    if self._snippet_depth > 0:
+                        self._snippet_depth += 1
+                    elif not self._snippet_found and "simple" in classes:
+                        self._snippet_depth = 1
+                        self._snippet_found = True
+                        self._snippet_parts.clear()
+            elif not self.table_closed and "list-table" in classes:
+                self.table_found = True
+                self._table_depth = 1
+            return
+
+        if tag == "b" and self._total_num_depth > 0 and self.total_raw is None:
+            if not self._in_total_b:
+                self._in_total_b = True
+                self._total_parts.clear()
+            return
+
+        if (
+            tag == "a"
+            and self._table_depth > 0
+            and self._row_depth > 0
+            and not self._level_id
+        ):
+            match = _ONCLICK.match(attr_map.get("onclick", ""))
+            if match is not None:
+                level_id = match.group(1)
+                # article_url accepts only this ID shape; an ID outside it is an
+                # unexpected page layout, reported before any row is built.
+                if not _LEVEL_ID.fullmatch(level_id):
+                    raise HistoryDbError("search_result_layout")
+                self._level_id = level_id
+                self._in_title = True
+                self._title_parts.clear()
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "b" and self._in_total_b:
+            self._in_total_b = False
+            self.total_raw = "".join(self._total_parts)
+            self._total_parts.clear()
+            return
+
+        if tag == "a" and self._in_title:
+            self._in_title = False
+            return
+
+        if tag == "div":
+            if self._total_num_depth > 0:
+                self._total_num_depth -= 1
+                if self._total_num_depth == 0:
+                    self._in_total_b = False
+            if self._table_depth > 0:
+                if self._snippet_depth > 0:
+                    self._snippet_depth -= 1
+                if self._row_depth > 0:
+                    self._row_depth -= 1
+                    if self._row_depth == 0:
+                        if self._level_id and len(self.items) < PAGE_SIZE:
+                            title = (
+                                " ".join("".join(self._title_parts).split())
+                                or self._level_id
+                            )
+                            snippet = " ".join("".join(self._snippet_parts).split())
+                            self.items.append(Item(self._level_id, title, snippet))
+                        self._reset_row()
+                self._table_depth -= 1
+                if self._table_depth == 0:
+                    self.table_closed = True
+
+    def handle_data(self, data: str) -> None:
+        if self._in_total_b:
+            self._total_parts.append(data)
+        if self._in_title:
+            self._title_parts.append(data)
+        if self._snippet_depth > 0:
+            self._snippet_parts.append(data)
 
 
 def parse_catalog(raw: bytes) -> tuple[CatalogItem, ...]:
@@ -111,78 +282,32 @@ def parse_catalog(raw: bytes) -> tuple[CatalogItem, ...]:
     would otherwise look like "no items" and silently disable the era.
     """
     text = raw.decode("utf-8", errors="replace")
-    if not _FORM.search(text) or "</form>" not in text.lower():
+    parser = _CatalogParser()
+    parser.feed(text)
+    parser.close()
+    if not parser.form_found or not parser.form_closed:
         raise HistoryDbError("catalog_layout")
-    found: list[CatalogItem] = []
-    seen: set[str] = set()
-    for match in _ITEM.finditer(text):
-        item_id, block = match.groups()
-        if item_id in seen:
-            continue
-        seen.add(item_id)
-        found.append(CatalogItem(item_id, clean(block)))
-    return tuple(found)
-
-
-def _table(text: str) -> str:
-    """The list-table element, delimited by its own nesting.
-
-    The row markup repeats nested divs, so the table is cut where its div closes
-    rather than at a `</div>` that belongs to a row.
-    """
-    start = text.find(_TABLE)
-    if start < 0:
-        raise HistoryDbError("search_result_layout")
-    depth = 0
-    for tag in _DIV.finditer(text, start):
-        depth += -1 if tag.group(1) else 1
-        if depth == 0:
-            return text[start : tag.end()]
-    raise HistoryDbError("search_result_layout")
-
-
-def _items(region: str) -> tuple[Item, ...]:
-    """Rows of one page; the empty-result page's notice row has no level link."""
-    found: list[Item] = []
-    for chunk in region.split(_ROW)[1:]:
-        link = _ROW_LINK.search(chunk)
-        if link is None:
-            continue
-        level_id, title = link.groups()
-        # article_url accepts only this ID shape; an ID outside it is an
-        # unexpected page layout, reported before any row is built.
-        if not _LEVEL_ID.fullmatch(level_id):
-            raise HistoryDbError("search_result_layout")
-        snippet = _SNIPPET.search(chunk)
-        found.append(
-            Item(
-                level_id,
-                clean(title) or level_id,
-                clean(snippet.group(1)) if snippet is not None else "",
-            )
-        )
-        if len(found) >= PAGE_SIZE:
-            break
-    return tuple(found)
+    return tuple(parser.items)
 
 
 def parse(raw: bytes) -> Fetched:
     """First-page total and rows of one era item, preserving the excerpt."""
     text = raw.decode("utf-8", errors="replace")
-    region = _table(text)
-    total_match = _TOTAL.search(text)
+    parser = _SearchParser()
+    parser.feed(text)
+    parser.close()
+    if not parser.table_found or not parser.table_closed:
+        raise HistoryDbError("search_result_layout")
     total: int | None = None
-    if total_match:
-        digits = total_match.group(1).replace(",", "")
-        if (
-            not digits
-            or len(digits) > 12
-            or not digits.isascii()
-            or not digits.isdecimal()
-        ):
+    if parser.total_raw is not None:
+        raw_count = parser.total_raw.strip()
+        if not _TOTAL_INT.fullmatch(raw_count):
+            raise HistoryDbError("search_result_layout")
+        digits = raw_count.replace(",", "")
+        if len(digits) > 12:
             raise HistoryDbError("search_result_layout")
         total = int(digits)
-    items = _items(region)
+    items = tuple(parser.items)
     # A page with rows but no total, a positive total with no linkable row, or
     # more rows than the reported total is a layout this module does not know;
     # reporting those would hide the change.
@@ -224,8 +349,18 @@ def _types(types: str) -> str:
     return types
 
 
-class HistoryDbClient:
+class HistoryDbClient(RateLimitedSearchClient):
     """One-era, one-item search client with the project's request safeguards."""
+
+    _user_agent = AGENT
+    _max_bytes = MAX_RESPONSE_BYTES
+    _cap_error = HistoryDbCapReached
+    _transport_error = HistoryDbError
+    _allowed_hosts = ("db.history.go.kr",)
+    _require_https = True
+    # Reentrant: catalog() holds the lock across the cache check and its own
+    # _send, which acquires it again.
+    _reentrant_lock = True
 
     def __init__(
         self,
@@ -236,53 +371,15 @@ class HistoryDbClient:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.transport = transport
-        # Reentrant: catalog() holds it across the cache check and its own
-        # _send, which acquires it again.
-        self._lock = threading.RLock()
-        self._session = RateLimitedSession(
-            user_agent=AGENT,
-            max_bytes=MAX_RESPONSE_BYTES,
-            cap_error=HistoryDbCapReached,
-            transport_error=HistoryDbError,
-            transport=transport,
+        self._init_session(
+            transport,
             min_interval=min_interval,
             max_calls=max_calls,
             timeout=timeout,
             clock=clock,
             sleep=sleep,
-            lock=self._lock,
         )
-        self.min_interval = self._session.min_interval
-        self.max_calls = max_calls
-        self.timeout = timeout
-        self.clock = clock
-        self.sleep = sleep
         self._catalogs: dict[str, tuple[CatalogItem, ...]] = {}
-
-    @property
-    def calls(self) -> int:
-        return self._session.calls
-
-    @calls.setter
-    def calls(self, value: int) -> None:
-        self._session.calls = value
-
-    def _send(
-        self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
-    ) -> bytes:
-        return self._session.send(
-            request,
-            open_response=lambda req, timeout: open_url(
-                req,
-                timeout=timeout,
-                allowed_hosts=("db.history.go.kr",),
-                require_https=True,
-            ),
-            checkpoint=checkpoint,
-            lock=self._lock,
-            transport=self.transport,
-        )
 
     @staticmethod
     def _request(site: str, term: str, item: str, types: str) -> urllib.request.Request:

@@ -109,13 +109,12 @@ _SHARED_GROUP_SEMANTICS: dict[str, dict[str, Any]] = {
 }
 
 
-def compact_row(row: dict[str, Any], group: str = "") -> dict[str, Any]:
-    """Return a deep copy for snapshot storage without repeated fixed prose.
+def shallow_compact_row(row: dict[str, Any], group: str = "") -> dict[str, Any]:
+    """Return a shallow mapping for one-pass serialization without repeated prose.
 
-    Original row data, canonical records, custom disclosure labels, and
-    already-projected ``evidence_scope`` values are preserved. Default
-    ``group_semantics`` and ``text_views`` prose is omitted on storage and
-    reattached by ``restore_row_evidence`` on read.
+    Callers that immediately serialize the returned dict into immutable bytes do
+    not need to deep-copy nested row values. Default ``group_semantics`` and
+    ``text_views`` prose is omitted and reattached by ``restore_row_evidence``.
     """
     effective_group = group or (
         row["group"] if isinstance(row.get("group"), str) else ""
@@ -124,8 +123,8 @@ def compact_row(row: dict[str, Any], group: str = "") -> dict[str, Any]:
         effective_group, group_semantics(effective_group)
     )
     projected = "evidence_scope" in row
-    copied = {
-        key: copy.deepcopy(value)
+    compacted = {
+        key: value
         for key, value in row.items()
         if not (
             (key == "group_semantics" and (not projected or value == default_semantics))
@@ -133,10 +132,10 @@ def compact_row(row: dict[str, Any], group: str = "") -> dict[str, Any]:
         )
     }
     if not projected:
-        copied["evidence_scope"] = _evidence_scope(row)
+        compacted["evidence_scope"] = _evidence_scope(row)
     if group:
-        copied["group"] = group
-    return copied
+        compacted["group"] = group
+    return compacted
 
 
 def restore_row_evidence(

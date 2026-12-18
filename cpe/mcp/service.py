@@ -782,26 +782,47 @@ class SearchService:
                 session.last_access = self._clock()
             return session
 
-    def snapshot(self, search_id: str, *, source_order: bool = False) -> dict[str, Any]:
-        """A complete retained snapshot for export, not a wire page.
-
-        ``source_order`` returns the rows in the order the source supplied them;
-        the default returns the active display sort.
-        """
+    def _snapshot_payload(
+        self, search_id: str, *, source_order: bool, copy_rows: bool
+    ) -> dict[str, Any]:
         session = self._capture_session(search_id)
         if session is None:
             return {"error": "search_not_found"}
         # Retirement removes the registry entry, not the captured immutable rows.
+        rows = session.stored.rows if source_order else session.rows
         return {
             "search_id": search_id,
             "mode": session.mode,
             "query": _copy_value(session.query),
             "source": _copy_value(session.source),
             "counts": _copy_value(session.counts),
-            "rows": _copy_value(session.stored.rows if source_order else session.rows),
+            "rows": _copy_value(rows) if copy_rows else rows,
             "warnings": _copy_value(session.warnings),
             **_copy_value(session.extra),
         }
+
+    def snapshot(self, search_id: str, *, source_order: bool = False) -> dict[str, Any]:
+        """A complete retained snapshot with detached row copies, not a wire page.
+
+        ``source_order`` returns the rows in the order the source supplied them;
+        the default returns the active display sort.
+        """
+        return self._snapshot_payload(
+            search_id, source_order=source_order, copy_rows=True
+        )
+
+    def snapshot_view(
+        self, search_id: str, *, source_order: bool = False
+    ) -> dict[str, Any]:
+        """A read-only snapshot view sharing retained immutable row dicts.
+
+        Callers must never mutate rows or nested row values returned here (safe
+        for ``DisclosurePolicy.search(..., owned_rows=True)`` and read-only
+        ``cpe.export.snapshot.write``, never for ``DisclosurePolicy.present``).
+        """
+        return self._snapshot_payload(
+            search_id, source_order=source_order, copy_rows=False
+        )
 
     def reorder(
         self,

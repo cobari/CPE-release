@@ -10,20 +10,19 @@ from __future__ import annotations
 import http.cookiejar
 import re
 import ssl
-import threading
 import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
 
 from cpe.html_tree import HtmlTree
 from cpe.html_tree import Node as _Element
 from cpe.http import (
     NoRedirectHandler,
-    RateLimitedSession,
+    RateLimitedSearchClient,
     build_safe_opener,
+    has_unsafe_query_chars,
     relaxed_tls_context,
 )
 
@@ -36,6 +35,7 @@ AGENT = "classic-pattern-explorer (personal non-commercial research)"
 Transport = Callable[[urllib.request.Request, float], bytes]
 _FILE = re.compile(r"[A-Za-z0-9_.-]{1,200}\Z")
 _TOTAL = re.compile(r"找到筆數\s*:\s*([0-9,]+)")
+_TOTAL_INT = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3})*|[1-9][0-9]*)")
 
 
 class ThdlError(RuntimeError):
@@ -116,11 +116,12 @@ def parse(raw: bytes, term: str | None = None) -> Fetched:
         raise ThdlError("search_layout")
     items: list[Item] = []
     seen_files: set[str] = set()
-    for record in nodes:
-        if record.tag != "table" or not re.fullmatch(
-            r"doc1_x_[0-9]+", record.attrs.get("id", "")
-        ):
-            continue
+    for record in page.root.walk_outermost(
+        lambda node: (
+            node.tag == "table"
+            and bool(re.fullmatch(r"doc1_x_[0-9]+", node.attrs.get("id", "")))
+        )
+    ):
         children = list(record.walk())
         file_ids = [
             node.attrs.get("value", "")
@@ -156,15 +157,19 @@ def parse(raw: bytes, term: str | None = None) -> Fetched:
             )
         snippets = [
             _cell_text(node).strip()
-            for node in children
-            if node.tag == "td" and node.attrs.get("class") == "Content"
+            for node in record.walk_outermost(
+                lambda node: node.tag == "td" and node.attrs.get("class") == "Content"
+            )
         ]
         references = [
             _cell_text(node).strip()
-            for node in children
-            if node.tag == "td"
-            and node.attrs.get("class") == "Aux"
-            and node.attrs.get("align") == "right"
+            for node in record.walk_outermost(
+                lambda node: (
+                    node.tag == "td"
+                    and node.attrs.get("class") == "Aux"
+                    and node.attrs.get("align") == "right"
+                )
+            )
         ]
         if not title or len(snippets) != 1:
             raise ThdlError("search_layout")
@@ -183,20 +188,17 @@ def parse(raw: bytes, term: str | None = None) -> Fetched:
     # Totals are taken only from the provider's paging controls, not from a
     # number embedded in a returned historical document or facet count.
     counts = set()
-    for node in nodes:
-        if node.attrs.get("class") == "PagingRowHead":
-            for match in _TOTAL.finditer(_cell_text(node)):
-                number = match.group(1).replace(",", "")
-                if (
-                    not number
-                    or len(number) > 12
-                    or not (number.isascii() and number.isdecimal())
-                ):
-                    raise ThdlError("search_layout")
-                try:
-                    counts.add(int(number))
-                except ValueError:
-                    raise ThdlError("search_layout") from None
+    for node in page.root.walk_outermost(
+        lambda node: node.attrs.get("class") == "PagingRowHead"
+    ):
+        for match in _TOTAL.finditer(_cell_text(node)):
+            raw_count = match.group(1)
+            if not _TOTAL_INT.fullmatch(raw_count):
+                raise ThdlError("search_layout")
+            number = raw_count.replace(",", "")
+            if len(number) > 12:
+                raise ThdlError("search_layout")
+            counts.add(int(number))
     if len(counts) != 1:
         raise ThdlError("search_layout")
     total = counts.pop()
@@ -226,7 +228,17 @@ def _opener() -> urllib.request.OpenerDirector:
     )
 
 
-class ThdlClient:
+class ThdlClient(RateLimitedSearchClient):
+    _user_agent = AGENT
+    _max_bytes = MAX_BYTES
+    _cap_error = ThdlCapReached
+    _transport_error = ThdlError
+    _reentrant_lock = True
+    _supports_opener = True
+
+    def _build_opener(self) -> urllib.request.OpenerDirector:
+        return _opener()
+
     def __init__(
         self,
         transport: Transport | None = None,
@@ -237,49 +249,13 @@ class ThdlClient:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.transport = transport
-        self._lock = threading.RLock()
-        self._session = RateLimitedSession(
-            user_agent=AGENT,
-            max_bytes=MAX_BYTES,
-            cap_error=ThdlCapReached,
-            transport_error=ThdlError,
-            transport=transport,
+        self._init_session(
+            transport,
             min_interval=min_interval,
             max_calls=max_calls,
             timeout=timeout,
             clock=clock,
             sleep=sleep,
-            lock=self._lock,
-        )
-        self.min_interval = self._session.min_interval
-        self.max_calls = max_calls
-        self.timeout = timeout
-        self.clock = clock
-        self.sleep = sleep
-        self._opener = _opener() if transport is None else None
-
-    @property
-    def calls(self) -> int:
-        return self._session.calls
-
-    @calls.setter
-    def calls(self, value: int) -> None:
-        self._session.calls = value
-
-    def _send(
-        self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
-    ) -> bytes:
-        def _open(req: urllib.request.Request, timeout: float) -> Any:
-            assert self._opener is not None
-            return self._opener.open(req, timeout=timeout)
-
-        return self._session.send(
-            request,
-            open_response=_open,
-            checkpoint=checkpoint,
-            lock=self._lock,
-            transport=self.transport,
         )
 
     def search(
@@ -288,11 +264,9 @@ class ThdlClient:
         if (
             not term
             or len(term) > 80
-            or any(
-                char.isspace() or ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF
-                for char in term
-            )
-            or any(char in term for char in '+-|{}()@"?*/\\[]<>=!~^:$&\x7f')
+            or has_unsafe_query_chars(term)
+            or any(char.isspace() for char in term)
+            or any(char in term for char in '+-|{}()@"?*/\\[]<>=!~^:$&')
         ):
             raise ThdlError("search_query")
         # Anonymous entry can contain the account's previous results. Only the

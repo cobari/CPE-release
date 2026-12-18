@@ -48,6 +48,7 @@ const reviewUI = (() => {
   const backupExportBtn = byId("review-backup-export");
   const backupImportBtn = byId("review-backup-import");
   const PAGE_SIZE = 50;
+  const MAX_NOTE_CHARS = 20000;
   const QUERY_PAUSE_MS = 250;
   const choices = new Set();
   const answers = new WeakMap();
@@ -73,7 +74,6 @@ const reviewUI = (() => {
   let compareIgnorePunct = false;
   let compareGroupVariants = false;
   let compareUserVariantLoaded = false;
-  let collationExportBusy = false;
   let busy = false;
   let idle = Promise.resolve();
   // The comparison call in flight and the dialog that shows it, or null.
@@ -128,7 +128,7 @@ const reviewUI = (() => {
   }
 
   function syncCollationExportButtons() {
-    const blocked = busy || searchBusy || exportBusy || collationExportBusy;
+    const blocked = busy || searchBusy || exportBusy;
     const canCandidate = compareAvailable && comparedIds.length >= 2 && !blocked;
     const canPaste = pasteAvailable && Array.isArray(pasteCompared) && pasteCompared.length >= 2 && !blocked;
     if (compareExportMd) compareExportMd.disabled = !canCandidate;
@@ -202,7 +202,12 @@ const reviewUI = (() => {
   const messageRenderers = new Map();
   function message(target, value, isError = false) {
     const render = typeof value === "function" ? value : null;
-    target.textContent = render ? render() : value;
+    const next = render ? render() : value;
+    if (typeof setLiveStatusText === "function") {
+      setLiveStatusText(target, next, { reannounce: Boolean(next) });
+    } else {
+      target.textContent = next;
+    }
     target.classList.toggle("is-error", isError);
     if (render) messageRenderers.set(target, render);
     else messageRenderers.delete(target);
@@ -526,7 +531,7 @@ const reviewUI = (() => {
     const field = element("label", t("review.note"));
     const note = element("textarea");
     note.value = item.note;
-    note.maxLength = 10000;
+    note.maxLength = MAX_NOTE_CHARS;
     note.rows = 2;
     itemControl(note, name, t("review.note"));
     field.append(note);
@@ -739,12 +744,13 @@ const reviewUI = (() => {
   }
 
   const candidateSitesView = {
-    section: compareSitesSection, heading: compareSitesHeading, note: compareSitesNote, wrap: compareSitesWrap,
-    legend: "review-compare-legend",
+    section: compareSitesSection, heading: compareSitesHeading, headingId: "review-compare-sites-heading",
+    note: compareSitesNote, wrap: compareSitesWrap, legend: "review-compare-legend",
   };
   const pasteSitesView = {
     section: byId("paste-compare-sites"), heading: byId("paste-compare-sites-heading"),
-    note: byId("paste-compare-sites-note"), wrap: byId("paste-compare-sites-wrap"), legend: "paste-compare-legend",
+    headingId: "paste-compare-sites-heading", note: byId("paste-compare-sites-note"),
+    wrap: byId("paste-compare-sites-wrap"), legend: "paste-compare-legend",
   };
 
   function renderComparisonSites(comparison, count, view = candidateSitesView) {
@@ -774,14 +780,21 @@ const reviewUI = (() => {
 
     const table = element("table");
     table.className = "review-compare-sites-table";
+    const labelId = heading?.id || view.headingId || "";
+    if (labelId) table.setAttribute("aria-labelledby", labelId);
+    const colHeader = text => {
+      const th = element("th", text);
+      th.setAttribute("scope", "col");
+      return th;
+    };
     const thead = element("thead");
     const headRow = element("tr");
     headRow.append(
-      element("th", t("review.compare_site_pos")),
-      element("th", t("review.compare_slot_base", { n: 1 }))
+      colHeader(t("review.compare_site_pos")),
+      colHeader(t("review.compare_slot_base", { n: 1 }))
     );
     for (let i = 1; i < count; i++) {
-      headRow.append(element("th", t("review.compare_slot_witness", { n: i + 1 })));
+      headRow.append(colHeader(t("review.compare_slot_witness", { n: i + 1 })));
     }
     thead.append(headRow);
     const tbody = element("tbody");
@@ -789,7 +802,8 @@ const reviewUI = (() => {
     for (const site of comparison.sites) {
       const row = element("tr");
       const [s, e] = Array.isArray(site.base_src) ? site.base_src : [0, 0];
-      const posCell = element("td");
+      const posCell = element("th");
+      posCell.setAttribute("scope", "row");
       posCell.className = "diff-site-pos";
       const posLabel = element("span", positionLabel(s, e));
       posCell.append(posLabel);
@@ -881,10 +895,10 @@ const reviewUI = (() => {
   function renderComparisonToolbar(comparison, count = 2, view = candidateToolbarView) {
     const { toolbar, options, ignore, variants, variantName, clearVariants, legend, legendVariant, legendIgnored, summary: summaryEl, keys } = view;
     if (!comparison) {
-      if (toolbar) toolbar.classList.add("is-hidden");
+      if (toolbar) toolbar.classList.add("is-inactive");
       return;
     }
-    if (toolbar) toolbar.classList.remove("is-hidden");
+    if (toolbar) toolbar.classList.remove("is-inactive");
     const available = Boolean(comparison.available);
     if (options) options.classList.toggle("is-hidden", !available);
     if (!available) {
@@ -993,8 +1007,6 @@ const reviewUI = (() => {
   // comparedIds is empty, so no option change re-runs a comparison.
   function setCollationStatus(target, value, isError = false) {
     if (!target) return;
-    const text = typeof value === "function" ? value() : value;
-    target.classList.toggle("is-hidden", !text);
     message(target, value, isError);
   }
 
@@ -1014,7 +1026,7 @@ const reviewUI = (() => {
   // rather than shown beside the new request.
   function openComparisonDialog() {
     clearComparisonView();
-    compareToolbar?.classList.remove("is-hidden");
+    compareToolbar?.classList.remove("is-inactive");
     compareOptions?.classList.add("is-hidden");
     if (!compareDialog.open) compareDialog.showModal();
   }
@@ -1330,30 +1342,37 @@ const reviewUI = (() => {
     return applyFilterChange();
   });
   backupExportBtn?.addEventListener("click", async () => {
+    if (busy || searchBusy || exportBusy) return;
     const bridge = api();
     if (
       typeof bridge.pick_review_backup_export_path !== "function"
       || typeof bridge.export_review_backup !== "function"
     ) return;
     message(status, () => t("export.working"));
-    const prep = await run(() => bridge.pick_review_backup_export_path(t("review.backup_filetype")));
-    if (!prep || prep.cancelled) {
+    const prep = await run(() => bridge.pick_review_backup_export_path(t("review.backup_filetype")), status, "export_failed");
+    if (!prep || prep.cancelled || prep.error) {
       if (prep?.cancelled) message(status, () => t("export.cancelled"));
       return;
     }
-    if (prep.error) return;
-    let res = await run(() => bridge.export_review_backup(prep.token, ""));
-    if (res?.error === "export_exists" && res.overwrite_token) {
-      const confirmed = typeof askExportOverwrite === "function" && await askExportOverwrite(res.path);
-      if (confirmed) {
-        res = await run(() => bridge.export_review_backup("", res.overwrite_token));
-      } else {
-        if (typeof bridge.cancel_export === "function") await bridge.cancel_export("", res.overwrite_token);
-        message(status, () => t("export.cancelled"));
-        return;
+    const res = await run(async () => {
+      let answer = await bridge.export_review_backup(prep.token, "");
+      if (answer?.error === "export_exists" && answer.overwrite_token) {
+        const confirmed = typeof askExportOverwrite === "function" && await askExportOverwrite(answer.path);
+        if (!confirmed) {
+          if (typeof bridge.cancel_export === "function") {
+            try { await bridge.cancel_export("", answer.overwrite_token); } catch {}
+          }
+          return { cancelled: true };
+        }
+        answer = await bridge.export_review_backup("", answer.overwrite_token);
       }
-    }
+      return answer || { error: "export_failed" };
+    }, status, "export_failed");
     if (!res || res.error) return;
+    if (res.cancelled) {
+      message(status, () => t("export.cancelled"));
+      return;
+    }
     const total = (res.candidates || 0) + (res.searches || 0);
     message(status, () => t("review.backup_exported", { path: res.path, count: numberText(total) }, total));
   });
@@ -1513,12 +1532,13 @@ const reviewUI = (() => {
     });
   }
   async function exportCollation(mode, fmt, statusTarget) {
-    if (busy || searchBusy || exportBusy || collationExportBusy) return;
+    if (busy || searchBusy || exportBusy) return;
     const bridge = api();
     if (
       typeof bridge.pick_collation_export_path !== "function"
       || typeof bridge.export_collation !== "function"
     ) return;
+    const dialogNode = mode === "candidates" ? compareDialog : pasteDialog;
     const request = {
       mode,
       format: fmt,
@@ -1529,42 +1549,38 @@ const reviewUI = (() => {
       ...(mode === "candidates" ? { ids: [...comparedIds] } : { texts: [...(pasteCompared || [])] }),
     };
     const filetypeKey = fmt === "csv" ? "review.compare_export_csv_filetype" : "review.compare_export_md_filetype";
-    collationExportBusy = true;
-    syncCollationExportButtons();
     setCollationStatus(statusTarget, () => t("export.working"), false);
-    try {
-      const prep = await bridge.pick_collation_export_path(request, t(filetypeKey));
-      if (!prep || prep.cancelled) {
-        setCollationStatus(statusTarget, () => t("export.cancelled"), false);
-        return;
-      }
-      if (prep.error) {
-        setCollationStatus(statusTarget, () => errorText(prep.error, prep), true);
-        return;
-      }
-      let res = await bridge.export_collation(prep.token, "");
-      if (res?.error === "export_exists" && res.overwrite_token) {
-        const confirmed = typeof askExportOverwrite === "function" && await askExportOverwrite(res.path);
-        if (confirmed) {
-          res = await bridge.export_collation("", res.overwrite_token);
-        } else {
-          if (typeof bridge.cancel_export === "function") await bridge.cancel_export("", res.overwrite_token);
-          setCollationStatus(statusTarget, () => t("export.cancelled"), false);
-          return;
-        }
-      }
-      if (!res || res.error) {
-        const code = res?.error || "export_failed";
-        setCollationStatus(statusTarget, () => errorText(code, res), true);
-        return;
-      }
-      setCollationStatus(statusTarget, () => t("review.compare_export_done", { path: res.path }), false);
-    } catch {
-      setCollationStatus(statusTarget, () => errorText("export_failed"), true);
-    } finally {
-      collationExportBusy = false;
-      syncCollationExportButtons();
+    const prep = await runComparison(
+      dialogNode,
+      null,
+      () => bridge.pick_collation_export_path(request, t(filetypeKey)),
+      statusTarget || status,
+      "export_failed",
+    );
+    if (!prep || prep.error || prep.cancelled) {
+      if (prep?.cancelled) setCollationStatus(statusTarget, () => t("export.cancelled"), false);
+      return;
     }
+    const res = await run(async () => {
+      let answer = await bridge.export_collation(prep.token, "");
+      if (answer?.error === "export_exists" && answer.overwrite_token) {
+        const confirmed = typeof askExportOverwrite === "function" && await askExportOverwrite(answer.path);
+        if (!confirmed) {
+          if (typeof bridge.cancel_export === "function") {
+            try { await bridge.cancel_export("", answer.overwrite_token); } catch {}
+          }
+          return { cancelled: true };
+        }
+        answer = await bridge.export_collation("", answer.overwrite_token);
+      }
+      return answer || { error: "export_failed" };
+    }, statusTarget || status, "export_failed");
+    if (!res || res.error) return;
+    if (res.cancelled) {
+      setCollationStatus(statusTarget, () => t("export.cancelled"), false);
+      return;
+    }
+    setCollationStatus(statusTarget, () => t("review.compare_export_done", { path: res.path }), false);
   }
 
   compareExportMd?.addEventListener("click", () => exportCollation("candidates", "md", compareExportStatus));

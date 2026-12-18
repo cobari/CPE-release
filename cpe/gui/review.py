@@ -5,6 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import stat
+import threading
+import weakref
 from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -161,79 +164,415 @@ def candidate_summary(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_FTS_FRAGMENT_SEPARATOR = "\x1f"
+_SQLITE_TIMEOUT_SECONDS = 5.0
+_SQLITE_BUSY_TIMEOUT_MS = 5_000
+
+
+def _detect_fts5_trigram() -> bool:
+    """Return True when the local SQLite build supports FTS5 trigram tables."""
+    try:
+        with closing(sqlite3.connect(":memory:")) as connection:
+            connection.execute(
+                "CREATE VIRTUAL TABLE _probe USING fts5("
+                "terms, note, tokenize='trigram case_sensitive 1')"
+            )
+    except sqlite3.Error:
+        return False
+    return True
+
+
+_FTS5_TRIGRAM_SUPPORTED = _detect_fts5_trigram()
+
+
+def _close_connection_box(box: list[sqlite3.Connection | None]) -> None:
+    """Close the stored SQLite connection without retaining a cycle to ReviewStore."""
+    connection = box[0]
+    box[0] = None
+    if connection is not None:
+        try:
+            connection.close()
+        except sqlite3.Error:
+            pass
+
+
+def _fts5_phrase(needle: str) -> str:
+    return '"' + needle.replace('"', '""') + '"'
+
+
 class ReviewStore:
     """Atomic per-item writes shared by desktop windows using the same profile."""
 
+    _REQUIRED_COLUMNS = frozenset(
+        {"source_id", "search_terms", "note_folded", "fts_synced"}
+    )
+    _REQUIRED_INDEXES = frozenset(
+        {"review_kind", "review_kind_source_status", "review_unsynced"}
+    )
+    _LEGACY_TRIGGERS = frozenset({"review_au_legacy_note", "review_au_legacy_payload"})
+
     def __init__(self, path: Path) -> None:
         self.path = path
+        self._lock = threading.RLock()
+        self._conn_box: list[sqlite3.Connection | None] = [None]
+        self._connection: sqlite3.Connection | None = None
+        self._connection_identity: tuple[int, int, int] | None = None
+        self._filters_ready = False
+        self._fts_available = False
+        self._write_generation = 0
+        self._notebook_cache: (
+            tuple[tuple[int, int], tuple[str, ...], str, int] | None
+        ) = None
+        self._finalizer = weakref.finalize(self, _close_connection_box, self._conn_box)
+
+    def __enter__(self) -> ReviewStore:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Close the persistent SQLite connection and clear cached metadata."""
+        with self._lock:
+            self._close_unlocked()
+
+    def _close_unlocked(self) -> None:
+        connection = self._connection
+        self._connection = None
+        self._conn_box[0] = None
+        self._connection_identity = None
+        self._filters_ready = False
+        self._fts_available = False
+        self._notebook_cache = None
+        if connection is not None:
+            try:
+                connection.close()
+            except sqlite3.Error:
+                pass
+
+    def _note_local_write(self) -> None:
+        self._write_generation += 1
+        self._notebook_cache = None
+
+    @staticmethod
+    def _file_identity(path: Path) -> tuple[int, int, int] | None:
+        try:
+            st = path.stat()
+        except OSError:
+            return None
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        return (st.st_dev, st.st_ino, st.st_ctime_ns if st.st_ino == 0 else 0)
+
+    def _open_unlocked(self) -> sqlite3.Connection:
+        # isolation_level=None keeps transactions explicit so read snapshots are
+        # always closed before returning and never block concurrent windows.
+        connection = sqlite3.connect(
+            self.path,
+            timeout=_SQLITE_TIMEOUT_SECONDS,
+            check_same_thread=False,
+            isolation_level=None,
+        )
+        try:
+            connection.execute(f"PRAGMA busy_timeout = {_SQLITE_BUSY_TIMEOUT_MS}")
+            connection.create_function("review_source", 1, self._legacy_source)
+            connection.create_function("review_terms", 1, self._legacy_terms)
+            connection.create_function("review_fold", 1, str.casefold)
+        except BaseException:
+            connection.close()
+            raise
+        self._connection = connection
+        self._conn_box[0] = connection
+        self._connection_identity = self._file_identity(self.path)
+        self._filters_ready = False
+        self._fts_available = False
+        self._notebook_cache = None
+        return connection
 
     @contextmanager
     def _connect(
-        self, *, write: bool = False, filters: bool = False
+        self,
+        *,
+        write: bool = False,
+        create: bool = False,
+        filters: bool = False,
     ) -> Iterator[sqlite3.Connection | None]:
-        if not write and not self.path.is_file():
-            yield None
-            return
-        if write:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(self.path)) as connection, connection:
+        with self._lock:
+            identity = self._file_identity(self.path)
+            if self._connection is not None and (
+                identity is None or identity != self._connection_identity
+            ):
+                self._close_unlocked()
+            if identity is None:
+                if not (write and create):
+                    self._notebook_cache = None
+                    yield None
+                    return
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+            connection = self._connection
+            if connection is None:
+                connection = self._open_unlocked()
+            try:
+                if (write and create) and not self._filters_ready:
+                    self._ensure_schema(connection, create_table=True)
+                    self._filters_ready = True
+                elif filters and not self._filters_ready:
+                    self._ensure_schema(connection, create_table=False)
+                    self._filters_ready = True
+            except BaseException:
+                if connection.in_transaction:
+                    connection.rollback()
+                self._close_unlocked()
+                raise
             if write:
+                connection.execute("BEGIN IMMEDIATE")
+                try:
+                    yield connection
+                    if connection.in_transaction:
+                        connection.commit()
+                except BaseException:
+                    if connection.in_transaction:
+                        connection.rollback()
+                    self._notebook_cache = None
+                    raise
+            else:
+                try:
+                    yield connection
+                finally:
+                    if connection.in_transaction:
+                        connection.rollback()
+
+    def _schema_ready(
+        self, connection: sqlite3.Connection, *, use_fts: bool
+    ) -> tuple[bool, set[str]]:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(review)")}
+        if not columns or not self._REQUIRED_COLUMNS.issubset(columns):
+            return False, columns
+        objects = {
+            (row[0], row[1])
+            for row in connection.execute(
+                "SELECT type, name FROM sqlite_master"
+                " WHERE type IN ('table', 'index', 'trigger')"
+            )
+        }
+        if not all(("index", name) in objects for name in self._REQUIRED_INDEXES):
+            return False, columns
+        if not all(("trigger", name) in objects for name in self._LEGACY_TRIGGERS):
+            return False, columns
+        if use_fts and (
+            ("table", "review_fts") not in objects
+            or ("trigger", "review_ad_fts") not in objects
+        ):
+            return False, columns
+        return True, columns
+
+    @staticmethod
+    def _install_triggers(connection: sqlite3.Connection, *, use_fts: bool) -> None:
+        connection.execute("DROP TRIGGER IF EXISTS review_ad_fts")
+        connection.execute("DROP TRIGGER IF EXISTS review_au_legacy_note")
+        connection.execute("DROP TRIGGER IF EXISTS review_au_legacy_payload")
+        fts_delete = (
+            "DELETE FROM review_fts WHERE rowid = NEW.rowid;" if use_fts else ""
+        )
+        if use_fts:
+            connection.execute(
+                "CREATE TRIGGER review_ad_fts AFTER DELETE ON review BEGIN"
+                " DELETE FROM review_fts WHERE rowid = OLD.rowid;"
+                " END"
+            )
+        # Older clients update note or payload without toggling fts_synced.
+        # Clearing note_folded/fts_synced forces exact UDF fallback reads until
+        # the row is next written by a current client.
+        connection.execute(
+            "CREATE TRIGGER review_au_legacy_note AFTER UPDATE OF note ON review"
+            " WHEN NEW.fts_synced IS OLD.fts_synced BEGIN"
+            " UPDATE review SET note_folded = NULL, fts_synced = 0"
+            " WHERE rowid = NEW.rowid;"
+            f" {fts_delete}"
+            " END"
+        )
+        connection.execute(
+            "CREATE TRIGGER review_au_legacy_payload AFTER UPDATE OF payload ON review"
+            " WHEN NEW.fts_synced IS OLD.fts_synced BEGIN"
+            " UPDATE review SET"
+            " source_id = CASE WHEN NEW.source_id IS OLD.source_id"
+            " THEN NULL ELSE source_id END,"
+            " search_terms = CASE WHEN NEW.search_terms IS OLD.search_terms"
+            " THEN NULL ELSE search_terms END,"
+            " fts_synced = 0"
+            " WHERE rowid = NEW.rowid;"
+            f" {fts_delete}"
+            " END"
+        )
+
+    def _ensure_schema(
+        self, connection: sqlite3.Connection, *, create_table: bool
+    ) -> None:
+        use_fts = _FTS5_TRIGRAM_SUPPORTED
+        ready, columns = self._schema_ready(connection, use_fts=use_fts)
+        if ready:
+            self._fts_available = use_fts
+            return
+        if not columns and not create_table:
+            raise sqlite3.OperationalError("no such table: review")
+        # Take the writer lock before checking a second time. Another window
+        # may have migrated while this connection waited to acquire it.
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            ready, columns = self._schema_ready(connection, use_fts=use_fts)
+            if ready:
+                connection.commit()
+                self._fts_available = use_fts
+                return
+            if not columns:
+                if not create_table:
+                    raise sqlite3.OperationalError("no such table: review")
                 connection.execute(
                     """CREATE TABLE IF NOT EXISTS review (
                        id TEXT PRIMARY KEY, kind TEXT NOT NULL, payload TEXT NOT NULL,
                        status TEXT NOT NULL DEFAULT 'unreviewed',
-                       note TEXT NOT NULL DEFAULT ''
+                       note TEXT NOT NULL DEFAULT '',
+                       source_id TEXT,
+                       search_terms TEXT,
+                       note_folded TEXT,
+                       fts_synced INTEGER NOT NULL DEFAULT 0
                     )"""
                 )
-            if write or filters:
-                connection.create_function("review_source", 1, self._legacy_source)
-                connection.create_function("review_terms", 1, self._legacy_terms)
-                connection.create_function("review_fold", 1, str.casefold)
-                self._prepare_filters(connection)
-                # SQLite indexes implicitly end in rowid. A kind-only prefix
-                # preserves insertion order across different sources and statuses.
-                connection.execute(
-                    "CREATE INDEX IF NOT EXISTS review_kind ON review(kind)"
-                )
-            yield connection
-
-    @staticmethod
-    def _prepare_filters(connection: sqlite3.Connection) -> None:
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(review)")}
-        if "search_terms" in columns:
-            return
-        # Take the writer lock before checking a second time. Another window
-        # may have migrated while this connection waited to acquire it.
-        connection.execute("BEGIN IMMEDIATE")
-        columns = {row[1] for row in connection.execute("PRAGMA table_info(review)")}
-        if "search_terms" not in columns:
-            connection.execute("ALTER TABLE review ADD COLUMN source_id TEXT")
-            connection.execute("ALTER TABLE review ADD COLUMN search_terms TEXT")
+            else:
+                needs_backfill = False
+                if "source_id" not in columns:
+                    connection.execute("ALTER TABLE review ADD COLUMN source_id TEXT")
+                    needs_backfill = True
+                if "search_terms" not in columns:
+                    connection.execute(
+                        "ALTER TABLE review ADD COLUMN search_terms TEXT"
+                    )
+                    needs_backfill = True
+                if "note_folded" not in columns:
+                    connection.execute("ALTER TABLE review ADD COLUMN note_folded TEXT")
+                    needs_backfill = True
+                if "fts_synced" not in columns:
+                    connection.execute(
+                        "ALTER TABLE review ADD COLUMN fts_synced"
+                        " INTEGER NOT NULL DEFAULT 0"
+                    )
+                    needs_backfill = True
+                if needs_backfill:
+                    # Drop legacy triggers before backfilling so updating note_folded
+                    # and derived columns does not clear fts_synced.
+                    connection.execute("DROP TRIGGER IF EXISTS review_au_legacy_note")
+                    connection.execute(
+                        "DROP TRIGGER IF EXISTS review_au_legacy_payload"
+                    )
+                    connection.execute(
+                        "UPDATE review SET"
+                        " source_id = COALESCE(source_id, review_source(payload)),"
+                        " search_terms = COALESCE(search_terms, review_terms(payload)),"
+                        " note_folded = COALESCE(note_folded, review_fold(note))"
+                        " WHERE source_id IS NULL OR search_terms IS NULL"
+                        " OR note_folded IS NULL"
+                    )
+            # SQLite indexes implicitly end in rowid. A kind-only prefix
+            # preserves insertion order across different sources and statuses.
+            connection.execute("CREATE INDEX IF NOT EXISTS review_kind ON review(kind)")
             connection.execute(
-                "UPDATE review SET source_id = review_source(payload),"
-                " search_terms = review_terms(payload)"
-            )
-            connection.execute(
-                "CREATE INDEX review_kind_source_status"
+                "CREATE INDEX IF NOT EXISTS review_kind_source_status"
                 " ON review (kind, source_id, status)"
             )
-        connection.commit()
+            # Partial index keeps the unindexed-legacy UNION branch O(1) when
+            # all rows are synced to review_fts.
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS review_unsynced"
+                " ON review (kind) WHERE fts_synced <= 0"
+            )
+            objects = {
+                (row[0], row[1])
+                for row in connection.execute(
+                    "SELECT type, name FROM sqlite_master"
+                    " WHERE type IN ('table', 'trigger')"
+                )
+            }
+            if use_fts:
+                fts_missing = ("table", "review_fts") not in objects
+                if fts_missing:
+                    connection.execute(
+                        "CREATE VIRTUAL TABLE IF NOT EXISTS review_fts USING fts5("
+                        "terms, note, tokenize='trigram case_sensitive 1')"
+                    )
+                    connection.execute("DROP TRIGGER IF EXISTS review_au_legacy_note")
+                    connection.execute(
+                        "DROP TRIGGER IF EXISTS review_au_legacy_payload"
+                    )
+                    connection.execute(
+                        "UPDATE review SET"
+                        " source_id = COALESCE(source_id, review_source(payload)),"
+                        " search_terms = COALESCE(search_terms, review_terms(payload)),"
+                        " note_folded = COALESCE(note_folded, review_fold(note))"
+                        " WHERE source_id IS NULL OR search_terms IS NULL"
+                        " OR note_folded IS NULL"
+                    )
+                    unsynced = connection.execute(
+                        "SELECT rowid, search_terms, note_folded FROM review"
+                        " WHERE fts_synced <= 0"
+                    ).fetchall()
+                    if unsynced:
+                        connection.executemany(
+                            "INSERT INTO review_fts (rowid, terms, note)"
+                            " VALUES (?, ?, ?)",
+                            (
+                                (
+                                    rowid,
+                                    self._fts_terms_from_fragments(
+                                        json.loads(search_terms)
+                                    ),
+                                    note_folded or "",
+                                )
+                                for rowid, search_terms, note_folded in unsynced
+                            ),
+                        )
+                        connection.execute(
+                            "UPDATE review SET fts_synced = 1 WHERE fts_synced <= 0"
+                        )
+                self._install_triggers(connection, use_fts=True)
+                self._fts_available = True
+            else:
+                self._install_triggers(connection, use_fts=False)
+                self._fts_available = False
+            connection.commit()
+            self._note_local_write()
+        except BaseException:
+            if connection.in_transaction:
+                connection.rollback()
+            raise
 
     def put(self, id_: str, kind: str, payload: dict[str, Any]) -> None:
-        with self._connect(write=True) as connection:
+        fragments = self._terms_list(payload)
+        search_terms = _json(fragments)
+        fts_terms = self._fts_terms_from_fragments(fragments)
+        with self._connect(write=True, create=True, filters=True) as connection:
             assert connection is not None
-            connection.execute(
+            synced_value = 1 if self._fts_available else -1
+            cursor = connection.execute(
                 "INSERT OR IGNORE INTO review"
-                " (id, kind, payload, source_id, search_terms)"
-                " VALUES (?, ?, ?, ?, ?)",
+                " (id, kind, payload, source_id, search_terms,"
+                "  note_folded, fts_synced)"
+                " VALUES (?, ?, ?, ?, ?, '', ?)",
                 (
                     id_,
                     kind,
                     _json(payload),
                     self._source_id(payload),
-                    self._terms(payload),
+                    search_terms,
+                    synced_value,
                 ),
             )
+            if cursor.rowcount == 1:
+                if self._fts_available and cursor.lastrowid is not None:
+                    connection.execute(
+                        "INSERT INTO review_fts (rowid, terms, note) VALUES (?, ?, '')",
+                        (cursor.lastrowid, fts_terms),
+                    )
+                self._note_local_write()
 
     def items(self, kind: str, ids: list[str] | None = None) -> list[dict[str, Any]]:
         with self._connect() as connection:
@@ -302,7 +641,7 @@ class ReviewStore:
         return cls._terms(json.loads(payload))
 
     @staticmethod
-    def _terms(payload: Mapping[str, Any]) -> str:
+    def _terms_list(payload: Mapping[str, Any]) -> list[str]:
         fragments: list[str] = []
         source = ReviewStore._source_id(payload)
         if source:
@@ -325,7 +664,15 @@ class ReviewStore:
             fragments.extend(
                 val for val in query_obj.values() if isinstance(val, str) and val
             )
-        return _json([fragment.casefold() for fragment in fragments])
+        return [fragment.casefold() for fragment in fragments]
+
+    @classmethod
+    def _terms(cls, payload: Mapping[str, Any]) -> str:
+        return _json(cls._terms_list(payload))
+
+    @staticmethod
+    def _fts_terms_from_fragments(fragments: list[str]) -> str:
+        return _FTS_FRAGMENT_SEPARATOR.join(fragments)
 
     def page(
         self,
@@ -354,25 +701,40 @@ class ReviewStore:
                 return [], 0
             connection.execute("BEGIN")
             entries, total, _ = self._page(
-                connection, kind, offset, limit, source, status, has_note, query
+                connection,
+                kind,
+                offset,
+                limit,
+                source,
+                status,
+                has_note,
+                query,
+                fts_available=self._fts_available,
             )
             return entries, total
 
     @staticmethod
-    def _page(
-        connection: sqlite3.Connection,
+    def _page_where(
         kind: str,
-        offset: int,
-        limit: int,
         source: str,
         status: str,
         has_note: bool,
-        query: str,
+        needle: str,
         *,
-        clamp: bool = False,
-    ) -> tuple[list[dict[str, Any]], int, int]:
+        fts_available: bool,
+    ) -> tuple[str, list[Any]]:
         where = " FROM review WHERE kind = ?"
-        args = [kind]
+        args: list[Any] = [kind]
+        if needle and fts_available and len(needle) >= 3 and "\x00" not in needle:
+            # Narrow candidate rowids through the FTS5 trigram index while also
+            # including any rows not synced to review_fts (e.g. older clients).
+            where += (
+                " AND rowid IN ("
+                "SELECT rowid FROM review_fts WHERE review_fts MATCH ?"
+                " UNION SELECT rowid FROM review WHERE kind = ? AND fts_synced <= 0"
+                ")"
+            )
+            args.extend((_fts5_phrase(needle), kind))
         if source:
             where += (
                 " AND (source_id = ? OR"
@@ -384,18 +746,66 @@ class ReviewStore:
             args.append(status)
         if has_note:
             where += " AND note != ''"
-        matched = None
-        if needle := query.strip().casefold():
-            # Stored terms use canonical JSON. The escaped substring is a cheap
-            # necessary condition only, since separators can also match.
-            where += (
-                " AND ((note != '' AND instr(review_fold(note), ?) > 0)"
-                " OR ((search_terms IS NULL OR instr(search_terms, ?) > 0)"
-                " AND EXISTS (SELECT 1 FROM json_each("
-                " COALESCE(search_terms, review_terms(payload)))"
-                " WHERE instr(value, ?) > 0)))"
+        if needle:
+            note_clause = (
+                "(note != '' AND ("
+                "(note_folded IS NOT NULL AND instr(note_folded, ?) > 0)"
+                " OR (note_folded IS NULL AND instr(review_fold(note), ?) > 0)"
+                "))"
             )
-            args.extend((needle, _json(needle)[1:-1], needle))
+            args.extend((needle, needle))
+            # JSON syntax and escape tokens are strictly ASCII; pure non-ASCII
+            # needles cannot match across delimiters or inside escapes when
+            # search_terms is canonical UTF-8 JSON.
+            if all(ord(ch) >= 0x80 for ch in needle):
+                terms_clause = (
+                    "(search_terms IS NOT NULL AND instr(search_terms, ?) > 0)"
+                    " OR (search_terms IS NULL AND EXISTS ("
+                    "SELECT 1 FROM json_each(review_terms(payload))"
+                    " WHERE instr(value, ?) > 0))"
+                )
+                args.extend((needle, needle))
+            else:
+                # Stored terms use canonical JSON. The escaped substring is a
+                # necessary condition only, since separators or escapes can
+                # otherwise false-match; json_each enforces exact fragments.
+                terms_clause = (
+                    "((search_terms IS NULL OR instr(search_terms, ?) > 0)"
+                    " AND EXISTS (SELECT 1 FROM json_each("
+                    " COALESCE(search_terms, review_terms(payload)))"
+                    " WHERE instr(value, ?) > 0))"
+                )
+                args.extend((_json(needle)[1:-1], needle))
+            where += f" AND ({note_clause} OR {terms_clause})"
+        return where, args
+
+    @classmethod
+    def _page(
+        cls,
+        connection: sqlite3.Connection,
+        kind: str,
+        offset: int,
+        limit: int,
+        source: str,
+        status: str,
+        has_note: bool,
+        query: str,
+        *,
+        clamp: bool = False,
+        fts_available: bool = False,
+        known_total: int | None = None,
+    ) -> tuple[list[dict[str, Any]], int, int]:
+        needle = query.strip().casefold()
+        where, args = cls._page_where(
+            kind,
+            source,
+            status,
+            has_note,
+            needle,
+            fts_available=fts_available,
+        )
+        matched = None
+        if needle:
             matched = [
                 row[0]
                 for row in connection.execute(
@@ -403,6 +813,8 @@ class ReviewStore:
                 )
             ]
             total = len(matched)
+        elif known_total is not None:
+            total = known_total
         else:
             (total,) = connection.execute("SELECT COUNT(*)" + where, args).fetchone()
         if clamp and total > 0 and offset >= total:
@@ -449,6 +861,14 @@ class ReviewStore:
         with self._connect(filters=True) as connection:
             if connection is not None:
                 connection.execute("BEGIN")
+                (data_version,) = connection.execute("PRAGMA data_version").fetchone()
+                cache_key = (int(data_version), self._write_generation)
+                cached = self._notebook_cache
+                cache_hit = cached is not None and cached[0] == cache_key
+                filtered = bool(source or status or has_note or query.strip())
+                known_total = (
+                    cached[3] if (cache_hit and not filtered and cached) else None
+                )
                 candidates, total, offset = self._page(
                     connection,
                     "candidate",
@@ -459,14 +879,28 @@ class ReviewStore:
                     has_note,
                     query,
                     clamp=True,
+                    fts_available=self._fts_available,
+                    known_total=known_total,
                 )
-                sources = self._sources(connection, "candidate")
-                searches = self._items(connection, "search")
-                unfiltered = total
-                if source or status or has_note or query.strip():
-                    (unfiltered,) = connection.execute(
-                        "SELECT COUNT(*) FROM review WHERE kind = 'candidate'"
-                    ).fetchone()
+                if cache_hit and cached is not None:
+                    _, cached_sources, cached_searches_json, unfiltered = cached
+                    sources = list(cached_sources)
+                    searches = json.loads(cached_searches_json)
+                else:
+                    sources = self._sources(connection, "candidate")
+                    searches = self._items(connection, "search")
+                    if filtered:
+                        (unfiltered,) = connection.execute(
+                            "SELECT COUNT(*) FROM review WHERE kind = 'candidate'"
+                        ).fetchone()
+                    else:
+                        unfiltered = total
+                    self._notebook_cache = (
+                        cache_key,
+                        tuple(sources),
+                        _json(searches),
+                        unfiltered,
+                    )
         return {
             "candidates": candidates,
             "total_candidates": total,
@@ -507,7 +941,7 @@ class ReviewStore:
     @staticmethod
     def _validate_backup_entry(
         entry: Any, kind: str
-    ) -> tuple[str, str, str, str, str, str, str]:
+    ) -> tuple[str, str, str, str, str, str, str, str, str]:
         if not isinstance(entry, Mapping):
             raise ValueError("backup entry must be an object")
         id_ = entry.get("id")
@@ -538,6 +972,7 @@ class ReviewStore:
             ):
                 raise ValueError("invalid search backup entry")
         payload = {k: v for k, v in entry.items() if k not in ("id", "status", "note")}
+        fragments = ReviewStore._terms_list(payload)
         return (
             id_,
             kind,
@@ -545,7 +980,9 @@ class ReviewStore:
             st,
             note,
             ReviewStore._source_id(payload),
-            ReviewStore._terms(payload),
+            _json(fragments),
+            note.casefold(),
+            ReviewStore._fts_terms_from_fragments(fragments),
         )
 
     def import_backup(self, data: Any, *, mode: str = "merge") -> dict[str, int]:
@@ -572,19 +1009,53 @@ class ReviewStore:
         skipped_candidates = 0
         added_searches = 0
         skipped_searches = 0
-        with self._connect(write=True) as connection:
+        with self._connect(write=True, create=True, filters=True) as connection:
             assert connection is not None
+            changed = False
             if mode == "replace":
-                connection.execute("DELETE FROM review")
-            for row in rows:
+                if connection.execute("DELETE FROM review").rowcount:
+                    changed = True
+                if self._fts_available:
+                    connection.execute("DELETE FROM review_fts")
+            synced_value = 1 if self._fts_available else -1
+            for (
+                id_,
+                kind,
+                payload_json,
+                st,
+                note,
+                source_id,
+                search_terms,
+                note_folded,
+                fts_terms,
+            ) in rows:
                 cursor = connection.execute(
                     "INSERT OR IGNORE INTO review"
-                    " (id, kind, payload, status, note, source_id, search_terms)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    row,
+                    " (id, kind, payload, status, note, source_id,"
+                    "  search_terms, note_folded, fts_synced)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        id_,
+                        kind,
+                        payload_json,
+                        st,
+                        note,
+                        source_id,
+                        search_terms,
+                        note_folded,
+                        synced_value,
+                    ),
                 )
                 inserted = cursor.rowcount == 1
-                if row[1] == "candidate":
+                if inserted:
+                    changed = True
+                    if self._fts_available and cursor.lastrowid is not None:
+                        connection.execute(
+                            "INSERT INTO review_fts (rowid, terms, note)"
+                            " VALUES (?, ?, ?)",
+                            (cursor.lastrowid, fts_terms, note_folded),
+                        )
+                if kind == "candidate":
                     if inserted:
                         added_candidates += 1
                     else:
@@ -594,6 +1065,8 @@ class ReviewStore:
                         added_searches += 1
                     else:
                         skipped_searches += 1
+            if changed:
+                self._note_local_write()
         return {
             "added_candidates": added_candidates,
             "skipped_candidates": skipped_candidates,
@@ -602,23 +1075,63 @@ class ReviewStore:
         }
 
     def update(self, id_: str, status: str, note: str) -> bool:
-        with self._connect() as connection:
-            return (
-                connection is not None
-                and connection.execute(
-                    "UPDATE review SET status = ?, note = ?"
-                    " WHERE id = ? AND kind = 'candidate'",
-                    (status, note, id_),
-                ).rowcount
-                == 1
-            )
+        with self._connect(write=True, create=False, filters=True) as connection:
+            if connection is None:
+                return False
+            row = connection.execute(
+                "SELECT rowid, payload, source_id, search_terms FROM review"
+                " WHERE id = ? AND kind = 'candidate'",
+                (id_,),
+            ).fetchone()
+            if row is None:
+                return False
+            rowid, payload_json, source_id, search_terms = row
+            if source_id is None or search_terms is None:
+                payload_obj = json.loads(payload_json)
+                if source_id is None:
+                    source_id = self._source_id(payload_obj)
+                if search_terms is None:
+                    search_terms = self._terms(payload_obj)
+            note_folded = note.casefold()
+            # Toggling fts_synced distinguishes updates from this store from
+            # older clients that leave fts_synced unchanged so legacy triggers
+            # only fire for external writes.
+            if self._fts_available:
+                connection.execute(
+                    "UPDATE review SET status = ?, note = ?, note_folded = ?,"
+                    " source_id = ?, search_terms = ?,"
+                    " fts_synced = CASE WHEN fts_synced = 1 THEN 2 ELSE 1 END"
+                    " WHERE rowid = ?",
+                    (status, note, note_folded, source_id, search_terms, rowid),
+                )
+                connection.execute("DELETE FROM review_fts WHERE rowid = ?", (rowid,))
+                connection.execute(
+                    "INSERT INTO review_fts (rowid, terms, note) VALUES (?, ?, ?)",
+                    (
+                        rowid,
+                        self._fts_terms_from_fragments(json.loads(search_terms)),
+                        note_folded,
+                    ),
+                )
+            else:
+                connection.execute(
+                    "UPDATE review SET status = ?, note = ?, note_folded = ?,"
+                    " source_id = ?, search_terms = ?,"
+                    " fts_synced = CASE WHEN fts_synced = -1 THEN -2 ELSE -1 END"
+                    " WHERE rowid = ?",
+                    (status, note, note_folded, source_id, search_terms, rowid),
+                )
+            self._note_local_write()
+            return True
 
     def remove(self, id_: str) -> bool:
-        with self._connect() as connection:
-            return (
-                connection is not None
-                and connection.execute(
-                    "DELETE FROM review WHERE id = ?", (id_,)
-                ).rowcount
+        with self._connect(write=True, create=False, filters=True) as connection:
+            if connection is None:
+                return False
+            removed = (
+                connection.execute("DELETE FROM review WHERE id = ?", (id_,)).rowcount
                 == 1
             )
+            if removed:
+                self._note_local_write()
+            return removed

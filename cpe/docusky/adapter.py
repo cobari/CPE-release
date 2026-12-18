@@ -9,10 +9,8 @@ use conditions and coverage limits are in docs/research/docusky-connection.md.
 from __future__ import annotations
 
 import http.client
-import json
 import re
 import ssl
-import threading
 import time
 import unicodedata
 import urllib.parse
@@ -23,10 +21,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cpe.cancellation import pause
 from cpe.http import (
+    DEFAULT_USER_AGENT,
+    RequestBudget,
+    RequestBudgetMixin,
     has_xml_dtd_or_entity,
+    load_json_response,
     open_url,
+    parse_xml_bounded,
     read_bounded_response,
     relaxed_tls_context,
 )
@@ -41,9 +43,13 @@ PAGE_SIZE = 50
 MAX_MANUAL_PAGES = 5
 MAX_BYTES = 2 * 1024 * 1024
 CATALOG_MAX_BYTES = 1 * 1024 * 1024
+MAX_DATABASE_NAME_CHARS = 200
+# Bounds XML nesting below Python's recursion limit (matching HtmlTree) so deeply
+# nested docContentXml records exclude cleanly instead of crashing search workers.
+MAX_XML_DEPTH = 127
 HOME_URL = "https://docusky.org.tw/"
 SOURCE_PREFIX = "docusky:"
-AGENT = "classic-pattern-explorer (research tool; https://github.com/cobari/CPE)"
+AGENT = DEFAULT_USER_AGENT
 Transport = Callable[[str, dict[str, Any], float], bytes]
 
 
@@ -546,9 +552,9 @@ def valid_database_name(name: str) -> bool:
     return (
         bool(name)
         and name == name.strip()
-        and len(name) <= 200
+        and len(name) <= MAX_DATABASE_NAME_CHARS
         and not any(unicodedata.category(char) == "Cc" for char in name)
-        and name not in PROFILES
+        and (name in BY_DATABASE or name not in PROFILES)
     )
 
 
@@ -558,10 +564,10 @@ def profile_for_source(source: str) -> Profile:
         return TEMPLE
     if source.startswith(SOURCE_PREFIX):
         database = source[len(SOURCE_PREFIX) :]
-        if database in PROFILES:
-            raise DocuskyError("profile code is not a catalogue database")
         if database in BY_DATABASE:
             return BY_DATABASE[database]
+        if database in PROFILES:
+            raise DocuskyError("profile code is not a catalogue database")
         if valid_database_name(database):
             return open_profile(database)
     raise DocuskyError("unsupported database")
@@ -621,7 +627,7 @@ def literal_phrase(phrase: str) -> bool:
 
 
 @dataclass
-class DocuskyClient:
+class DocuskyClient(RequestBudgetMixin):
     """Serialized reads: 1 s spacing, 200 attempts/session, no automatic retries."""
 
     transport: Transport = urllib_transport
@@ -630,14 +636,7 @@ class DocuskyClient:
     timeout: float = 35.0
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
-    calls: int = 0
-    _last: float | None = field(default=None, repr=False)
-    _lock: Any = field(default_factory=threading.Lock, repr=False)
-
-    def __post_init__(self) -> None:
-        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
-        # value would send requests to the provider faster than that spacing.
-        self.min_interval = max(1.0, self.min_interval)
+    _budget: RequestBudget = field(init=False, repr=False)
 
     def _send(
         self,
@@ -650,18 +649,10 @@ class DocuskyClient:
         """One serialized request: 1 s spacing, capped attempts, no retries."""
         bound = MAX_BYTES if limit is None else limit
         with self._lock:
-            if checkpoint:
-                checkpoint()
-            if self.calls >= self.max_calls:
-                raise DocuskyCapReached("session request cap reached")
-            if self._last is not None:
-                wait = self.min_interval - (self.clock() - self._last)
-                if wait > 0:
-                    pause(wait, self.sleep, checkpoint)
-            if checkpoint:
-                checkpoint()
-            self._last = self.clock()
-            self.calls += 1
+            self._budget.acquire_locked(
+                lambda: DocuskyCapReached("session request cap reached"),
+                checkpoint=checkpoint,
+            )
             try:
                 if self.transport is urllib_transport:
                     raw = urllib_transport(url, params, self.timeout, limit=bound)
@@ -669,7 +660,9 @@ class DocuskyClient:
                     raw = self.transport(url, params, self.timeout)
                 if len(raw) > bound:
                     raise DocuskyError("response byte limit exceeded")
-                response = json.loads(raw)
+                response = load_json_response(raw)
+            except InterruptedError:
+                raise
             except (
                 OSError,
                 http.client.HTTPException,
@@ -792,11 +785,11 @@ def _xml(value: str) -> ET.Element | None:
     if has_xml_dtd_or_entity(value):
         return None
     try:
-        return ET.fromstring(
+        return parse_xml_bounded(
             value,
-            parser=ET.XMLParser(
-                target=ET.TreeBuilder(insert_comments=True, insert_pis=True)
-            ),
+            max_depth=MAX_XML_DEPTH,
+            insert_comments=True,
+            insert_pis=True,
         )
     except (ET.ParseError, ValueError):
         return None
@@ -808,14 +801,26 @@ def _inline_children(
     """Text of an allowed inline element; an unknown child rejects the record."""
     permitted = profile.inline if allowed is None else allowed
     parts = [element.text or ""]
-    for child in element:
+    stack: list[ET.Element | str] = []
+    for child in reversed(element):
         if child.tag not in permitted:
             return None
-        inner = _inline_children(child, profile, permitted)
-        if inner is None:
-            return None
-        parts.append(inner)
-        parts.append(child.tail or "")
+        if child.tail:
+            stack.append(child.tail)
+        stack.append(child)
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            parts.append(item)
+            continue
+        if item.text:
+            parts.append(item.text)
+        for child in reversed(item):
+            if child.tag not in permitted:
+                return None
+            if child.tail:
+                stack.append(child.tail)
+            stack.append(child)
     return "".join(parts)
 
 
@@ -994,20 +999,30 @@ def _container_paragraphs(root: ET.Element, profile: Profile) -> list[str]:
         return []
 
     def walk(element: ET.Element) -> str | None:
-        parts = [element.text or ""]
-        for child in element:
-            if child.tag in profile.containers:
-                inner = walk(child)
-            elif child.tag in profile.inline:
-                inner = _inline_children(child, profile)
-            elif child.tag == "MetaTags":
-                inner = ""
-            else:
-                return None
-            if inner is None:
-                return None
-            parts.append(inner)
-            parts.append(child.tail or "")
+        parts: list[str] = []
+        stack: list[ET.Element | str] = [element]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, str):
+                parts.append(item)
+                continue
+            if item.text:
+                parts.append(item.text)
+            for child in reversed(item):
+                if child.tail:
+                    stack.append(child.tail)
+                if child.tag in profile.containers:
+                    stack.append(child)
+                elif child.tag in profile.inline:
+                    inner = _inline_children(child, profile)
+                    if inner is None:
+                        return None
+                    if inner:
+                        stack.append(inner)
+                elif child.tag == "MetaTags":
+                    continue
+                else:
+                    return None
         return "".join(parts)
 
     paragraphs: list[str] = []

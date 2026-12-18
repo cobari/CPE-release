@@ -27,9 +27,9 @@
 <main class="app" id="main" tabindex="-1">
   <!-- Shown when the bridge or its catalogs fail. Its text comes from the catalog;
        a failure before any catalog arrives leaves the keys visible. -->
-  <section class="welcome startup-error is-hidden" id="startup-error" role="alert">
-    <p data-i18n="error.start_failed"></p>
-    <button type="button" class="open" id="startup-retry" data-i18n="error.start_retry"></button>
+  <section class="welcome startup-error is-inactive" id="startup-error">
+    <p id="startup-error-text" role="alert"></p>
+    <button type="button" class="open is-hidden" id="startup-retry" data-i18n="error.start_retry"></button>
   </section>
 
   <section class="view" id="view-search" aria-labelledby="search-title">
@@ -122,11 +122,12 @@
             <button type="button" class="open pattern-tool-btn" id="pattern-preset-delete" data-i18n="search.pattern.preset_delete" disabled></button>
           </div>
           <div class="pattern-preset-save-row is-hidden" id="pattern-preset-save-row">
-            <input type="text" id="pattern-preset-name" maxlength="80" data-i18n-placeholder="search.pattern.preset_name_placeholder" data-i18n-aria="search.pattern.preset_name_aria">
+            <label for="pattern-preset-name" data-i18n="search.pattern.preset_name_placeholder"></label>
+            <input type="text" id="pattern-preset-name" maxlength="80" data-i18n-placeholder="search.pattern.preset_name_placeholder">
             <button type="button" class="open pattern-tool-btn" id="pattern-preset-save-confirm" data-i18n="search.pattern.preset_confirm"></button>
             <button type="button" class="open pattern-tool-btn" id="pattern-preset-save-cancel" data-i18n="dialog.cancel"></button>
           </div>
-          <p class="status is-hidden" id="pattern-preset-status" role="status" aria-live="polite"></p>
+          <p class="status" id="pattern-preset-status" role="status" aria-live="polite"></p>
           <div id="pattern-preview" class="reading-row" hidden>
             <input readonly id="expression" data-i18n-aria="reading.expression">
             <button type="button" class="open" id="copy-pattern" data-i18n="reading.copy"></button>
@@ -211,10 +212,10 @@
       </div>
       <button type="button" class="link-button" id="results-clear" aria-controls="panels" data-i18n="search.reset"></button>
       </div>
-      <p class="status is-hidden" id="export-status" role="status" aria-live="polite"></p>
-      <p class="status is-error is-hidden" id="sort-status" role="status" aria-live="polite"></p>
+      <p class="status" id="export-status" role="status" aria-live="polite"></p>
+      <p class="status is-error" id="sort-status" role="status" aria-live="polite"></p>
     </div>
-    <p id="selection-notice" class="selection-notice is-hidden" role="status" aria-live="polite"></p>
+    <p id="selection-notice" class="selection-notice" role="status" aria-live="polite"></p>
     <button type="button" class="open" hidden id="exit-reading" data-i18n="workspace.exit"></button>
     <div id="reading-area">
       <div class="panels" id="panels"></div>
@@ -226,7 +227,7 @@
       <h2 id="sources-title" tabindex="-1" data-i18n="nav.sources"></h2>
     </div>
     <p class="view-intro" data-i18n="sources.intro"></p>
-    <p class="source-choice-note is-hidden" id="sources-selection-notice" role="status" aria-live="polite"></p>
+    <p class="source-choice-note" id="sources-selection-notice" role="status" aria-live="polite"></p>
     <div class="sources-import-summary" id="sources-import-summary">
       <span class="sources-import-label" data-i18n="sources.import_target_label"></span>
       <strong class="sources-import-name" id="sources-import-target-name"></strong>
@@ -295,7 +296,7 @@
           <button type="button" class="go" id="norm-apply" data-i18n="norm.apply"></button>
           <button type="button" class="open" id="norm-reset" data-i18n="norm.reset"></button>
         </div>
-        <p class="status is-hidden" id="norm-status" role="status" aria-live="polite"></p>
+        <p class="status" id="norm-status" role="status" aria-live="polite"></p>
       </details>
     </section>
     <section class="view-section">
@@ -321,7 +322,7 @@
               <p data-i18n="source.help"></p>
               <button type="button" class="open source-guide-close" id="source-guide-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button>
             </header>
-            <div class="source-guide-scroll">
+            <div class="source-guide-scroll" tabindex="0" role="region" aria-labelledby="source-guide-title">
               <div id="source-guide-title" role="heading" aria-level="4" tabindex="-1"></div>
               <div class="source-guide-content">
               <div class="source-guide-body" id="source-guide-body"></div>
@@ -413,9 +414,9 @@
 </main>
 
 <div class="dock">
-  <div class="task is-hidden" id="task" role="status" aria-live="polite">
+  <div class="task is-inactive" id="task">
     <div class="task-row">
-      <span id="task-text"></span>
+      <span id="task-text" role="status" aria-live="polite"></span>
       <span class="spinner small" id="task-spinner" aria-hidden="true"></span>
       <button type="button" class="link-button task-cancel is-hidden" id="release-cancel" data-i18n="release.cancel"></button>
     </div>
@@ -429,7 +430,7 @@
     <h2 class="dialog-title" id="ctp-title" data-i18n="ctp.title"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
-  <div class="dialog-scroll">
+  <div class="dialog-scroll" tabindex="0" role="region" aria-labelledby="ctp-title">
   <details class="dialog-help">
     <summary data-i18n="dialog.help"></summary>
     <p data-i18n="ctp.help"></p>
@@ -461,7 +462,7 @@
     <h2 class="dialog-title" id="external-title" data-i18n="external.title"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
-  <div class="dialog-scroll">
+  <div class="dialog-scroll" tabindex="0" role="region" aria-labelledby="external-title">
   <p class="step-hint" id="external-help"></p>
   <details class="dialog-help">
     <summary data-i18n="dialog.help"></summary>
@@ -504,7 +505,7 @@
         <button type="button" class="open external-pager-btn" id="external-rise-range-next" data-i18n-aria="external.rise.next_range" data-i18n-title="external.rise.next_range"><svg class="arrow-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-arrow"/></svg></button>
       </div>
     </div>
-    <div class="external-rise-state is-hidden" id="external-rise-state">
+    <div class="external-rise-state is-inactive" id="external-rise-state">
       <p class="step-hint is-error" id="external-rise-error" role="status" aria-live="polite"></p>
       <button type="button" class="open" id="external-rise-retry" data-i18n="external.rise.retry"></button>
     </div>
@@ -567,7 +568,7 @@
     <h2 class="dialog-title" id="external-history-title" data-i18n="external.history.title"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
-  <div class="dialog-scroll">
+  <div class="dialog-scroll" tabindex="0" role="region" aria-labelledby="external-history-title">
   <p class="dialog-body" data-i18n="external.history.help"></p>
   <p class="ctp-status" id="external-history-status" role="status"></p>
   <label class="ctp-field"><span data-i18n="external.history.book"></span><select id="external-history-book"></select></label>
@@ -583,7 +584,7 @@
     <h2 class="dialog-title" id="release-title" data-i18n="release.title"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
-  <div class="dialog-scroll">
+  <div class="dialog-scroll" tabindex="0" role="region" aria-labelledby="release-title">
   <details class="dialog-help">
     <summary data-i18n="dialog.help"></summary>
     <p data-i18n="release.intro"></p>
@@ -632,7 +633,7 @@
     <h2 class="dialog-title" id="remove-title" data-i18n="sources.remove"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
-  <div class="dialog-scroll">
+  <div class="dialog-scroll" tabindex="0" role="region" aria-labelledby="remove-title">
   <p class="dialog-body" id="remove-message"></p>
   </div>
   <div class="dialog-actions">
@@ -647,7 +648,7 @@
     <h2 id="review-heading" class="dialog-title" data-i18n="review.open"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
-  <div class="dialog-body">
+  <div class="dialog-body dialog-scroll" tabindex="0" role="region" aria-labelledby="review-heading">
     <p id="review-status" role="status"></p>
     <div class="review-restore-actions">
       <button type="button" class="link-button is-hidden" id="review-reopen-saved" data-i18n="review.reopen_saved"></button>
@@ -656,16 +657,25 @@
     <section aria-labelledby="review-candidates-heading">
       <h3 id="review-candidates-heading" data-i18n="review.candidates"></h3>
       <div class="review-filters" id="review-filters">
-        <input type="search" id="review-filter-query" class="review-filter-query" maxlength="200" data-i18n-placeholder="review.filter_query_placeholder" data-i18n-aria="review.filter_query_aria">
-        <select id="review-filter-source" data-i18n-aria="review.filter_source_aria">
-          <option value="" data-i18n="review.filter_all_sources"></option>
-        </select>
-        <select id="review-filter-status" data-i18n-aria="review.filter_status_aria">
-          <option value="" data-i18n="review.filter_all_statuses"></option>
-          <option value="unreviewed" data-i18n="review.unreviewed"></option>
-          <option value="keep" data-i18n="review.keep"></option>
-          <option value="exclude" data-i18n="review.exclude"></option>
-        </select>
+        <div class="review-filter-field review-filter-field-query">
+          <label for="review-filter-query" data-i18n="review.filter_query_label"></label>
+          <input type="search" id="review-filter-query" class="review-filter-query" maxlength="200" data-i18n-placeholder="review.filter_query_placeholder">
+        </div>
+        <div class="review-filter-field">
+          <label for="review-filter-source" data-i18n="review.filter_source_label"></label>
+          <select id="review-filter-source">
+            <option value="" data-i18n="review.filter_all_sources"></option>
+          </select>
+        </div>
+        <div class="review-filter-field">
+          <label for="review-filter-status" data-i18n="review.filter_status_label"></label>
+          <select id="review-filter-status">
+            <option value="" data-i18n="review.filter_all_statuses"></option>
+            <option value="unreviewed" data-i18n="review.unreviewed"></option>
+            <option value="keep" data-i18n="review.keep"></option>
+            <option value="exclude" data-i18n="review.exclude"></option>
+          </select>
+        </div>
         <label class="review-filter-check">
           <input type="checkbox" id="review-filter-notes">
           <span data-i18n="review.filter_notes_only"></span>
@@ -699,8 +709,8 @@
     <h2 class="dialog-title" id="review-compare-heading" data-i18n="review.compare"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
-  <div class="dialog-scroll">
-    <div class="review-compare-toolbar is-hidden" id="review-compare-toolbar">
+  <div class="dialog-scroll" tabindex="0" role="region" aria-labelledby="review-compare-heading">
+    <div class="review-compare-toolbar is-inactive" id="review-compare-toolbar">
       <div class="review-compare-options" id="review-compare-options">
         <label class="review-compare-option">
           <input type="checkbox" id="review-compare-ignore-punct">
@@ -721,7 +731,7 @@
         </span>
       </div>
       <p class="review-compare-summary" id="review-compare-summary" role="status"></p>
-      <p class="review-compare-export-status is-hidden" id="review-compare-export-status" role="status" aria-live="polite"></p>
+      <p class="review-compare-export-status" id="review-compare-export-status" role="status" aria-live="polite"></p>
       <div class="review-compare-legend is-hidden" id="review-compare-legend">
         <span class="diff-legend-item"><span class="diff-swatch diff-del" aria-hidden="true"></span><span id="review-compare-legend-del-label" data-i18n="review.compare_legend_left"></span></span>
         <span class="diff-legend-item"><span class="diff-swatch diff-ins" aria-hidden="true"></span><span id="review-compare-legend-ins-label" data-i18n="review.compare_legend_right"></span></span>
@@ -742,7 +752,7 @@
     <h2 class="dialog-title" id="paste-compare-heading" data-i18n="paste.open"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
-  <div class="dialog-scroll">
+  <div class="dialog-scroll" tabindex="0" role="region" aria-labelledby="paste-compare-heading">
     <p class="paste-compare-intro" data-i18n="paste.intro"></p>
     <div class="paste-compare-inputs">
       <label class="paste-compare-slot">
@@ -784,7 +794,7 @@
         </span>
       </div>
       <p class="review-compare-summary" id="paste-compare-summary" role="status"></p>
-      <p class="review-compare-export-status is-hidden" id="paste-compare-export-status" role="status" aria-live="polite"></p>
+      <p class="review-compare-export-status" id="paste-compare-export-status" role="status" aria-live="polite"></p>
       <div class="review-compare-legend is-hidden" id="paste-compare-legend">
         <span class="diff-legend-item"><span class="diff-swatch diff-del" aria-hidden="true"></span><span id="paste-compare-legend-del-label" data-i18n="review.compare_legend_left"></span></span>
         <span class="diff-legend-item"><span class="diff-swatch diff-ins" aria-hidden="true"></span><span id="paste-compare-legend-ins-label" data-i18n="review.compare_legend_right"></span></span>
@@ -805,7 +815,7 @@
     <h2 class="dialog-title" id="export-overwrite-title" data-i18n="export.button"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
-  <div class="dialog-scroll">
+  <div class="dialog-scroll" tabindex="0" role="region" aria-labelledby="export-overwrite-title">
   <p class="dialog-body" id="export-overwrite-message"></p>
   </div>
   <div class="dialog-actions">
@@ -817,17 +827,17 @@
 </dialog>
 <dialog class="source-dialog" id="link-error-dialog" aria-labelledby="link-error-title">
   <div class="dialog-head"><h2 id="link-error-title" class="dialog-title" data-i18n="error.open_link"></h2><form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form></div>
-  <div class="dialog-scroll"><p data-i18n="link.copy_hint"></p><input id="link-error-address" class="link-error-address" readonly data-i18n-aria="link.address"></div>
+  <div class="dialog-scroll" tabindex="0" role="region" aria-labelledby="link-error-title"><p data-i18n="link.copy_hint"></p><input id="link-error-address" class="link-error-address" readonly data-i18n-aria="link.address"></div>
 </dialog>
 <dialog class="source-dialog local-context-dialog" id="local-context-dialog" aria-labelledby="local-context-title">
   <div class="dialog-head">
     <h2 id="local-context-title" class="dialog-title"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
-  <div class="dialog-scroll">
+  <div class="dialog-scroll" tabindex="0" role="region" aria-labelledby="local-context-title">
     <p class="local-context-meta" id="local-context-meta"></p>
     <p class="local-context-note" data-i18n="context.verbatim_note"></p>
-    <p class="status is-hidden" id="local-context-status" role="status" aria-live="polite"></p>
+    <p class="status" id="local-context-status" role="status" aria-live="polite"></p>
     <p class="local-context-expand"><button type="button" class="open is-hidden" id="local-context-more-before" data-i18n="context.more_before"></button></p>
     <div class="local-context-body" id="local-context-body" tabindex="0" role="region" data-i18n-aria="context.body_label"><span lang="lzh" id="local-context-before"></span><mark lang="lzh" class="local-context-match" id="local-context-match"></mark><span lang="lzh" id="local-context-after"></span></div>
     <p class="local-context-expand"><button type="button" class="open is-hidden" id="local-context-more-after" data-i18n="context.more_after"></button></p>
@@ -836,11 +846,11 @@
 <template id="panel">
   <section class="panel">
     <header class="panel-head"><h2 class="panel-title"></h2><p class="panel-query is-hidden"><span class="query-mode"></span><span class="query-value" lang="und"></span></p><p class="panel-status" role="status"></p><button type="button" class="link-button source-retry is-hidden" data-i18n="search.retry_source" data-i18n-title="search.retry_source_hint"></button></header>
-    <div class="panel-sort-scope is-hidden">
+    <div class="panel-sort-scope is-inactive">
       <span class="panel-sort-note" role="status"></span>
       <button type="button" class="link-button panel-sort-toggle is-hidden"></button>
     </div>
-    <div class="panel-continuation is-hidden">
+    <div class="panel-continuation is-inactive">
       <p class="continuation-scope" data-i18n="itkc.scope_hint"></p>
       <div class="continuation-body">
         <p class="continuation-progress"></p>
@@ -856,17 +866,17 @@
     <div class="panel-loading" aria-hidden="true"><span class="spinner"></span></div>
     <p class="external-find external-source is-hidden"><a class="link-button" href="#" target="_blank" rel="noopener" data-i18n="source.external.open"></a></p>
     <section class="group likely is-hidden">
-      <div class="group-head"><h3><button type="button" class="group-toggle" aria-expanded="true"><span class="label"></span> <span class="n"></span><span class="chev" aria-hidden="true"></span></button></h3><span class="jump"><input type="number" min="1" inputmode="numeric" class="jump-to" data-i18n-aria="jump.label" data-i18n-placeholder="jump.placeholder" data-i18n-title="jump.label"><datalist></datalist><button type="button" class="jump-go"></button></span></div>
-      <p class="page-loading is-hidden" role="status" data-i18n="sources.loading"></p>
-      <p class="page-error is-hidden" role="alert"><span class="page-error-message"></span> <button type="button" class="link-button page-retry" data-i18n="itkc.page_retry"></button></p>
+      <div class="group-head"><h3><button type="button" class="group-toggle" aria-expanded="true"><span class="label"></span> <span class="n"></span><span class="chev" aria-hidden="true"></span></button></h3><span class="jump"><label data-i18n="jump.input_label"></label><input type="number" min="1" inputmode="numeric" class="jump-to" data-i18n-aria="jump.label" data-i18n-placeholder="jump.placeholder" data-i18n-title="jump.label"><datalist></datalist><button type="button" class="jump-go"></button></span></div>
+      <p class="page-loading" role="status"></p>
+      <p class="page-error is-inactive"><span class="page-error-message" role="alert"></span> <button type="button" class="link-button page-retry is-hidden" data-i18n="itkc.page_retry"></button></p>
       <nav class="result-pages" hidden data-i18n-aria="results.page_navigation" data-i18n-title="results.page_hint"><button type="button" class="link-button page-previous" data-i18n="results.previous_page"></button><span class="page-range" role="status" aria-live="polite"></span><button type="button" class="link-button page-next" data-i18n="results.next_page"></button></nav>
       <div class="list"></div>
     </section>
     <section class="group less is-closed is-hidden">
-      <div class="group-head"><h3><button type="button" class="group-toggle" aria-expanded="false"><span class="label"></span> <span class="n"></span><span class="chev" aria-hidden="true"></span></button></h3><span class="jump"><input type="number" min="1" inputmode="numeric" class="jump-to" data-i18n-aria="jump.label" data-i18n-placeholder="jump.placeholder" data-i18n-title="jump.label"><datalist></datalist><button type="button" class="jump-go"></button></span></div>
+      <div class="group-head"><h3><button type="button" class="group-toggle" aria-expanded="false"><span class="label"></span> <span class="n"></span><span class="chev" aria-hidden="true"></span></button></h3><span class="jump"><label data-i18n="jump.input_label"></label><input type="number" min="1" inputmode="numeric" class="jump-to" data-i18n-aria="jump.label" data-i18n-placeholder="jump.placeholder" data-i18n-title="jump.label"><datalist></datalist><button type="button" class="jump-go"></button></span></div>
       <p class="group-note is-hidden"></p>
-      <p class="page-loading is-hidden" role="status" data-i18n="sources.loading"></p>
-      <p class="page-error is-hidden" role="alert"><span class="page-error-message"></span> <button type="button" class="link-button page-retry" data-i18n="itkc.page_retry"></button></p>
+      <p class="page-loading" role="status"></p>
+      <p class="page-error is-inactive"><span class="page-error-message" role="alert"></span> <button type="button" class="link-button page-retry is-hidden" data-i18n="itkc.page_retry"></button></p>
       <nav class="result-pages" hidden data-i18n-aria="results.page_navigation" data-i18n-title="results.page_hint"><button type="button" class="link-button page-previous" data-i18n="results.previous_page"></button><span class="page-range" role="status" aria-live="polite"></span><button type="button" class="link-button page-next" data-i18n="results.next_page"></button></nav>
       <div class="list"></div>
     </section>

@@ -21,26 +21,13 @@ from cpe.http import has_xml_dtd_or_entity
 from cpe.local.releases import (
     ReleaseDocument,
     ReleaseError,
+    parse_xml_bounded,
     save_streamed_bundles,
     unpack_document,
 )
+from cpe.local.releases import strip_xml_indentation as strip_xml_indentation
 
-_WHITESPACE_RUN = re.compile(r"[ \t\r\n]+")
 REVIEW_RE = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af■□]")
-
-
-def strip_xml_indentation(value: str | None) -> str:
-    """Remove every [ \\t\\r\\n] run containing a newline in linear time.
-
-    Inline space runs without a newline (including separators inserted for
-    kspace markers) are preserved verbatim. Matching [ \\t\\r\\n]+ once per
-    run avoids quadratic backtracking on long whitespace runs without newlines.
-    """
-    if not value or "\n" not in value:
-        return value or ""
-    return _WHITESPACE_RUN.sub(
-        lambda match: "" if "\n" in match.group(0) else match.group(0), value
-    )
 
 
 class Excluded(Exception):
@@ -183,7 +170,7 @@ def _escaped_item(article: ET.Element, id_: str) -> ET.Element:
     if has_xml_dtd_or_entity(inner):
         raise Excluded("malformed_inner_xml")
     try:
-        item = ET.fromstring(inner)
+        item = parse_xml_bounded(inner)
     except (ET.ParseError, ValueError):
         raise Excluded("malformed_inner_xml") from None
     if item.tag != "item" or item.get("기사서지ID") != id_:

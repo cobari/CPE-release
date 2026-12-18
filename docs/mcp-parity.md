@@ -1,10 +1,10 @@
-# CPE 4.0 & MCP Feature Equivalence Matrix
+# CPE 4.1 & MCP Feature Equivalence Matrix
 
-This document defines the functional equivalence between **Classic Pattern Explorer (CPE) 4.0**
+This document defines the functional equivalence between **Classic Pattern Explorer (CPE) 4.1**
 (desktop GUI webview and CLI engine) and the **expanded local MCP server** (`cpe.mcp`).
 
-The CPE 4.0 MCP server exposes 20 dedicated tools with tool-level parity for
-CPE 4.0's core analytical, retrieval, ingestion, and export workflows while maintaining
+The CPE 4.1 MCP server exposes 20 dedicated tools with tool-level parity for
+CPE 4.1's core analytical, retrieval, ingestion, and export workflows while maintaining
 host-selected path capabilities, existing provider safeguards, and philological invariants.
 Tool-level parity means the operations remain available through structured tools. It is
 not payload parity: by default the tools return references and metadata only, and source
@@ -24,7 +24,7 @@ and Word `.docx` import) remain local desktop GUI features.
 
 The numbering below preserves the exact baseline established in the independent parity inventory (`A.01`–`A.20`):
 
-| ID | Research Function | CPE 4.0 GUI / CLI Origin | MCP 4.0 Tool Implementation | Parity Status | Evidence & Functional Invariants |
+| ID | Research Function | CPE 4.1 GUI / CLI Origin | MCP 4.1 Tool Implementation | Parity Status | Evidence & Functional Invariants |
 |---|---|---|---|---|---|
 | **A.01** | **Two-Box Compound Search** | `cpe/gui/service.py:search_pair`<br>`cpe/cli.py:_pair` (`cpe/match/pair.py:pair_spec`) | `search_pattern(mode="pair", ...)`<br>`search_sources(mode="pair", ...)` | **Tool parity** | The same GUI pair defaults; CLI range constraints and sentence/clause scope are available through run_cli_export(mode=pair). `likely` and `less` are legacy display groups, not probabilities or grades. Source text and records follow the host's source-text grant. |
 | **A.02** | **Single-Box Word Search** | `cpe/gui/service.py:search_words`<br>`cpe/cli.py:_search` | `search_pattern(mode="words", ...)`<br>`search_sources(mode="words", ...)` | **Tool parity** | Single-box boolean queries (`AND`, `OR`, `NOT`/`-`, exact `"phrase"`, proximity `NEAR/n`, and `/regex/`). Validates against provider query grammar limits. |
@@ -101,9 +101,9 @@ The MCP server adheres strictly to the project's core research invariants:
 
 ## 5. Limitations & Current Verification Boundary
 
-1. **Version Literal**: Version `4.0` sharing the same committed search core as the desktop GUI and CLI.
+1. **Version Literal**: Version `4.1` sharing the same committed search core as the desktop GUI and CLI.
 2. **Distribution Scope** — Windows executable and Python packages for GitHub Releases. No PyPI, MCPB or Registry distribution.
 3. **Test Boundary**: Verified through automated protocol, unit, and regression test suites. Not certified on live proprietary AI clients (Claude Desktop, Claude Code) or non-Windows hosts.
 4. **Third-Party Providers**: Online searches and remote imports require Internet access and agreement with third-party institutional terms. Tests never call live provider endpoints.
-5. **Source-text Grant**: `--allow-source-text` is a host decision after rights review, not a provider licence, legal clearance, zero-retention guarantee or proof of a local model. The release inventory contains 21 online routes; the initial 19-route review is a route map, not 19 cloud approvals, and later additions (`woodslip`, `mokkanko`) require separate rights checks. Viet Dien records an explicit AI/MCP workflow plus data attribution; NDL Next Digital Library records Public Domain Mark data with separate API conditions; other routes retain per-work and unknown restrictions. See the [data policy](mcp-data-policy.md).
+5. **Source-text Grant**: `--allow-source-text` is a host decision after rights review, not a provider licence, legal clearance, zero-retention guarantee or proof of a local model. The development inventory contains 21 online routes; the initial 19-route review is a route map, not 19 cloud approvals, and later additions (`woodslip`, `mokkanko`) require separate rights checks. Viet Dien records an explicit AI/MCP workflow plus data attribution; NDL Next Digital Library records Public Domain Mark data with separate API conditions; other routes retain per-work and unknown restrictions. See the [data policy](mcp-data-policy.md).
 6. **Export Fidelity**: Snapshot CSV now carries the reference/evidence metadata columns, but structured values are serialized as JSON text. Snapshot JSONL is the better machine-fidelity form for nested values. `run_cli_export` writes canonical files locally; the tool returns `count`, `files` and `mode`, with file entries identifying outputs rather than contents, and cannot control other host tools that may read those files.

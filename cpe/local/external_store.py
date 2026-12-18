@@ -71,7 +71,7 @@ def saved_edition(target: Path) -> str | None:
         if not isinstance(edition, str) or not edition.strip():
             return None
         return edition
-    except (OSError, ValueError, KeyError, TypeError, ExternalError):
+    except (OSError, ValueError, KeyError, TypeError, ExternalError, RecursionError):
         return None
 
 
@@ -163,7 +163,7 @@ def _read_part(
             if verified_downloads is not None:
                 verified_downloads.setdefault(digest, raw)
         return records, receipt
-    except (OSError, ValueError, KeyError, TypeError, InputError):
+    except (OSError, ValueError, KeyError, TypeError, InputError, RecursionError):
         raise ExternalError("external_history_conflict") from None
 
 

@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from cpe.mcp.disclosure import DisclosurePolicy
 
 DEFAULT_CTP_KEY_ENV = "CPE_CTP_API_KEY"
-_FALLBACK_VERSION = "4.0"
+_FALLBACK_VERSION = "4.1"
 # Top-level modules of the optional [mcp] extra.  A missing module outside this
 # set is a packaging bug and must surface as a traceback, not as advice to
 # install the extra.

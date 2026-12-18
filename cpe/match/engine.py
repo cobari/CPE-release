@@ -5,9 +5,11 @@ from __future__ import annotations
 import bisect
 import heapq
 import itertools
+import re
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import Any
 
 from cpe.cancellation import Checkpoint
@@ -92,6 +94,10 @@ class TextInput:
         default_factory=dict, compare=False, repr=False, hash=False
     )
 
+    _segment_starts: dict[frozenset[str], tuple[int, ...]] = field(
+        default_factory=dict, compare=False, repr=False, hash=False
+    )
+
     _segment_means: dict[frozenset[str], float] = field(
         default_factory=dict, compare=False, repr=False, hash=False
     )
@@ -129,7 +135,7 @@ class TextInput:
     def segments(self, delimiters: frozenset[str]) -> tuple[seg.Segment, ...]:
         """Reuse segmentation only within this unchanged text and edge policy."""
         if delimiters not in self._segments:
-            self._segments[delimiters] = tuple(
+            split = tuple(
                 seg.split(
                     self.normalized.text,
                     delimiters,
@@ -137,7 +143,18 @@ class TextInput:
                     self.boundary_end,
                 )
             )
+            self._segments[delimiters] = split
+            self._segment_starts[delimiters] = tuple(item.start for item in split)
         return self._segments[delimiters]
+
+    def segment_starts(self, delimiters: frozenset[str]) -> tuple[int, ...]:
+        """Cached parallel start offsets matching `self.segments(delimiters)`."""
+        if delimiters not in self._segment_starts:
+            segments = self.segments(delimiters)
+            self._segment_starts.setdefault(
+                delimiters, tuple(item.start for item in segments)
+            )
+        return self._segment_starts[delimiters]
 
 
 class _BudgetExceeded(Exception):
@@ -153,9 +170,21 @@ class _Branch:
     between: tuple[Slot | Gap | None, ...]
     diagnostic: Diagnostic | None = None
     require_tail: bool = True
+    ranges: tuple[tuple[int, int], ...] = ()
+    nots: tuple[tuple[str, ...], ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.ranges and self.between:
+            self.ranges = tuple(_distance_range(element) for element in self.between)
+        if not self.nots and self.between:
+            self.nots = tuple(
+                element.nots if isinstance(element, Slot) else ()
+                for element in self.between
+            )
 
 
 _CACHE_SEGMENT_THRESHOLD = 4096
+_EXACT_PAIR = (True, True)
 
 
 @dataclass
@@ -165,28 +194,50 @@ class _Search:
     segment: seg.Segment
     branch: _Branch
     segment_src: SourceSpan | None = None
+    segment_meta: tuple[SourceSpan, seg.Evidence, seg.Context, str, bool] | None = None
     states: int = 0
     found: list[Result] = field(default_factory=list)
     positions: dict[tuple[str, ...], tuple[list[int], list[tuple[int, str]], bool]] = (
         field(default_factory=dict)
     )
     seen_options: set[tuple[str, ...]] = field(default_factory=set)
+    tails: dict[int, tuple[range, int, bool]] = field(default_factory=dict)
+    open_hits: dict[int, OpenSlotHit] = field(default_factory=dict)
+
+
+def _compile_char_class(chars: Iterable[str]) -> re.Pattern[str] | None:
+    single = sorted({char for char in chars if len(char) == 1})
+    if not single:
+        return None
+    return re.compile("[" + "".join(re.escape(char) for char in single) + "]")
+
+
+@lru_cache(maxsize=64)
+def _clause_delimiter_re(delimiters: frozenset[str]) -> re.Pattern[str] | None:
+    return _compile_char_class(delimiters)
 
 
 @dataclass(frozen=True)
 class _EdgeLiterals:
     single: frozenset[str]
     longer: dict[str, tuple[str, ...]]
+    # Single-character edge regex so C-level finditer scans candidates without
+    # skipping overlapping multi-character literals or missing hits that extend
+    # past `ends` up to `t` / back to `b`.
+    edge_re: re.Pattern[str] | None = None
 
     @classmethod
     def prepare(cls, literals: Sequence[str], edge: int) -> _EdgeLiterals:
-        longer: dict[str, list[str]] = {}
+        single = frozenset(literal for literal in literals if len(literal) == 1)
+        longer_lists: dict[str, list[str]] = {}
         for literal in literals:
             if len(literal) > 1:
-                longer.setdefault(literal[edge], []).append(literal)
+                longer_lists.setdefault(literal[edge], []).append(literal)
+        longer = {key: tuple(values) for key, values in longer_lists.items()}
         return cls(
-            frozenset(literal for literal in literals if len(literal) == 1),
-            {key: tuple(values) for key, values in longer.items()},
+            single,
+            longer,
+            _compile_char_class(single | longer.keys()),
         )
 
 
@@ -203,6 +254,9 @@ class PreparedPattern:
     min_lows: tuple[int, ...] = ()
     max_spans: tuple[int, ...] = ()
     first_options_reused: bool = False
+    has_clause_rule: bool = False
+    has_connective_rule: bool = False
+    has_particle_rule: bool = False
 
 
 def prepare_pattern(spec: PatternSpec, options: Options) -> PreparedPattern:
@@ -236,6 +290,7 @@ def prepare_pattern(spec: PatternSpec, options: Options) -> PreparedPattern:
     first_options_reused = any(
         element.options == first_options for element in pattern.fixed[1:]
     )
+    order_set = frozenset(heuristics.order)
     return PreparedPattern(
         pattern=pattern,
         heuristics=heuristics,
@@ -246,11 +301,10 @@ def prepare_pattern(spec: PatternSpec, options: Options) -> PreparedPattern:
         min_lows=min_lows,
         max_spans=max_spans,
         first_options_reused=first_options_reused,
+        has_clause_rule="clause_boundary" in order_set,
+        has_connective_rule="connective" in order_set,
+        has_particle_rule="final_particle" in order_set,
     )
-
-
-def _segment_start(segment: seg.Segment) -> int:
-    return segment.start
 
 
 def _safe_prefilter_depth(
@@ -296,61 +350,87 @@ def _containing_ordered(
     min_lows: Sequence[int],
     segments: Sequence[seg.Segment],
     checkpoint: Checkpoint = None,
-) -> Iterator[int]:
-    """Indices, ascending, of segments holding `fixed[0..d]` in non-overlapping order.
+    *,
+    starts: Sequence[int] | None = None,
+) -> Iterator[tuple[int, int]]:
+    """Yield `(segment_index, first_pos)` for segments holding `fixed[0..d]` in order.
 
     Every omitted segment has no chain `p_0, ..., p_d` inside `[segment.start,
     segment.end)` with `p_j >= p_{j-1} + len(opt_{j-1}) + min_lows[j-1]`.
+    `first_pos` is the earliest start offset of any option in `fixed[0]` that
+    fits inside `[segment.start, segment.end)`, so the matcher can start
+    scanning `fixed[0]` at `first_pos` without missing any hit.
     `upcoming` stores each option's first occurrence at or after a position
     `<= segment.start` (or `-1` if none, `-2` if not queried yet). Clamping
     queries to `segment.end` keeps that invariant across non-overlapping segments.
     """
     if not segments:
         return
-    upcoming: list[list[int]] = [[-2] * len(element.options) for element in fixed]
+    segment_starts: Sequence[int] | None = starts
+    fixed_options = tuple(element.options for element in fixed)
+    upcoming: list[list[int]] = [[-2] * len(options) for options in fixed_options]
     index = 0
     num_segments = len(segments)
-    num_fixed = len(fixed)
+    num_fixed = len(fixed_options)
     while index < num_segments:
         segment = segments[index]
         seg_start = segment.start
         seg_end = segment.end
         search_start = seg_start
+        first_pos = -1
         nearest = -1
         for elem_idx in range(num_fixed):
-            options = fixed[elem_idx].options
+            options = fixed_options[elem_idx]
             elem_upcoming = upcoming[elem_idx]
             query_start = search_start if search_start < seg_end else seg_end
             best_end = -1
             elem_nearest = -1
-            for opt_idx, literal in enumerate(options):
-                pos = elem_upcoming[opt_idx]
+            if len(options) == 1:
+                literal = options[0]
+                pos = elem_upcoming[0]
                 if pos == -2 or (0 <= pos < query_start):
-                    pos = elem_upcoming[opt_idx] = text.find(literal, query_start)
-                if pos < 0:
-                    continue
-                if search_start < seg_end and pos + len(literal) <= seg_end:
+                    pos = elem_upcoming[0] = text.find(literal, query_start)
+                if pos >= 0:
                     end_pos = pos + len(literal)
-                    if best_end < 0 or end_pos < best_end:
+                    if search_start < seg_end and end_pos <= seg_end:
                         best_end = end_pos
-                elif elem_nearest < 0 or pos < elem_nearest:
-                    elem_nearest = pos
+                        if elem_idx == 0:
+                            first_pos = pos
+                    else:
+                        elem_nearest = pos
+            else:
+                for opt_idx, literal in enumerate(options):
+                    pos = elem_upcoming[opt_idx]
+                    if pos == -2 or (0 <= pos < query_start):
+                        pos = elem_upcoming[opt_idx] = text.find(literal, query_start)
+                    if pos < 0:
+                        continue
+                    end_pos = pos + len(literal)
+                    if search_start < seg_end and end_pos <= seg_end:
+                        if best_end < 0 or end_pos < best_end:
+                            best_end = end_pos
+                        if elem_idx == 0 and (first_pos < 0 or pos < first_pos):
+                            first_pos = pos
+                    elif elem_nearest < 0 or pos < elem_nearest:
+                        elem_nearest = pos
             if best_end < 0:
                 nearest = elem_nearest
                 break
             if elem_idx + 1 < num_fixed:
                 search_start = best_end + min_lows[elem_idx]
         else:
-            yield index
+            yield index, first_pos
             index += 1
             continue
         if nearest < 0:
             return
         if checkpoint:
             checkpoint()
+        if segment_starts is None:
+            segment_starts = [item.start for item in segments]
         index = max(
             index + 1,
-            bisect.bisect_right(segments, nearest, key=_segment_start) - 1,
+            bisect.bisect_right(segment_starts, nearest, index + 1) - 1,
         )
 
 
@@ -430,7 +510,7 @@ def match_text(
     num_fixed = len(pattern.fixed)
     prefilter_depth = 0
     is_window = pattern.scope.mode == "window"
-    segments: Iterable[seg.Segment]
+    segment_items: Iterable[tuple[seg.Segment, int | None]]
     if is_window:
         size = pattern.scope.window
         assert size is not None
@@ -447,8 +527,8 @@ def match_text(
         anchors = itertools.groupby(
             _occurrences(norm.text, pattern.fixed[0].options), key=lambda hit: hit[0]
         )
-        segments = (
-            seg.window(position, size, len(norm.text), text.boundary_end)
+        segment_items = (
+            (seg.window(position, size, len(norm.text), text.boundary_end), None)
             for position, _ in anchors
         )
     else:
@@ -458,6 +538,7 @@ def match_text(
             else clause_delimiters(settings, text.punctuation, text.halfwidth)
         )
         split = text.segments(delimiters)
+        starts = text.segment_starts(delimiters)
         max_len = text.max_segment_length(delimiters)
         prefilter_depth = _safe_prefilter_depth(
             pattern, prepared, max_len, settings.state_limit, window=False
@@ -467,23 +548,31 @@ def match_text(
         # cannot exceed state_limit before level j.
         if prefilter_depth == 0:
             indices = seg.containing(
-                norm.text, pattern.fixed[0].options, split, checkpoint
+                norm.text,
+                pattern.fixed[0].options,
+                split,
+                checkpoint,
+                starts=starts,
             )
+            segment_items = ((split[index], None) for index in indices)
         else:
-            indices = _containing_ordered(
+            matched_segments = _containing_ordered(
                 norm.text,
                 pattern.fixed[: prefilter_depth + 1],
                 prepared.min_lows,
                 split,
                 checkpoint,
+                starts=starts,
             )
-        segments = (split[index] for index in indices)
+            segment_items = (
+                (split[index], first_pos) for index, first_pos in matched_segments
+            )
 
     matcher = _Matcher(spec, prepared, text, settings, long_warning)
     matcher.checkpoint = checkpoint
     check_per_segment = num_fixed > 1 and (is_window or prefilter_depth < num_fixed - 1)
     results: list[Result] = []
-    for segment in segments:
+    for segment, first_start in segment_items:
         if checkpoint:
             checkpoint()
         if check_per_segment and not _segment_can_match(
@@ -495,7 +584,12 @@ def match_text(
             window=is_window,
         ):
             continue
-        results.extend(matcher.search(segment, prepared.branches))
+        if first_start is None:
+            results.extend(matcher.search(segment, prepared.branches))
+        else:
+            results.extend(
+                matcher.search(segment, prepared.branches, first_start=first_start)
+            )
     _set_alt_counts(results)
     return results
 
@@ -763,16 +857,30 @@ class _Matcher:
         self.norm = text.normalized
         self.settings = settings
         self.clauses = clause_delimiters(settings, text.punctuation, text.halfwidth)
+        self.clause_re = _clause_delimiter_re(self.clauses)
         self.barriers = self.norm.sorted_barriers
+        self.has_barriers = bool(self.barriers)
+        self.all_exact = self.norm.all_boundaries_exact
         self.long_warning = long_warning
         self.canonical = prepared.canonical
 
-    def search(self, segment: seg.Segment, branches: Sequence[_Branch]) -> list[Result]:
+    def search(
+        self,
+        segment: seg.Segment,
+        branches: Sequence[_Branch],
+        *,
+        first_start: int | None = None,
+    ) -> list[Result]:
         search = _Search(segment, branches[0])
         if self.pattern.scope.mode == "window":
             firsts = self._in_range_direct(0, segment.start, segment.start, segment)
         else:
-            firsts = self._in_range_direct(0, segment.start, segment.end, segment)
+            start = (
+                segment.start
+                if first_start is None or first_start < segment.start
+                else first_start
+            )
+            firsts = self._in_range_direct(0, start, segment.end, segment)
             if firsts and self.prepared.first_options_reused:
                 options = self.pattern.fixed[0].options
                 search.positions[options] = (
@@ -782,14 +890,76 @@ class _Matcher:
                 )
         if not firsts:
             return []
+        num_fixed = len(self.pattern.fixed)
+        has_barriers = self.has_barriers
         try:
-            for branch in branches:
-                search.branch = branch
-                self._count(search, len(firsts))
-                for position, literal in firsts:
-                    if self._crosses(position, position, position + len(literal)):
-                        continue
-                    self._extend(search, [(position, literal)])
+            if num_fixed == 1:
+                placed_one: list[tuple[int, str]] = [(0, "")]
+                for branch in branches:
+                    search.branch = branch
+                    self._count(search, len(firsts))
+                    for position, literal in firsts:
+                        if has_barriers and self._crosses(
+                            position, position, position + len(literal)
+                        ):
+                            continue
+                        placed_one[0] = (position, literal)
+                        self._complete(search, placed_one)
+            elif num_fixed == 2:
+                text = self.norm.text
+                placed_two: list[tuple[int, str]] = [(0, ""), (0, "")]
+                single_query = (
+                    len(firsts) == 1
+                    and len(branches) == 1
+                    and not self.prepared.first_options_reused
+                )
+                for branch in branches:
+                    search.branch = branch
+                    self._count(search, len(firsts))
+                    low, high = branch.ranges[0]
+                    nots = branch.nots[0]
+                    for position, literal in firsts:
+                        first_end = position + len(literal)
+                        if has_barriers and self._crosses(
+                            position, position, first_end
+                        ):
+                            continue
+                        if single_query:
+                            candidates = self._in_range_direct(
+                                1, first_end + low, first_end + high, segment
+                            )
+                        else:
+                            candidates = self._in_range(
+                                1, first_end + low, first_end + high, search
+                            )
+                        self._count(search, len(candidates))
+                        if not candidates:
+                            continue
+                        placed_two[0] = (position, literal)
+                        for pos2, lit2 in candidates:
+                            if nots and _has_forbidden(text, first_end, pos2, nots):
+                                continue
+                            if has_barriers and self._crosses(
+                                position, first_end - 1, pos2 + len(lit2)
+                            ):
+                                continue
+                            placed_two[1] = (pos2, lit2)
+                            self._complete(search, placed_two)
+            else:
+                placed: list[tuple[int, str]] = [(0, "")] * num_fixed
+                cands: list[list[tuple[int, str]]] = [[] for _ in range(num_fixed)]
+                cursors = [0] * num_fixed
+                prev_ends = [0] * num_fixed
+                for branch in branches:
+                    search.branch = branch
+                    self._count(search, len(firsts))
+                    for position, literal in firsts:
+                        if has_barriers and self._crosses(
+                            position, position, position + len(literal)
+                        ):
+                            continue
+                        placed[0] = (position, literal)
+                        self._extend(search, placed, cands, cursors, prev_ends)
         except _BudgetExceeded as stop:
             # Spec 8.1 and 8.3: the segment is atomic for the pattern. Rows already
             # found by any branch are dropped; committing them would present an
@@ -801,16 +971,31 @@ class _Matcher:
         self, index: int, low: int, high: int, segment: seg.Segment
     ) -> list[tuple[int, str]]:
         """Direct bounded occurrence scan without touching the segment cache."""
-        found = _occurrences(
-            self.norm.text,
-            self.pattern.fixed[index].options,
-            max(low, segment.start),
-            high,
-            segment.end,
-        )
+        if low < segment.start:
+            low = segment.start
+        end = segment.end
+        if low > high or high < 0 or low >= end:
+            return []
+        options = self.pattern.fixed[index].options
         # One extra candidate is enough to trigger the existing segment budget;
         # materializing the full occurrence list would bypass that memory guard.
-        return list(itertools.islice(found, self.settings.state_limit + 1))
+        cap = self.settings.state_limit + 1
+        if len(options) == 1:
+            literal = options[0]
+            stop = high + len(literal)
+            if stop > end:
+                stop = end
+            text = self.norm.text
+            hits: list[tuple[int, str]] = []
+            pos = text.find(literal, low, stop)
+            while 0 <= pos <= high:
+                hits.append((pos, literal))
+                if len(hits) >= cap:
+                    break
+                pos = text.find(literal, pos + 1, stop)
+            return hits
+        found = _occurrences(self.norm.text, options, low, high, end)
+        return list(itertools.islice(found, cap))
 
     def _in_range(
         self, index: int, low: int, high: int, search: _Search
@@ -833,23 +1018,35 @@ class _Matcher:
                 search.seen_options.add(options)
                 return self._in_range_direct(index, low, high, segment)
             limit = self.settings.state_limit
-            hits = list(
-                itertools.islice(
-                    _occurrences(
-                        self.norm.text,
-                        options,
-                        segment.start,
-                        segment.end,
-                        segment.end,
-                    ),
-                    limit + 1,
+            cap = limit + 1
+            if len(options) == 1:
+                literal = options[0]
+                text = self.norm.text
+                end = segment.end
+                starts: list[int] = []
+                hits: list[tuple[int, str]] = []
+                pos = text.find(literal, segment.start, end)
+                while pos >= 0:
+                    starts.append(pos)
+                    hits.append((pos, literal))
+                    if len(hits) >= cap:
+                        break
+                    pos = text.find(literal, pos + 1, end)
+            else:
+                hits = list(
+                    itertools.islice(
+                        _occurrences(
+                            self.norm.text,
+                            options,
+                            segment.start,
+                            segment.end,
+                            segment.end,
+                        ),
+                        cap,
+                    )
                 )
-            )
-            cached = (
-                [position for position, _ in hits],
-                hits,
-                len(hits) <= limit,
-            )
+                starts = [position for position, _ in hits]
+            cached = (starts, hits, len(hits) <= limit)
             search.positions[options] = cached
         starts, hits, complete = cached
         if not hits:
@@ -859,7 +1056,7 @@ class _Matcher:
         if not complete and high >= starts[-1]:
             return self._in_range_direct(index, low, high, segment)
         lo = bisect.bisect_left(starts, low)
-        hi = bisect.bisect_right(starts, high)
+        hi = bisect.bisect_right(starts, high, lo)
         return [] if lo >= hi else hits[lo:hi]
 
     def _count(self, search: _Search, added: int) -> None:
@@ -872,37 +1069,91 @@ class _Matcher:
 
     def _crosses(self, anchor: int, start: int, end: int) -> bool:
         """Whether `[anchor, end)` crosses a barrier at a position in `(start, end)`."""
+        if not self.has_barriers:
+            return False
         index = bisect.bisect_right(self.barriers, max(anchor, start))
         return index < len(self.barriers) and self.barriers[index] < end
 
-    def _extend(self, search: _Search, initial_placed: list[tuple[int, str]]) -> None:
-        pattern = self.pattern
-        num_fixed = len(pattern.fixed)
-        stack: list[list[tuple[int, str]]] = [initial_placed]
-        while stack:
-            placed = stack.pop()
-            if len(placed) == num_fixed:
-                self._complete(search, placed)
-                continue
-            index = len(placed)
-            previous_end = placed[-1][0] + len(placed[-1][1])
-            element = search.branch.between[index - 1]
-            low, high = _distance_range(element)
-            candidates = self._in_range(
-                index, previous_end + low, previous_end + high, search
-            )
-            self._count(search, len(candidates))
-            anchor = placed[0][0]
-            for position, literal in reversed(candidates):
-                if isinstance(element, Slot) and _contains_any(
-                    self.norm.text[previous_end:position], element.nots
+    def _extend(
+        self,
+        search: _Search,
+        placed: list[tuple[int, str]],
+        cands: list[list[tuple[int, str]]],
+        cursors: list[int],
+        prev_ends: list[int],
+    ) -> None:
+        num_fixed = len(self.pattern.fixed)
+        last = num_fixed - 1
+        branch = search.branch
+        branch_ranges = branch.ranges
+        branch_nots = branch.nots
+        text = self.norm.text
+        has_barriers = self.has_barriers
+
+        anchor, first_literal = placed[0]
+        first_end = anchor + len(first_literal)
+        low, high = branch_ranges[0]
+        first_candidates = self._in_range(1, first_end + low, first_end + high, search)
+        self._count(search, len(first_candidates))
+        if not first_candidates:
+            return
+        cands[1] = first_candidates
+        cursors[1] = 0
+        prev_ends[1] = first_end
+        depth = 1
+        while depth >= 1:
+            level_cands = cands[depth]
+            cursor = cursors[depth]
+            nots = branch_nots[depth - 1]
+            previous_end = prev_ends[depth]
+            found_valid = False
+            pos = 0
+            literal = ""
+            while cursor < len(level_cands):
+                pos, literal = level_cands[cursor]
+                cursor += 1
+                if nots and _has_forbidden(text, previous_end, pos, nots):
+                    continue
+                if has_barriers and self._crosses(
+                    anchor, previous_end - 1, pos + len(literal)
                 ):
                     continue
-                if self._crosses(anchor, previous_end - 1, position + len(literal)):
-                    continue
-                stack.append([*placed, (position, literal)])
+                found_valid = True
+                break
+            cursors[depth] = cursor
+            if not found_valid:
+                depth -= 1
+                continue
+            placed[depth] = (pos, literal)
+            next_depth = depth + 1
+            next_prev_end = pos + len(literal)
+            next_low, next_high = branch_ranges[depth]
+            next_cands = self._in_range(
+                next_depth, next_prev_end + next_low, next_prev_end + next_high, search
+            )
+            self._count(search, len(next_cands))
+            if not next_cands:
+                continue
+            if next_depth == last:
+                leaf_nots = branch_nots[depth]
+                for leaf_pos, leaf_lit in next_cands:
+                    if leaf_nots and _has_forbidden(
+                        text, next_prev_end, leaf_pos, leaf_nots
+                    ):
+                        continue
+                    if has_barriers and self._crosses(
+                        anchor, next_prev_end - 1, leaf_pos + len(leaf_lit)
+                    ):
+                        continue
+                    placed[last] = (leaf_pos, leaf_lit)
+                    self._complete(search, placed)
+            else:
+                cands[next_depth] = next_cands
+                cursors[next_depth] = 0
+                prev_ends[next_depth] = next_prev_end
+                depth = next_depth
 
-    def _complete(self, search: _Search, placed: list[tuple[int, str]]) -> None:
+    def _complete(self, search: _Search, placed: Sequence[tuple[int, str]]) -> None:
         pattern = self.pattern
         segment = search.segment
         branch = search.branch
@@ -911,7 +1162,11 @@ class _Matcher:
         kind = branch.kind
         reason = None
         if pattern.open_slot is not None:
-            ends, observed, could_extend = self._tail(b, segment)
+            tail = search.tails.get(b)
+            if tail is None:
+                tail = self._tail(b, segment)
+                search.tails[b] = tail
+            ends, observed, could_extend = tail
             if not ends:
                 truncated_edge = segment.boundary_end == "truncated"
                 if branch.kind == "adjacent" and not branch.require_tail:
@@ -921,7 +1176,10 @@ class _Matcher:
                 else:
                     return
             if kind != "indeterminate":
-                open_slot = self._open_slot_hit(b, ends, observed, segment)
+                open_slot = search.open_hits.get(b)
+                if open_slot is None:
+                    open_slot = self._open_slot_hit(b, ends, observed, segment)
+                    search.open_hits[b] = open_slot
         if len(search.found) >= self.settings.result_limit:
             raise _BudgetExceeded("result_budget")
         search.found.append(
@@ -939,10 +1197,15 @@ class _Matcher:
         assert open_slot is not None
         text = self.norm.text
         t = segment.end
-        barrier_index = bisect.bisect_left(self.barriers, b)
-        first_barrier = (
-            self.barriers[barrier_index] if barrier_index < len(self.barriers) else None
-        )
+        if self.has_barriers:
+            barrier_index = bisect.bisect_left(self.barriers, b)
+            first_barrier = (
+                self.barriers[barrier_index]
+                if barrier_index < len(self.barriers)
+                else None
+            )
+        else:
+            first_barrier = None
         observed = min(b + open_slot.max, t)
         if first_barrier is not None:
             observed = min(observed, first_barrier)
@@ -982,9 +1245,12 @@ class _Matcher:
                 segment.end,
                 self.prepared,
                 self.clauses,
+                clause_re=self.clause_re,
             )
         )
-        b_start = Boundary(b, norm.src_start(b), norm.is_exact(b))
+        b_start = Boundary(
+            b, norm.src_start(b), True if self.all_exact else norm.is_exact(b)
+        )
         return OpenSlotHit(
             name=open_slot.name,
             b_start=b_start,
@@ -998,11 +1264,7 @@ class _Matcher:
 
     def _endpoints(self, ends: range) -> BoundaryRange | tuple[Boundary, ...]:
         norm = self.norm
-        if (
-            len(ends) > 1
-            and ends[0] > 0
-            and (norm._identity_spans or norm._strict_units)
-        ):
+        if len(ends) > 1 and ends[0] > 0 and self.all_exact:
             # In strictly increasing unit spans, equal outer deltas prove
             # that no deletion separates any two candidate endpoints.
             offset = norm.src_end(ends[0]) - ends[0]
@@ -1012,29 +1274,44 @@ class _Matcher:
 
     def _end(self, position: int) -> Boundary:
         norm = self.norm
-        return Boundary(position, norm.src_end(position), norm.is_exact(position))
+        return Boundary(
+            position,
+            norm.src_end(position),
+            True if self.all_exact else norm.is_exact(position),
+        )
 
     def _result(
         self,
         kind: str,
         search: _Search,
-        placed: list[tuple[int, str]],
+        placed: Sequence[tuple[int, str]],
         branch: _Branch,
         open_slot: OpenSlotHit | None,
         reason: str | None,
     ) -> Result:
         norm = self.norm
-        fixed = tuple(
-            FixedHit(
-                literal,
-                p,
-                p + len(literal),
-                norm.src_span(p, p + len(literal)),
-                (norm.is_exact(p), norm.is_exact(p + len(literal))),
-            )
-            for p, literal in placed
-        )
-        slots = []
+        all_exact = self.all_exact
+        fixed_list: list[FixedHit] = []
+        if all_exact:
+            for p, literal in placed:
+                end = p + len(literal)
+                fixed_list.append(
+                    FixedHit(literal, p, end, norm.src_span(p, end), _EXACT_PAIR)
+                )
+        else:
+            for p, literal in placed:
+                end = p + len(literal)
+                fixed_list.append(
+                    FixedHit(
+                        literal,
+                        p,
+                        end,
+                        norm.src_span(p, end),
+                        (norm.is_exact(p), norm.is_exact(end)),
+                    )
+                )
+        fixed = tuple(fixed_list)
+        slots: list[SlotHit] = []
         adjacency = None
         for index, element in enumerate(self.pattern.between):
             start, end = fixed[index].end, fixed[index + 1].start
@@ -1057,7 +1334,9 @@ class _Matcher:
                         start,
                         end,
                         norm.src_span(start, end),
-                        (norm.is_exact(start), norm.is_exact(end)),
+                        _EXACT_PAIR
+                        if all_exact
+                        else (norm.is_exact(start), norm.is_exact(end)),
                     )
                 )
         coverage_end = (
@@ -1085,12 +1364,27 @@ class _Matcher:
 
     def _base(self, kind: str, search: _Search, **fields: object) -> Result:
         segment = search.segment
-        if search.segment_src is None:
-            search.segment_src = self.norm.src_span(segment.start, segment.end)
-        # Recorded edges stay factual; grading uses the lowered edges (spec 3.5).
-        graded = seg.effective(segment) if self.long_warning else segment
-        context = seg.context_status(graded)
         mode = self.pattern.scope.mode
+        meta = search.segment_meta
+        if meta is None:
+            segment_src = (
+                search.segment_src
+                if search.segment_src is not None
+                else self.norm.src_span(segment.start, segment.end)
+            )
+            search.segment_src = segment_src
+            # Recorded edges stay factual; grading uses lowered edges (spec 3.5).
+            graded = seg.effective(segment) if self.long_warning else segment
+            context = seg.context_status(graded)
+            meta = (
+                segment_src,
+                seg.evidence(graded, self.text.range),
+                context,
+                seg.grade("matched", context, mode),
+                "editorial" in (segment.boundary_start, segment.boundary_end),
+            )
+            search.segment_meta = meta
+        segment_src, evidence, context, matched_grade, editorial_boundaries = meta
         return Result(
             kind=kind,
             pattern_id=self.spec.id,
@@ -1098,12 +1392,13 @@ class _Matcher:
             text_id=self.text.text_id,
             mode=mode,
             segment=segment,
-            segment_src=search.segment_src,
-            evidence=seg.evidence(graded, self.text.range),
+            segment_src=segment_src,
+            evidence=evidence,
             context_status=context,
-            grade=seg.grade(kind, context, mode),
-            editorial_boundaries="editorial"
-            in (segment.boundary_start, segment.boundary_end),
+            grade=matched_grade
+            if kind == "matched"
+            else seg.grade(kind, context, mode),
+            editorial_boundaries=editorial_boundaries,
             long_segment_warning=self.long_warning,
             **fields,  # type: ignore[arg-type]
         )
@@ -1117,8 +1412,11 @@ def _distance_range(element: Slot | Gap | None) -> tuple[int, int]:
     return 0, element.max
 
 
-def _contains_any(text: str, literals: Sequence[str]) -> bool:
-    return any(literal in text for literal in literals)
+def _has_forbidden(text: str, start: int, end: int, literals: Sequence[str]) -> bool:
+    for literal in literals:
+        if text.find(literal, start, end) >= 0:
+            return True
+    return False
 
 
 def _representatives(
@@ -1128,6 +1426,8 @@ def _representatives(
     t: int,
     prepared: PreparedPattern,
     clause_delimiters: frozenset[str],
+    *,
+    clause_re: re.Pattern[str] | None = None,
 ) -> list[tuple[int, str, tuple[str, ...]]]:
     """Up to three representative ends, ascending (spec 6.2)."""
     if not ends:
@@ -1143,50 +1443,117 @@ def _representatives(
     clause_hits: list[int] = []
     conn_hits: list[int] = []
     part_hits: list[int] = []
+    start = ends.start
+    maximum = ends[-1]
+    step = ends.step
+    end_stop = maximum + 1
     # At most two ends can already be taken when a rule selects its next end.
-    clause_left = 3 if (clause_delimiters and "clause_boundary" in order) else 0
-    conn_left = 3 if ((conn_single or conn_longer) and "connective" in order) else 0
-    part_left = 3 if ((part_single or part_longer) and "final_particle" in order) else 0
-    unsatisfied = (clause_left > 0) + (conn_left > 0) + (part_left > 0)
+    active_clause_re = (
+        (
+            clause_re
+            if clause_re is not None
+            else _clause_delimiter_re(clause_delimiters)
+        )
+        if clause_delimiters and prepared.has_clause_rule
+        else None
+    )
+    conn_re = connectives.edge_re if prepared.has_connective_rule else None
+    part_re = particles.edge_re if prepared.has_particle_rule else None
+    # Track the highest endpoint checked by each rule in Pass 1 so Pass 2 only
+    # re-evaluates a rule at e when that rule stopped early before e.
+    clause_checked_to = maximum
+    conn_checked_to = maximum
+    part_checked_to = maximum
 
-    if unsatisfied:
-        for end in ends:
-            if end < t and (clause_left or conn_left):
-                following = text[end]
-                if clause_left and following in clause_delimiters:
-                    clause_hits.append(end)
-                    clause_left -= 1
-                    if clause_left == 0:
-                        unsatisfied -= 1
-                if conn_left:
-                    if following in conn_single:
-                        conn_hits.append(end)
-                        conn_left -= 1
-                        if conn_left == 0:
-                            unsatisfied -= 1
-                    elif conn_longer:
-                        opens = conn_longer.get(following)
-                        if opens is not None and text.startswith(opens, end, t):
-                            conn_hits.append(end)
-                            conn_left -= 1
-                            if conn_left == 0:
-                                unsatisfied -= 1
-            if part_left and end > b:
-                preceding = text[end - 1]
-                if preceding in part_single:
-                    part_hits.append(end)
-                    part_left -= 1
-                    if part_left == 0:
-                        unsatisfied -= 1
-                elif part_longer:
-                    closes = part_longer.get(preceding)
-                    if closes is not None and text.endswith(closes, b, end):
-                        part_hits.append(end)
-                        part_left -= 1
-                        if part_left == 0:
-                            unsatisfied -= 1
-            if unsatisfied == 0:
-                break
+    if active_clause_re is not None:
+        clause_stop = end_stop if end_stop < t else t
+        if start < clause_stop:
+            if step == 1:
+                for match in active_clause_re.finditer(text, start, clause_stop):
+                    e = match.start()
+                    clause_hits.append(e)
+                    if len(clause_hits) == 3:
+                        clause_checked_to = e
+                        break
+            else:
+                for match in active_clause_re.finditer(text, start, clause_stop):
+                    e = match.start()
+                    if e not in ends:
+                        continue
+                    clause_hits.append(e)
+                    if len(clause_hits) == 3:
+                        clause_checked_to = e
+                        break
+
+    if conn_re is not None:
+        conn_stop = end_stop if end_stop < t else t
+        if start < conn_stop:
+            if not conn_longer:
+                if step == 1:
+                    for match in conn_re.finditer(text, start, conn_stop):
+                        e = match.start()
+                        conn_hits.append(e)
+                        if len(conn_hits) == 3:
+                            conn_checked_to = e
+                            break
+                else:
+                    for match in conn_re.finditer(text, start, conn_stop):
+                        e = match.start()
+                        if e not in ends:
+                            continue
+                        conn_hits.append(e)
+                        if len(conn_hits) == 3:
+                            conn_checked_to = e
+                            break
+            else:
+                for match in conn_re.finditer(text, start, conn_stop):
+                    e = match.start()
+                    if step != 1 and e not in ends:
+                        continue
+                    following = text[e]
+                    if following not in conn_single and not text.startswith(
+                        conn_longer[following], e, t
+                    ):
+                        continue
+                    conn_hits.append(e)
+                    if len(conn_hits) == 3:
+                        conn_checked_to = e
+                        break
+
+    if part_re is not None:
+        part_start = b if b > start - 1 else start - 1
+        if part_start < maximum:
+            if not part_longer:
+                if step == 1:
+                    for match in part_re.finditer(text, part_start, maximum):
+                        e = match.end()
+                        part_hits.append(e)
+                        if len(part_hits) == 3:
+                            part_checked_to = e
+                            break
+                else:
+                    for match in part_re.finditer(text, part_start, maximum):
+                        e = match.end()
+                        if e not in ends:
+                            continue
+                        part_hits.append(e)
+                        if len(part_hits) == 3:
+                            part_checked_to = e
+                            break
+            else:
+                for match in part_re.finditer(text, part_start, maximum):
+                    e = match.end()
+                    if step != 1 and e not in ends:
+                        continue
+                    preceding = text[e - 1]
+                    if preceding not in part_single and not text.endswith(
+                        part_longer[preceding], b, e
+                    ):
+                        continue
+                    part_hits.append(e)
+                    if len(part_hits) == 3:
+                        part_checked_to = e
+                        break
 
     seg_hits = [t] if t in ends else []
     selected: dict[int, str] = {}
@@ -1211,38 +1578,42 @@ def _representatives(
                     selected[e] = rule
                     progress = True
                     break
-    maximum = ends[-1]
     if len(selected) < 3 and maximum not in selected:
         selected[maximum] = "max_end"
     output: list[tuple[int, str, tuple[str, ...]]] = []
     for e in sorted(selected):
         rules: list[str] = []
-        following = text[e] if e < t else ""
-        preceding = text[e - 1] if e > b else ""
         for rule in order:
             if rule == "clause_boundary":
-                if following and following in clause_delimiters:
+                if e <= clause_checked_to:
+                    if e in clause_hits:
+                        rules.append(rule)
+                elif e < t and text[e] in clause_delimiters:
                     rules.append(rule)
             elif rule == "connective":
-                if following and (
-                    following in conn_single
-                    or (
+                if e <= conn_checked_to:
+                    if e in conn_hits:
+                        rules.append(rule)
+                elif e < t:
+                    following = text[e]
+                    if following in conn_single or (
                         conn_longer
                         and (opens := conn_longer.get(following)) is not None
                         and text.startswith(opens, e, t)
-                    )
-                ):
-                    rules.append(rule)
+                    ):
+                        rules.append(rule)
             elif rule == "final_particle":
-                if preceding and (
-                    preceding in part_single
-                    or (
+                if e <= part_checked_to:
+                    if e in part_hits:
+                        rules.append(rule)
+                elif e > b:
+                    preceding = text[e - 1]
+                    if preceding in part_single or (
                         part_longer
                         and (closes := part_longer.get(preceding)) is not None
                         and text.endswith(closes, b, e)
-                    )
-                ):
-                    rules.append(rule)
+                    ):
+                        rules.append(rule)
             elif rule == "segment_end":
                 if e == t:
                     rules.append(rule)

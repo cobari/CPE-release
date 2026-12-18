@@ -12,13 +12,14 @@ from __future__ import annotations
 import hashlib
 import os
 import threading
+import time
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from cpe.cancellation import Checkpoint
 from cpe.export import csv_out, jsonl
@@ -27,7 +28,8 @@ from cpe.itkc.query import parse as parse_query
 from cpe.local.literal_index import LiteralIndex
 from cpe.local.paths import is_directory_link, is_within
 from cpe.local.search import (
-    candidate_terms,
+    DisplayOccurrence,
+    candidate_term_groups,
     normalize_query,
     occurrence_display,
     search_text,
@@ -41,7 +43,6 @@ from cpe.local.txt import (
     parse_text_bytes,
     read,
     read_bundle,
-    read_manifest_bytes,
     text_options,
 )
 from cpe.match.dsl import DslError
@@ -67,6 +68,197 @@ _INCREMENTAL_STATE = threading.local()
 
 
 _HASH_CHUNK = 64 * 1024
+# Guard against filesystem timestamp granularity and same-tick overwrites
+# (Git's "racy-git" window): 2 seconds covers FAT (2 s), HFS+/ext3 (1 s),
+# Windows timer ticks (~15.6 ms), and Linux coarse clocks (~4 ms).
+_RACY_TIMESTAMP_WINDOW_NS = 2_000_000_000
+# (st_dev, st_ino, st_size, st_mtime_ns, st_ctime_ns on POSIX or None on Windows).
+# On Windows, st_ctime_ns is creation time rather than metadata change time, so an
+# in-place same-size overwrite that manually resets mtime to an older timestamp
+# cannot be detected by stat alone; callers needing byte-level proof in that
+# scenario must pass strict_verify=True.
+_StatFingerprint = tuple[int, int, int, int, int | None]
+
+
+class _FileCacheEntry(NamedTuple):
+    file_sha: str
+    manifest_sha: str | None
+    texts: tuple[Text, ...]
+    file_stat: _StatFingerprint | None = None
+    manifest_stat: _StatFingerprint | None = None
+    verified_at_ns: int = 0
+
+
+class _FolderScan(NamedTuple):
+    files: list[Path]
+    manifests: list[Path]
+    unreadable: list[str]
+    file_stats: dict[Path, os.stat_result]
+    manifest_stats: dict[str, os.stat_result]
+    manifest_unverified: set[str]
+
+
+def _now_ns() -> int:
+    return time.time_ns()
+
+
+def _stat_fingerprint(st: os.stat_result) -> _StatFingerprint:
+    return (
+        st.st_dev,
+        st.st_ino,
+        st.st_size,
+        st.st_mtime_ns,
+        None if os.name == "nt" else st.st_ctime_ns,
+    )
+
+
+def _fingerprints_match(
+    cached: _StatFingerprint | None,
+    current: _StatFingerprint | None,
+) -> bool:
+    if cached is None or current is None:
+        return False
+    if cached == current:
+        return True
+    # On Windows, DirEntry.stat() from os.scandir omits st_dev and st_ino
+    # (returning 0, 0) to avoid opening a file handle, whereas os.stat/os.fstat
+    # populate both. Compare size and timestamps when one side lacks device/inode.
+    if os.name == "nt" and (
+        (cached[0] == 0 and cached[1] == 0) or (current[0] == 0 and current[1] == 0)
+    ):
+        return cached[2:] == current[2:]
+    return False
+
+
+def _is_settled(fp: _StatFingerprint, observed_at_ns: int) -> bool:
+    """True when timestamps sit before `observed_at_ns` outside the racy window."""
+    if observed_at_ns - fp[3] < _RACY_TIMESTAMP_WINDOW_NS:
+        return False
+    ctime_ns = fp[4]
+    if ctime_ns is not None and observed_at_ns - ctime_ns < _RACY_TIMESTAMP_WINDOW_NS:
+        return False
+    return True
+
+
+def _stat_path(path: Path) -> os.stat_result | None:
+    try:
+        return os.stat(path)
+    except OSError:
+        return None
+
+
+def _stat_optional(path: Path) -> tuple[os.stat_result | None, bool]:
+    """Stat an optional sidecar file; return `(None, True)` only when absent."""
+    try:
+        return os.stat(path), True
+    except FileNotFoundError:
+        return None, True
+    except OSError:
+        return None, False
+
+
+def _verified_parsed_fingerprint(
+    before: os.stat_result | None,
+    after: os.stat_result | None,
+    byte_count: int,
+) -> _StatFingerprint | None:
+    """Keep a stat fingerprint only when metadata stayed stable across the read."""
+    if before is None or after is None:
+        return None
+    fp_before = _stat_fingerprint(before)
+    fp_after = _stat_fingerprint(after)
+    if fp_before != fp_after or after.st_size != byte_count:
+        return None
+    return fp_after
+
+
+def _read_bytes_with_stat(path: Path) -> tuple[bytes, _StatFingerprint | None]:
+    """Read `path` and return its bytes plus a TOCTOU-checked stat fingerprint."""
+    with path.open("rb") as stream:
+        st_before = os.fstat(stream.fileno())
+        data = stream.read()
+        st_after = os.fstat(stream.fileno())
+    return data, _verified_parsed_fingerprint(st_before, st_after, len(data))
+
+
+def _read_optional_bytes_with_stat(
+    path: Path,
+) -> tuple[bytes | None, _StatFingerprint | None]:
+    """Read an optional sidecar file; return `(None, None)` when absent."""
+    try:
+        return _read_bytes_with_stat(path)
+    except FileNotFoundError:
+        return None, None
+
+
+def _can_reuse_by_stat(
+    cached: _FileCacheEntry,
+    file_fp: _StatFingerprint | None,
+    manifest_fp: _StatFingerprint | None,
+    *,
+    is_bundle: bool,
+    manifest_stat_reliable: bool,
+    scan_started_ns: int,
+    strict_verify: bool,
+) -> bool:
+    if strict_verify:
+        return False
+    if not _fingerprints_match(cached.file_stat, file_fp):
+        return False
+    assert cached.file_stat is not None and file_fp is not None
+    if not (
+        _is_settled(cached.file_stat, cached.verified_at_ns)
+        and _is_settled(file_fp, scan_started_ns)
+    ):
+        return False
+    if is_bundle:
+        return cached.manifest_sha is None
+    if not manifest_stat_reliable:
+        return False
+    if cached.manifest_sha is None:
+        return cached.manifest_stat is None and manifest_fp is None
+    if not _fingerprints_match(cached.manifest_stat, manifest_fp):
+        return False
+    assert cached.manifest_stat is not None and manifest_fp is not None
+    return _is_settled(cached.manifest_stat, cached.verified_at_ns) and _is_settled(
+        manifest_fp, scan_started_ns
+    )
+
+
+def _read_bundle_with_stat(
+    path: Path,
+) -> tuple[list[LocalText], str, _StatFingerprint | None]:
+    """Read a bundle, hash its bytes, and keep stat only when stable across the read."""
+    st_before = _stat_path(path)
+    digest = hashlib.sha256()
+    read_size = 0
+
+    def on_bytes(chunk: bytes) -> None:
+        nonlocal read_size
+        read_size += len(chunk)
+        digest.update(chunk)
+
+    local_texts = read_bundle(path, on_bytes=on_bytes)
+    st_after = _stat_path(path)
+    return (
+        local_texts,
+        digest.hexdigest(),
+        _verified_parsed_fingerprint(st_before, st_after, read_size),
+    )
+
+
+def _prefer_richer_fingerprint(
+    cached: _StatFingerprint | None,
+    current: _StatFingerprint | None,
+) -> _StatFingerprint | None:
+    """Keep device/inode from os.fstat when Windows scandir matches on size/mtime."""
+    if (
+        cached is not None
+        and _fingerprints_match(cached, current)
+        and (cached[0] != 0 or cached[1] != 0)
+    ):
+        return cached
+    return current
 
 
 def _sha256_stream(path: Path, *, required: bool = False) -> str | None:
@@ -88,15 +280,21 @@ def _sha256_stream(path: Path, *, required: bool = False) -> str | None:
 
 
 @contextmanager
-def incremental_previous(previous: Library | None) -> Iterator[None]:
-    """Supply a prior `Library` snapshot for `Library.load` on the current thread."""
-    stack: list[Library | None] | None = getattr(
+def incremental_previous(
+    previous: Library | None, *, strict_verify: bool = False
+) -> Iterator[None]:
+    """Supply a prior `Library` snapshot for `Library.load` on the current thread.
+
+    Set `strict_verify=True` to bypass the stat-fingerprint fast path and always
+    verify cached entries via SHA-256.
+    """
+    stack: list[tuple[Library | None, bool]] | None = getattr(
         _INCREMENTAL_STATE, "previous_stack", None
     )
     if stack is None:
         stack = []
         _INCREMENTAL_STATE.previous_stack = stack
-    stack.append(previous)
+    stack.append((previous, strict_verify))
     try:
         yield
     finally:
@@ -239,9 +437,7 @@ class Library:
         settings: Settings,
         skipped: Sequence[str] = (),
         *,
-        _file_cache: (
-            dict[tuple[Path, str], tuple[str, str | None, tuple[Text, ...]]] | None
-        ) = None,
+        _file_cache: dict[tuple[Path, str], _FileCacheEntry] | None = None,
     ) -> None:
         self.texts = list(texts)
         self._index = LiteralIndex()
@@ -262,9 +458,9 @@ class Library:
         # Files and subfolders of an opened folder that could not be read (not UTF-8,
         # bad manifest, permission).
         self.skipped = list(skipped)
-        self._file_cache: dict[
-            tuple[Path, str], tuple[str, str | None, tuple[Text, ...]]
-        ] = dict(_file_cache or {})
+        self._file_cache: dict[tuple[Path, str], _FileCacheEntry] = dict(
+            _file_cache or {}
+        )
         # Built once by the GUI exporter; a Library is a loaded snapshot and is
         # replaced rather than mutated when settings or files change.
         self._export_provenance: dict[str, Any] | None = None
@@ -276,9 +472,18 @@ class Library:
         settings: Settings | None = None,
         *,
         previous: Library | None = None,
+        strict_verify: bool = False,
     ) -> Library:
-        """Load `paths`, reusing unchanged folder entries from `previous`."""
-        with incremental_previous(previous):
+        """Load `paths`, reusing unchanged folder entries from `previous`.
+
+        By default, unchanged files whose stat fingerprints match outside the
+        racy-timestamp window skip SHA-256 re-hashing. Pass `strict_verify=True`
+        to force full SHA-256 verification (required on Windows to detect an
+        in-place same-size overwrite that manually restores an older `mtime`,
+        because Windows `st_ctime_ns` records creation time rather than metadata
+        change time).
+        """
+        with incremental_previous(previous, strict_verify=strict_verify):
             return cls.load(paths, settings)
 
     @classmethod
@@ -294,21 +499,26 @@ class Library:
         cached `Text` objects.
         """
         settings = settings or Settings()
-        stack: list[Library | None] = getattr(_INCREMENTAL_STATE, "previous_stack", [])
-        previous = stack[-1] if stack else None
-        reuse_cache: dict[
-            tuple[Path, str], tuple[str, str | None, tuple[Text, ...]]
-        ] = {}
+        stack: list[tuple[Library | None, bool]] = getattr(
+            _INCREMENTAL_STATE, "previous_stack", []
+        )
+        previous, strict_verify = stack[-1] if stack else (None, False)
+        reuse_cache: dict[tuple[Path, str], _FileCacheEntry] = {}
         if (
             previous is not None
             and previous.settings.normalization == settings.normalization
             and previous.settings.sentence_delimiters == settings.sentence_delimiters
         ):
             reuse_cache = previous._file_cache
-        file_cache: dict[
-            tuple[Path, str], tuple[str, str | None, tuple[Text, ...]]
-        ] = {}
+        file_cache: dict[tuple[Path, str], _FileCacheEntry] = {}
         use_byte_cache = read is _ORIG_READ and read_bundle is _ORIG_READ_BUNDLE
+        use_scan_stats = (
+            _folder_files is _ORIG_FOLDER_FILES
+            and scan_library_folder is _ORIG_SCAN_LIBRARY_FOLDER
+        )
+        # Capture scan start before listing directories so files modified during
+        # or just before the scan stay inside the racy-timestamp window.
+        scan_started_ns = _now_ns()
         texts: list[Text] = []
         skipped: list[str] = []
         for path in paths:
@@ -318,7 +528,20 @@ class Library:
             # One unreadable or unparsable file, or one unlistable subfolder, in a
             # folder is reported and skipped instead of keeping the whole folder
             # closed.
-            files, unreadable = _folder_files(path)
+            if use_scan_stats:
+                scanned = _scan_library_folder_with_stats(path)
+                files = scanned.files
+                unreadable = scanned.unreadable
+                scan_file_stats: dict[Path, os.stat_result] | None = scanned.file_stats
+                scan_manifest_stats: dict[str, os.stat_result] | None = (
+                    scanned.manifest_stats
+                )
+                scan_manifest_unverified: set[str] = scanned.manifest_unverified
+            else:
+                files, unreadable = _folder_files(path)
+                scan_file_stats = None
+                scan_manifest_stats = None
+                scan_manifest_unverified = set()
             skipped.extend(unreadable)
             for file in files:
                 relative = file.relative_to(path).as_posix()
@@ -335,27 +558,95 @@ class Library:
                     cache_key = (file, relative)
                     cached = reuse_cache.get(cache_key)
                     if cached is not None:
+                        file_st = (
+                            scan_file_stats.get(file)
+                            if scan_file_stats is not None
+                            else _stat_path(file)
+                        )
+                        current_file_fp = (
+                            None if file_st is None else _stat_fingerprint(file_st)
+                        )
+                        if is_bundle:
+                            current_manifest_fp: _StatFingerprint | None = None
+                            manifest_stat_reliable = True
+                        elif scan_manifest_stats is not None:
+                            manifest_key = os.path.normcase(str(manifest_path(file)))
+                            if manifest_key in scan_manifest_unverified:
+                                current_manifest_fp = None
+                                manifest_stat_reliable = False
+                            else:
+                                manifest_st = scan_manifest_stats.get(manifest_key)
+                                current_manifest_fp = (
+                                    None
+                                    if manifest_st is None
+                                    else _stat_fingerprint(manifest_st)
+                                )
+                                manifest_stat_reliable = True
+                        else:
+                            manifest_st, manifest_stat_reliable = _stat_optional(
+                                manifest_path(file)
+                            )
+                            current_manifest_fp = (
+                                None
+                                if manifest_st is None
+                                else _stat_fingerprint(manifest_st)
+                            )
+                        if _can_reuse_by_stat(
+                            cached,
+                            current_file_fp,
+                            current_manifest_fp,
+                            is_bundle=is_bundle,
+                            manifest_stat_reliable=manifest_stat_reliable,
+                            scan_started_ns=scan_started_ns,
+                            strict_verify=strict_verify,
+                        ):
+                            texts.extend(cached.texts)
+                            file_cache[cache_key] = cached
+                            continue
                         # Hash by bounded chunks so an unchanged large file is never
                         # held in memory just to prove it is unchanged.
                         file_sha = _sha256_stream(file, required=True)
                         manifest_sha = (
                             None if is_bundle else _sha256_stream(manifest_path(file))
                         )
-                        if cached[0] == file_sha and cached[1] == manifest_sha:
-                            texts.extend(cached[2])
-                            file_cache[cache_key] = cached
+                        if (
+                            cached.file_sha == file_sha
+                            and cached.manifest_sha == manifest_sha
+                        ):
+                            texts.extend(cached.texts)
+                            refreshed_file_fp = _prefer_richer_fingerprint(
+                                cached.file_stat, current_file_fp
+                            )
+                            refreshed_manifest_fp = (
+                                None
+                                if is_bundle or manifest_sha is None
+                                else _prefer_richer_fingerprint(
+                                    cached.manifest_stat, current_manifest_fp
+                                )
+                            )
+                            file_cache[cache_key] = _FileCacheEntry(
+                                cached.file_sha,
+                                cached.manifest_sha,
+                                cached.texts,
+                                refreshed_file_fp,
+                                refreshed_manifest_fp,
+                                scan_started_ns,
+                            )
                             continue
-                    # The cache records the hash of the bytes actually parsed, not of
-                    # the probe: a file edited between probe and read would otherwise
-                    # be cached under a hash of content that was never parsed.
+                    # The cache records the hash and stat of the bytes actually
+                    # parsed, not of the probe: a file edited between probe and read
+                    # would otherwise be cached under metadata for unparsed content.
                     if is_bundle:
-                        digest = hashlib.sha256()
-                        local_texts = read_bundle(file, on_bytes=digest.update)
-                        file_sha = digest.hexdigest()
+                        local_texts, file_sha, parsed_file_fp = _read_bundle_with_stat(
+                            file
+                        )
                         manifest_sha = None
+                        parsed_manifest_fp: _StatFingerprint | None = None
                     else:
-                        raw_bytes = file.read_bytes()
-                        manifest_bytes = read_manifest_bytes(file)
+                        raw_bytes, parsed_file_fp = _read_bytes_with_stat(file)
+                        manifest_bytes, parsed_manifest_fp = (
+                            _read_optional_bytes_with_stat(manifest_path(file))
+                        )
                         file_sha = hashlib.sha256(raw_bytes).hexdigest()
                         manifest_sha = (
                             None
@@ -382,7 +673,15 @@ class Library:
                         built.append(text_from(local, settings))
                     built_tuple = tuple(built)
                     texts.extend(built_tuple)
-                    file_cache[cache_key] = (file_sha, manifest_sha, built_tuple)
+                    assert file_sha is not None
+                    file_cache[cache_key] = _FileCacheEntry(
+                        file_sha,
+                        manifest_sha,
+                        built_tuple,
+                        parsed_file_fp,
+                        parsed_manifest_fp,
+                        scan_started_ns,
+                    )
                 except (InputError, NormalizationError, OSError):
                     skipped.append(relative)
         ids = [text.local.text_id for text in texts]
@@ -417,23 +716,20 @@ class Library:
         rebuilt_by_old_id = {
             id(old): new for old, new in zip(self.texts, rebuilt_texts, strict=True)
         }
-        rebuilt_cache: dict[
-            tuple[Path, str], tuple[str, str | None, tuple[Text, ...]]
-        ] = {}
-        for cache_key, (
-            file_sha,
-            manifest_sha,
-            cached_texts,
-        ) in self._file_cache.items():
-            rebuilt_cache[cache_key] = (
-                file_sha,
-                manifest_sha,
+        rebuilt_cache: dict[tuple[Path, str], _FileCacheEntry] = {}
+        for cache_key, entry in self._file_cache.items():
+            rebuilt_cache[cache_key] = _FileCacheEntry(
+                entry.file_sha,
+                entry.manifest_sha,
                 tuple(
                     rebuilt_by_old_id[id(item)]
                     if id(item) in rebuilt_by_old_id
                     else text_from(item.local, settings, item.era)
-                    for item in cached_texts
+                    for item in entry.texts
                 ),
+                entry.file_stat,
+                entry.manifest_stat,
+                entry.verified_at_ns,
             )
         return Library(rebuilt_texts, settings, self.skipped, _file_cache=rebuilt_cache)
 
@@ -445,7 +741,9 @@ class Library:
         return index
 
     def candidates(
-        self, terms: Iterable[str], checkpoint: Checkpoint
+        self,
+        terms: Iterable[str] | Iterable[Sequence[str]],
+        checkpoint: Checkpoint,
     ) -> Sequence[Text]:
         indices = self._index.candidates(
             terms,
@@ -518,18 +816,17 @@ def _folder_files(folder: Path) -> tuple[list[Path], list[str]]:
     return files, unreadable
 
 
-def scan_library_folder(
+def _scan_library_folder_with_stats(
     folder: Path, *, include_manifests: bool = False
-) -> tuple[list[Path], list[Path], list[str]]:
-    """Enumerate readable inputs for GUI loading and offline diagnostics.
-
-    MCP path authorization is separate and must precede this tolerant scan.
-    """
+) -> _FolderScan:
     from cpe.local.txt import MANIFEST_SUFFIX
 
     manifests: list[Path] = []
     files: list[Path] = []
     unreadable: list[str] = []
+    file_stats: dict[Path, os.stat_result] = {}
+    manifest_stats: dict[str, os.stat_result] = {}
+    manifest_unverified: set[str] = set()
     try:
         root_resolved = folder.resolve()
     except (OSError, RuntimeError):
@@ -549,16 +846,21 @@ def scan_library_folder(
             if entry.name.startswith("."):
                 continue
             path = Path(entry.path)
+            is_manifest_name = entry.name.lower().endswith(MANIFEST_SUFFIX)
             try:
                 # Follows symlinks, so a broken link is reported as unreadable.
-                entry.stat()
+                st = entry.stat()
             except OSError:
                 unreadable.append(path.relative_to(folder).as_posix())
+                if is_manifest_name:
+                    manifest_unverified.add(os.path.normcase(str(path)))
                 continue
             if entry.is_dir():
                 # `entry.stat()` above already reported a broken link as
                 # unreadable. A live directory link or an outside-root path is
                 # skipped silently, like the documented directory-symlink rule.
+                if is_manifest_name:
+                    manifest_unverified.add(os.path.normcase(str(path)))
                 try:
                     link_stat = entry.stat(follow_symlinks=False)
                 except OSError:
@@ -572,9 +874,38 @@ def scan_library_folder(
             elif entry.is_file():
                 if is_library_input(entry.name):
                     files.append(path)
-                elif include_manifests and entry.name.lower().endswith(MANIFEST_SUFFIX):
-                    manifests.append(path)
-    return sorted(files), sorted(manifests), sorted(unreadable)
+                    file_stats[path] = st
+                elif is_manifest_name:
+                    manifest_stats[os.path.normcase(str(path))] = st
+                    if include_manifests:
+                        manifests.append(path)
+            elif is_manifest_name:
+                manifest_unverified.add(os.path.normcase(str(path)))
+    return _FolderScan(
+        sorted(files),
+        sorted(manifests),
+        sorted(unreadable),
+        file_stats,
+        manifest_stats,
+        manifest_unverified,
+    )
+
+
+def scan_library_folder(
+    folder: Path, *, include_manifests: bool = False
+) -> tuple[list[Path], list[Path], list[str]]:
+    """Enumerate readable inputs for GUI loading and offline diagnostics.
+
+    MCP path authorization is separate and must precede this tolerant scan.
+    """
+    scanned = _scan_library_folder_with_stats(
+        folder, include_manifests=include_manifests
+    )
+    return scanned.files, scanned.manifests, scanned.unreadable
+
+
+_ORIG_FOLDER_FILES = _folder_files
+_ORIG_SCAN_LIBRARY_FOLDER = scan_library_folder
 
 
 def text_from(
@@ -620,11 +951,11 @@ def search_pair(
     except DslError:
         return {"error": "bad_box"}
     options = library.settings.normalization
-    seconds = {options.literal(option) for option in spec.pattern.fixed[1].options}
     likely: list[dict[str, Any]] = []
     less: list[dict[str, Any]] = []
     try:
-        prepared = [prepare_pattern(spec, options)] if library.texts else []
+        prepared = [prepare_pattern(spec, options)]
+        seconds = set(prepared[0].pattern.fixed[1].options)
         candidates = library.pattern_candidates(prepared, checkpoint)
         inputs = (text.matcher_input(library.settings) for text in candidates)
         for index, results in match_batches(
@@ -779,9 +1110,13 @@ def search_words(
     # Convert one text's records before searching the next, so record metadata
     # for the entire library is not retained beside the finished display rows.
     try:
-        for text in library.candidates(candidate_terms(tree), checkpoint):
+        for text in library.candidates(candidate_term_groups(tree), checkpoint):
             if checkpoint:
                 checkpoint()
+            view = text.view
+            title = text.title
+            link = text.link
+            era = text.era
             for record in search_text(
                 tree,
                 query,
@@ -790,36 +1125,40 @@ def search_words(
                 library.settings,
                 "sentence",
                 checkpoint=checkpoint,
-                segments=text.view.sentences,
+                segments=view.sentences,
+                segment_starts=view.starts,
                 display_only=not include_records,
             ):
-                record["result_id"] = f"r{len(rows) + 1:06d}"
-                before, segment_shown, after, edges = occurrence_display(
-                    record, text.view
-                )
-                rows.append(
-                    {
-                        "id": record["result_id"],
-                        "text_id": record["text_id"],
-                        "title": text.title,
-                        "link": text.link,
-                        "era": text.era,
-                        "kind": "occurrence",
-                        "before": before,
-                        "segment": segment_shown,
-                        "after": after,
-                        "edges": edge_flags(
-                            edges,
-                            record["segment"]["boundary_start"],
-                            record["segment"]["boundary_end"],
-                        ),
-                        "a": "",
-                        "b": [],
-                        "reasons": [],
-                    }
-                )
+                result_id = f"r{len(rows) + 1:06d}"
+                before, segment_shown, after, edges = occurrence_display(record, view)
+                if isinstance(record, DisplayOccurrence):
+                    text_id = record.text_id
+                    boundary_start = record.boundary_start
+                    boundary_end = record.boundary_end
+                else:
+                    record["result_id"] = result_id
+                    text_id = record["text_id"]
+                    seg_info = record["segment"]
+                    boundary_start = seg_info["boundary_start"]
+                    boundary_end = seg_info["boundary_end"]
+                row: dict[str, Any] = {
+                    "id": result_id,
+                    "text_id": text_id,
+                    "title": title,
+                    "link": link,
+                    "era": era,
+                    "kind": "occurrence",
+                    "before": before,
+                    "segment": segment_shown,
+                    "after": after,
+                    "edges": edge_flags(edges, boundary_start, boundary_end),
+                    "a": "",
+                    "b": [],
+                    "reasons": [],
+                }
                 if include_records:
-                    rows[-1]["record"] = record
+                    row["record"] = record
+                rows.append(row)
     except QueryError:
         return {"error": "query_limit"}
     return {"mode": "words", "likely": rows, "less": []}

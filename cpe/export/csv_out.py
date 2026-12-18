@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import bisect
 import csv
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -37,6 +37,7 @@ FORMULA_PREFIXES = (
 )
 _FORMULA_AFTER_SPACE = ("=", "+", "-", "@", "＝", "＋", "－", "＠")
 _LEADING_CONTROL_CHARS = "\x00\ufeff"
+_DANGEROUS_FIRST_CHARS = frozenset(FORMULA_PREFIXES) | frozenset(_LEADING_CONTROL_CHARS)
 
 
 def excel_safe(value: str) -> str:
@@ -50,6 +51,9 @@ def excel_safe(value: str) -> str:
     by CSV writers and is not a universal spreadsheet safety claim.
     """
     if not value:
+        return value
+    lead = value[0]
+    if lead not in _DANGEROUS_FIRST_CHARS and not lead.isspace():
         return value
     index = 0
     while index < len(value) and (
@@ -103,7 +107,11 @@ MARKUP = "【】〖〗\\"
 
 def display(text: str) -> str:
     """Text as shown to the researcher: line breaks are layout, not shown."""
-    return text.replace("\r", "").replace("\n", "")
+    if "\r" in text:
+        text = text.replace("\r", "")
+    if "\n" in text:
+        text = text.replace("\n", "")
+    return text
 
 
 def _display_escape(text: str) -> str:
@@ -247,14 +255,6 @@ def _context_bounds(
     return begin, finish, edges
 
 
-def context_edges(
-    view: TextView, norm_start: int, norm_end: int, src_start: int, src_end: int
-) -> ContextEdges:
-    """The edges ``context`` reaches for the same segment, without its text."""
-    bounds = _context_bounds(view, norm_start, norm_end, src_start, src_end)
-    return ContextEdges() if bounds is None else bounds[2]
-
-
 def context(
     view: TextView, norm_start: int, norm_end: int, src_start: int, src_end: int
 ) -> tuple[str, str]:
@@ -361,7 +361,11 @@ def segment_display(
 ) -> str:
     """Source text of the segment with every search term marked (spec 11)."""
     start, end = result.segment_src.start, result.segment_src.end
-    strong = set(paired) | {(hit.src.start, hit.src.end) for hit in result.fixed}
+    strong: Collection[tuple[int, int]]
+    if all((hit.src.start, hit.src.end) in paired for hit in result.fixed):
+        strong = paired
+    else:
+        strong = set(paired) | {(hit.src.start, hit.src.end) for hit in result.fixed}
     literals = pattern_literals(result.pattern)
     text = mark_terms(reference, start, end, strong, literals, hidden)
     if result.segment.boundary_start == "truncated":
@@ -451,7 +455,7 @@ def mark_terms(
     reference: str,
     start: int,
     end: int,
-    strong: set[tuple[int, int]],
+    strong: Collection[tuple[int, int]],
     literals: Sequence[str],
     hidden: Spans = (),
 ) -> str:
@@ -468,30 +472,37 @@ def mark_terms(
     is any occurrence inside a hidden span.
     """
     strong_spans = _merge(span for span in strong if start <= span[0] < end)
-    first_hidden, last_hidden = _hidden_range(hidden, start, end)
-    overlaps = (
-        _merge([*strong_spans, *hidden[first_hidden:last_hidden]])
-        if strong_spans or first_hidden < last_hidden
-        else []
-    )
-    overlap_ends = [item[1] for item in overlaps]
-    n_overlaps = len(overlaps)
     weak: set[tuple[int, int]] = set()
-    body = reference[start:end]
-    for literal in literals:
-        lit_len = len(literal)
-        overlap_idx = 0
-        index = body.find(literal)
-        while index >= 0:
-            span_start = start + index
-            span_end = span_start + lit_len
-            if n_overlaps:
-                overlap_idx = bisect.bisect_right(overlap_ends, span_start, overlap_idx)
-                if overlap_idx == n_overlaps or overlaps[overlap_idx][0] >= span_end:
+    if literals:
+        first_hidden, last_hidden = _hidden_range(hidden, start, end)
+        if first_hidden >= last_hidden:
+            overlaps = strong_spans
+        elif strong_spans:
+            overlaps = _merge([*strong_spans, *hidden[first_hidden:last_hidden]])
+        else:
+            overlaps = _merge(hidden[first_hidden:last_hidden])
+        overlap_ends = [item[1] for item in overlaps]
+        n_overlaps = len(overlaps)
+        body = reference[start:end]
+        for literal in literals:
+            lit_len = len(literal)
+            overlap_idx = 0
+            index = body.find(literal)
+            while index >= 0:
+                span_start = start + index
+                span_end = span_start + lit_len
+                if n_overlaps:
+                    overlap_idx = bisect.bisect_right(
+                        overlap_ends, span_start, overlap_idx
+                    )
+                    if (
+                        overlap_idx == n_overlaps
+                        or overlaps[overlap_idx][0] >= span_end
+                    ):
+                        weak.add((span_start, span_end))
+                else:
                     weak.add((span_start, span_end))
-            else:
-                weak.add((span_start, span_end))
-            index = body.find(literal, index + 1)
+                index = body.find(literal, index + 1)
     marks: list[tuple[int, int, str, str]] = [
         (s, e, "【", "】") for s, e in strong_spans
     ]
@@ -514,9 +525,16 @@ def _merge(spans: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
 def escape(text: str) -> str:
     """Source markup characters preceded by a backslash (spec 11)."""
     # Escape existing backslashes before inserting new ones.
-    text = text.replace("\\", "\\\\")
-    for char in MARKUP[:-1]:
-        text = text.replace(char, "\\" + char)
+    if "\\" in text:
+        text = text.replace("\\", "\\\\")
+    if "【" in text:
+        text = text.replace("【", "\\【")
+    if "】" in text:
+        text = text.replace("】", "\\】")
+    if "〖" in text:
+        text = text.replace("〖", "\\〖")
+    if "〗" in text:
+        text = text.replace("〗", "\\〗")
     return text
 
 

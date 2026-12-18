@@ -7,7 +7,6 @@ No site crawling, edition inference, OCR correction or sentence reconstruction o
 from __future__ import annotations
 
 import http.client
-import json
 import re
 import threading
 import time
@@ -19,9 +18,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cpe.http import NoRedirectHandler, content_length, open_url
+from cpe.http import (
+    DEFAULT_USER_AGENT,
+    NoRedirectHandler,
+    RequestBudget,
+    RequestBudgetMixin,
+    UnsafeRedirectError,
+    content_length,
+    load_json_response,
+    open_url,
+    read_bounded_response,
+)
 
-AGENT = "classic-pattern-explorer (research tool; https://github.com/cobari/CPE)"
+AGENT = DEFAULT_USER_AGENT
 GUTENBERG = "https://gutenberg.pglaf.org/cache/epub/"
 NDL = "https://lab.ndl.go.jp/dl/api/book/"
 MAX_BYTES = 32 * 1024 * 1024
@@ -82,9 +91,9 @@ def transport(
         control.checkpoint()
     try:
         host = (urllib.parse.urlsplit(url).hostname or "").lower()
+        request = urllib.request.Request(url, headers={"User-Agent": AGENT})
     except ValueError:
-        host = ""
-    request = urllib.request.Request(url, headers={"User-Agent": AGENT})
+        raise UnsafeRedirectError(f"malformed URL: {url}") from None
     with open_url(
         request,
         timeout=timeout,
@@ -97,6 +106,13 @@ def transport(
 
 
 def read_response(response: Any, control: DownloadControl | None = None) -> bytes:
+    if control is None:
+        try:
+            return read_bounded_response(response, MAX_BYTES)
+        except OverflowError:
+            raise ExternalError("external_large") from None
+        except (ValueError, http.client.IncompleteRead):
+            raise ExternalError("external_network") from None
     try:
         total = content_length(response.headers.get("Content-Length"), MAX_BYTES)
     except OverflowError:
@@ -106,8 +122,7 @@ def read_response(response: Any, control: DownloadControl | None = None) -> byte
     chunks = []
     received = 0
     while True:
-        if control:
-            control.checkpoint()
+        control.checkpoint()
         chunk = response.read(min(64 * 1024, MAX_BYTES + 1 - received))
         if not chunk:
             break
@@ -115,15 +130,14 @@ def read_response(response: Any, control: DownloadControl | None = None) -> byte
         received += len(chunk)
         if received > MAX_BYTES:
             raise ExternalError("external_large")
-        if control:
-            control.update(phase="downloading", received=received, total=total or 0)
+        control.update(phase="downloading", received=received, total=total or 0)
     if total is not None and received != total:
         raise ExternalError("external_network")
     return b"".join(chunks)
 
 
 @dataclass
-class ExternalClient:
+class ExternalClient(RequestBudgetMixin):
     """One serialized budget for both import sources; failures also spend a call."""
 
     transport: Transport = transport
@@ -132,29 +146,25 @@ class ExternalClient:
     timeout: float = 30.0
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
-    calls: int = 0
-    _last: float | None = field(default=None, repr=False)
-    _lock: Any = field(default_factory=threading.Lock, repr=False)
     streaming: Callable[[str, float, DownloadControl], bytes] | None = None
+    _budget: RequestBudget = field(init=False, repr=False)
+
+    def _wait_with_control(self, control: DownloadControl) -> Callable[[float], None]:
+        def wait(seconds: float) -> None:
+            control.update(phase="waiting")
+            control.wait(seconds, self.sleep)
+
+        return wait
 
     def get(self, url: str, control: DownloadControl | None = None) -> bytes:
         if not url.startswith((GUTENBERG, NDL)):
             raise ExternalError("external_address")
         with self._lock:
-            if control:
-                control.checkpoint()
-            if self.calls >= self.max_calls:
-                raise ExternalError("external_cap")
-            if self._last is not None:
-                wait = self.min_interval - (self.clock() - self._last)
-                if wait > 0:
-                    if control:
-                        control.update(phase="waiting")
-                        control.wait(wait, self.sleep)
-                    else:
-                        self.sleep(wait)
-            self._last = self.clock()
-            self.calls += 1
+            self._budget.acquire_locked(
+                lambda: ExternalError("external_cap"),
+                checkpoint=control.checkpoint if control else None,
+                sleep=self._wait_with_control(control) if control else None,
+            )
             if control:
                 control.update(
                     phase="requesting", received=0, total=0, requests=self.calls
@@ -166,7 +176,13 @@ class ExternalClient:
                     data = transport(url, self.timeout, control)
                 else:
                     data = self.transport(url, self.timeout)
-            except (OSError, http.client.HTTPException):
+            except ExternalError:
+                raise
+            except InterruptedError:
+                if control:
+                    control.checkpoint()
+                raise
+            except (OSError, http.client.HTTPException, ValueError):
                 if control:
                     control.checkpoint()
                 raise ExternalError("external_network") from None
@@ -212,7 +228,7 @@ def identifier(provider: str, address: str) -> str:
 
 def _object(raw: bytes) -> dict[str, Any]:
     try:
-        value = json.loads(raw)
+        value = load_json_response(raw)
     except (ValueError, UnicodeError):
         raise ExternalError("external_format") from None
     if not isinstance(value, dict):

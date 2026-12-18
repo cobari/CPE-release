@@ -38,13 +38,13 @@ def is_directory_link(path: Path, info: os.stat_result | None = None) -> bool:
 
 
 def is_file_link(entry: os.DirEntry[str], path: Path | None = None) -> bool:
-    """Whether a scanned file entry is a symlink or Windows reparse point."""
+    """Whether a scanned file entry is a symlink or Windows link reparse tag."""
     del path
     if entry.is_symlink():
         return True
     if os.name == "nt":
         info = entry.stat(follow_symlinks=False)
-        return bool(getattr(info, "st_reparse_tag", 0))
+        return getattr(info, "st_reparse_tag", 0) in _LINK_TAGS
     return False
 
 

@@ -1,4 +1,4 @@
-# Classic Pattern Explorer 4.0
+# Classic Pattern Explorer 4.1
 
 [English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [Tiếng Việt](README.vi.md)
 
@@ -12,7 +12,7 @@ Compare two to four saved candidates or paste texts for comparison.
 
 ## What It Searches
 
-Version 4.0 organizes online connections into five regions covering 21 online sources, alongside local text folders. Online sources return bounded excerpts or catalogue references according to provider query limits.
+Version 4.1 organizes online connections into five regions covering 21 online sources, alongside local text folders. Online sources return bounded excerpts or catalogue references according to provider query limits.
 
 | | Where the text is | What you get |
 |---|---|---|
@@ -25,7 +25,7 @@ Online results are passages or records returned by provider endpoints within que
 
 ### Windows (Executable)
 
-1. Go to the [v4.0 Release Page](https://github.com/cobari/CPE-release/releases/tag/v4.0) and download the Windows x64 executable [cpe-gui.exe](https://github.com/cobari/CPE-release/releases/download/v4.0/cpe-gui.exe).
+1. Go to the [v4.1 Release Page](https://github.com/cobari/CPE-release/releases/tag/v4.1) and download the Windows x64 executable [cpe-gui.exe](https://github.com/cobari/CPE-release/releases/download/v4.1/cpe-gui.exe).
 2. Double-click `cpe-gui.exe` to open the search window. Neither Python nor uv is required.
 3. The executable uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). If the application does not start, install the WebView2 Runtime from the link.
 
@@ -35,7 +35,7 @@ Online results are passages or records returned by provider endpoints within que
 
 The Windows executable does not run on macOS or Linux. Please use the full distribution package:
 
-1. Download the source package (`Source code .zip` or `.tar.gz`) from the [v4.0 Release Page](https://github.com/cobari/CPE-release/releases/tag/v4.0) and unpack it.
+1. Download the source package (`Source code .zip` or `.tar.gz`) from the [v4.1 Release Page](https://github.com/cobari/CPE-release/releases/tag/v4.1) and unpack it.
 2. Keep the entire unzipped folder intact and run the appropriate launcher:
    - **macOS**: Double-click `cpe-gui.command`. (Finder opens it in a Terminal window. On the first launch, if prompted with a security warning, right-click the file and choose "Open".)
    - **Linux**: Run `cpe-gui.sh`. (Select "Run in terminal" in your file manager or run it from a shell.)
@@ -160,7 +160,7 @@ uv run --locked python itkc_search.py --help
 
 ### Local MCP Server (AI Integration)
 
-Version 4.0 includes an optional local stdio MCP (Model Context Protocol) server based on the official Python SDK v2. It exposes 20 structured tools covering the 4 local library slots, all 21 online adapters, provider catalogues, staged ITKC collection sessions, full Literary Sinitic pattern DSL search, safe corpus imports, and direct CSV/JSONL exports.
+Version 4.1 includes an optional local stdio MCP (Model Context Protocol) server based on the official Python SDK v2. It exposes 20 structured tools covering the 4 local library slots, all 21 online adapters, provider catalogues, staged ITKC collection sessions, full Literary Sinitic pattern DSL search, safe corpus imports, and direct CSV/JSONL exports.
 
 ```sh
 # Start the MCP server on stdio and grant local source text
@@ -202,7 +202,7 @@ A. The distributed `cpe-gui.exe` is built for 64-bit Windows (x64). If double-cl
 
 - This repository contains the runtime package, translation catalogs, web assets, launchers, runtime dependency lock, and license.
 - The `docs/` folder holds the project's web pages, one for each interface language, and `discoverability.md` records how the repository and its pages are described.
-- Package version: `4.0`; Git tag: `v4.0`. Exact source snapshot recorded in `release.json`.
+- Package version: `4.1`; Git tag: `v4.1`. Exact source snapshot recorded in `release.json`.
 - Released under the MIT License (`LICENSE`).
 - An independent personal project unaffiliated with ITKC. To respect copyright and terms of use, no proprietary database corpus, modern translation, or raw API response is bundled.
 

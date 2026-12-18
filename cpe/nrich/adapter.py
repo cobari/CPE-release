@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import http.client
 import re
-import threading
 import time
 import urllib.parse
 import urllib.request
@@ -21,14 +20,17 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from cpe.cancellation import pause
-from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
 from cpe.http import (
+    DEFAULT_USER_AGENT,
+    RequestBudget,
+    RequestBudgetMixin,
     UnsafeRedirectError,
     has_xml_dtd_or_entity,
     open_url,
+    parse_xml_bounded,
     read_bounded_response,
 )
+from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
 
 API_URL = "https://portal.nrich.go.kr/kor/openapi.do"
 DATASET_IDX = "67"
@@ -38,7 +40,7 @@ MAX_BYTES = 2 * 1024 * 1024
 MIN_INTERVAL = 1.0
 MAX_CALLS = 200
 TIMEOUT = 35.0
-AGENT = "classic-pattern-explorer (research tool; https://github.com/cobari/CPE)"
+AGENT = DEFAULT_USER_AGENT
 
 Transport = Callable[[str, dict[str, Any], float], bytes]
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
@@ -134,7 +136,7 @@ def _page(raw: bytes, start: int, end: int) -> list[NrichRow]:
     if has_xml_dtd_or_entity(text):
         raise NrichError("DOCTYPE and entity declarations are forbidden")
     try:
-        root = ET.fromstring(text)
+        root = parse_xml_bounded(text)
     except (ET.ParseError, ValueError) as error:
         raise NrichError(f"malformed XML: {error}") from None
     if root.tag != "list" or root.attrib:
@@ -244,6 +246,8 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
             redirect_handler=SafeRedirectHandler,
         ) as response:
             return read_bounded_response(response, MAX_BYTES)
+    except InterruptedError:
+        raise
     except OverflowError:
         raise NrichError("response exceeded size limit") from None
     except (OSError, http.client.HTTPException, ValueError) as error:
@@ -261,7 +265,7 @@ class _Progress:
 
 
 @dataclass
-class NrichClient:
+class NrichClient(RequestBudgetMixin):
     """Serial lock, 1 s interval, 200 calls, 35 s timeout, no retries."""
 
     transport: Transport = urllib_transport
@@ -270,16 +274,9 @@ class NrichClient:
     timeout: float = TIMEOUT
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
-    calls: int = 0
-    _last: float | None = field(default=None, repr=False)
-    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _budget: RequestBudget = field(init=False, repr=False)
     _snapshot: Snapshot | None = field(default=None, repr=False)
     _progress: _Progress | None = field(default=None, repr=False)
-
-    def __post_init__(self) -> None:
-        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
-        # value would send requests to the provider faster than that spacing.
-        self.min_interval = max(1.0, self.min_interval)
 
     def snapshot(self, checkpoint: Callable[[], None] | None = None) -> Snapshot:
         with self._lock:
@@ -293,19 +290,10 @@ class NrichClient:
             if progress is None:
                 progress = self._progress = _Progress()
             while not progress.stopped_short and len(progress.rows) < MAX_ROWS:
-                if checkpoint:
-                    checkpoint()
-                if self.calls >= self.max_calls:
-                    raise NrichCapReached("request cap reached")
-                wait = 0.0
-                if self._last is not None:
-                    wait = self.min_interval - (self.clock() - self._last)
-                if wait > 0:
-                    pause(wait, self.sleep, checkpoint)
-                if checkpoint:
-                    checkpoint()
-                self._last = self.clock()
-                self.calls += 1
+                self._budget.acquire_locked(
+                    lambda: NrichCapReached("request cap reached"),
+                    checkpoint=checkpoint,
+                )
                 start = len(progress.rows) + 1
                 end = min(start + PAGE_ROWS - 1, MAX_ROWS)
                 try:
@@ -318,6 +306,8 @@ class NrichClient:
                         },
                         self.timeout,
                     )
+                except InterruptedError:
+                    raise
                 except (
                     OSError,
                     http.client.HTTPException,

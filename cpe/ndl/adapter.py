@@ -15,9 +15,6 @@ from __future__ import annotations
 
 import html
 import http.client
-import json
-import re
-import threading
 import time
 import urllib.parse
 import urllib.request
@@ -26,15 +23,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cpe.cancellation import Checkpoint, pause
-from cpe.http import has_unsafe_query_chars, open_url, read_bounded_response
+from cpe.cancellation import Checkpoint
+from cpe.html_tree import strip_html_tag
+from cpe.http import (
+    DEFAULT_USER_AGENT,
+    RequestBudget,
+    RequestBudgetMixin,
+    has_unsafe_query_chars,
+    load_json_response,
+    open_url,
+    read_bounded_response,
+)
 from cpe.local.txt import LocalText
 
 API_URL = "https://lab.ndl.go.jp/dl/api/book/search"
 PAGE_SIZE = 50
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
-AGENT = "classic-pattern-explorer (research tool; https://github.com/cobari/CPE)"
-_HIGHLIGHT = re.compile(r"</?em\b[^>]*>")
+AGENT = DEFAULT_USER_AGENT
 
 Transport = Callable[[str, dict[str, Any], float], bytes]
 
@@ -66,7 +71,7 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
 
 
 @dataclass
-class NdlClient:
+class NdlClient(RequestBudgetMixin):
     """Project safeguards, not published NDL limits: 1 s between requests, 200 a
     session, no retry loop (a failure is reported to the researcher)."""
 
@@ -76,14 +81,7 @@ class NdlClient:
     timeout: float = 30.0
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
-    calls: int = 0
-    _last: float | None = field(default=None, repr=False)
-    _lock: Any = field(default_factory=threading.Lock, repr=False)
-
-    def __post_init__(self) -> None:
-        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
-        # value would send requests to the provider faster than that spacing.
-        self.min_interval = max(1.0, self.min_interval)
+    _budget: RequestBudget = field(init=False, repr=False)
 
     def request(
         self,
@@ -111,22 +109,15 @@ class NdlClient:
                 raise NdlError("invalid query")
             if isinstance(value, str) and has_unsafe_query_chars(value):
                 raise NdlError("invalid query")
-        if checkpoint:
-            checkpoint()
-        if self.calls >= self.max_calls:
-            raise NdlCapReached(f"request cap {self.max_calls} reached")
-        if self._last is not None:
-            delay = self.min_interval - (self.clock() - self._last)
-            if delay > 0:
-                pause(delay, wait or self.sleep, checkpoint)
-        # A queued import may have been cancelled while a search held the lock
-        # or while the interval elapsed; it must not spend a call or send next.
-        if checkpoint:
-            checkpoint()
-        self._last = self.clock()
-        self.calls += 1
+        self._budget.acquire_locked(
+            lambda: NdlCapReached(f"request cap {self.max_calls} reached"),
+            checkpoint=checkpoint,
+            sleep=wait,
+        )
         try:
             data = (transport_override or self.transport)(url, params, self.timeout)
+        except InterruptedError:
+            raise
         except (OSError, http.client.HTTPException) as error:
             raise NdlError(str(error)) from None
         if len(data) > MAX_RESPONSE_BYTES:
@@ -151,7 +142,9 @@ class NdlClient:
             "from": start,
         }
         try:
-            data = json.loads(self.request(API_URL, params, checkpoint=checkpoint))
+            data = load_json_response(
+                self.request(API_URL, params, checkpoint=checkpoint)
+            )
         except InterruptedError:
             raise
         except (OSError, ValueError) as error:
@@ -162,7 +155,7 @@ class NdlClient:
 
 
 def excerpt_text(highlight: str) -> str:
-    return html.unescape(_HIGHLIGHT.sub("", highlight)).strip()
+    return html.unescape(strip_html_tag(highlight, "em")).strip()
 
 
 def book_link(book: dict[str, Any]) -> str:

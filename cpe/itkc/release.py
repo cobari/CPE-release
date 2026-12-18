@@ -36,12 +36,12 @@ from cpe.local.releases import (
     ReleaseDocument,
     ReleaseError,
     save_bundles,
+    strip_xml_indentation,
     unpack_document,
 )
 
 NOTE_OPEN, NOTE_CLOSE = "〘", "〙"
 REPORT_NAME = "import-report.json"
-_INDENT = re.compile(r"[ \t\r\n]*\n[ \t\r\n]*")
 _LEVEL = re.compile(r"레벨\d+$")
 # Skipped inside a paragraph: page markers and line breaks carry no text.
 _SILENT = frozenset({"페이지", "br"})
@@ -88,18 +88,20 @@ class Release:
 def _title(level: ET.Element, kind: str | None = None) -> str:
     for title in level.findall("메타정보/제목정보/제목"):
         if kind is None or title.get("type") == kind:
-            return _INDENT.sub("", "".join(title.itertext())).strip(" \t\r\n")
+            return strip_xml_indentation("".join(title.itertext())).strip(" \t\r\n")
     return ""
 
 
 def _year(element: ET.Element | None) -> int | None:
     value = (element.get("서기년", "") if element is not None else "").strip()
-    # isascii() + isdecimal(): restrict to ASCII digits before int().
-    return (
-        int(value)
-        if value.isascii() and value.isdecimal() and value not in ("0", "9999")
-        else None
-    )
+    # isascii() + isdecimal(): restrict to ASCII digits and cap length before int().
+    if not value or len(value) > 1000 or not (value.isascii() and value.isdecimal()):
+        return None
+    try:
+        parsed = int(value)
+    except ValueError:
+        return None
+    return None if parsed in (0, 9999) else parsed
 
 
 def _author(level: ET.Element) -> Author | None:
@@ -126,15 +128,15 @@ def _inline(element: ET.Element) -> str:
             pass
         elif child.tag == "kh.td":
             # Cells are inline in the source. A space keeps them apart after
-            # _INDENT removes line breaks; a newline here would be deleted and
-            # glue the cell to the next character.
+            # strip_xml_indentation removes line breaks; a newline here would be
+            # deleted and glue the cell to the next character.
             parts.append(_inline(child) + " ")
         elif child.tag in _ALLOWED_CONTAINERS:
             parts.append(_inline(child))
         else:
             raise _UnknownElementError(child.tag)
         parts.append(child.tail or "")
-    return _INDENT.sub("", "".join(parts))
+    return strip_xml_indentation("".join(parts))
 
 
 def _pieces(

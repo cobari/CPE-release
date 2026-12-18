@@ -30,7 +30,7 @@ from cpe.local.releases import (
 )
 
 _ITEM_ATTRIBUTES = frozenset({"id", "기사서지ID", "genre", "form", "type"})
-_SUNMUYEONG_NAME_ATTRIBUTES = frozenset(
+SUNMUYEONG_NAME_ATTRIBUTES = frozenset(
     {"pid", "UCI", "type", "created", "countPid", "identifier"}
 )
 _CHONGYUNGCHEONG_NAME_ATTRIBUTES = frozenset(
@@ -58,6 +58,8 @@ class RegisterProfile:
     allow_page_imgid: bool = False
     name_attributes: frozenset[str] | None = None
     exclude_duplicate_ids: bool = False
+    strict_title_children: bool = False
+    invalid_type_reason: str = "unsupported_item_type"
 
     @property
     def source(self) -> str:
@@ -147,7 +149,7 @@ HOWICHEONG = RegisterProfile(
     allow_paragraph=True,
     allow_br=True,
     allow_kspace=True,
-    name_attributes=_SUNMUYEONG_NAME_ATTRIBUTES,
+    name_attributes=SUNMUYEONG_NAME_ATTRIBUTES,
     scope=(
         "Supplied body order; line and page markers are layout, kspace becomes "
         "one space, and notes, dspace, unresolved glyphs or unverified "
@@ -256,9 +258,9 @@ def _item(item: ET.Element, profile: RegisterProfile) -> tuple[str, str]:
     item_type = item.get("type")
     if item_type is None:
         if not profile.allow_missing_type:
-            raise Excluded("unsupported_item_type")
+            raise Excluded(profile.invalid_type_reason)
     elif item_type != "일반본문":
-        raise Excluded("unsupported_item_type")
+        raise Excluded(profile.invalid_type_reason)
     if set(item.attrib) - _ITEM_ATTRIBUTES:
         raise Excluded("unsupported_item_structure")
     if [child.tag for child in item] != ["title", "body"]:
@@ -273,6 +275,8 @@ def _item(item: ET.Element, profile: RegisterProfile) -> tuple[str, str]:
         raise Excluded("unsupported_note")
     title, body = item
     if title.attrib or body.attrib:
+        raise Excluded("unsupported_item_structure")
+    if profile.strict_title_children and len(title):
         raise Excluded("unsupported_item_structure")
     if len(title):
         heading = _text(title, profile).strip(" \t\r\n")

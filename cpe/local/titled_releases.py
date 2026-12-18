@@ -32,11 +32,11 @@ from cpe.local.releases import (
     publish_works,
     read_zip_member,
     save_bundles,
+    strip_xml_indentation,
     unpack_document,
 )
 
 _LEVEL = re.compile(r"level[1-9][0-9]*$")
-_INDENT = re.compile(r"[ \t\r]*\n[ \t\r\n]*")
 _REVIEW = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af□]")
 _DATE = re.compile(r"^(-?\d{1,4})-\d{2}-\d{2}")
 
@@ -186,6 +186,20 @@ NAHF_BY_ITEM = {
     "jo": JO_DB,
     "jb": JB_DB,
 }
+_NAHF_MEMBER_RE = re.compile(r"([a-z]+)\.d_\d{4}\.xml", re.IGNORECASE)
+
+
+def nahf_member_code(name: str) -> str | None:
+    if not is_release_member(name):
+        return None
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    match = _NAHF_MEMBER_RE.fullmatch(base)
+    if match is None:
+        return None
+    code = match.group(1).lower()
+    return code if code in NAHF_BY_ITEM else None
+
+
 NAHF_KEYS = frozenset(profile.key for profile in NAHF_BY_ITEM.values())
 NAHF_AUTO_BY_ITEM = {
     code: profile
@@ -323,7 +337,9 @@ def _link(element: ET.Element, parent: str, profile: Profile) -> None:
     raise _Excluded("unsupported_link")
 
 
-def _inline(element: ET.Element, profile: Profile) -> str:
+def _inline(
+    element: ET.Element, profile: Profile, *, include_titles: bool = True
+) -> str:
     parts = [element.text or ""]
     for child in element:
         if child.tag == "pTitle" and element.tag == "paragraph":
@@ -347,7 +363,9 @@ def _inline(element: ET.Element, profile: Profile) -> str:
                     attrs["align"] = "left"
                 if child.attrib != attrs:
                     raise _Excluded("unsupported_heading")
-            parts.append(_inline(child, profile))
+            title_text = _inline(child, profile, include_titles=include_titles)
+            if include_titles:
+                parts.append(title_text)
         elif child.tag == "index" and profile != DONGIN:
             kinds: set[str]
             if profile.key in NAHF_KEYS:
@@ -478,17 +496,10 @@ def _body(text: ET.Element, profile: Profile) -> str:
                     or not _layout(paragraph.tail)
                 ):
                     raise _Excluded("unsupported_paragraph")
-            value = _INDENT.sub("", _inline(paragraph, profile)).strip(" \t\r\n")
+            value = strip_xml_indentation(_inline(paragraph, profile)).strip(" \t\r\n")
             paragraphs.append(value)
             # Title-only cross references do not establish that article's body.
-            prose.append(paragraph.text or "")
-            for inline in paragraph:
-                if inline.tag == "annotation" and profile.key in NAHF_NOTE_TYPES:
-                    prose.append(inline.tail or "")
-                    continue
-                if inline.tag != "pTitle":
-                    prose.append(_inline(inline, profile))
-                prose.append(inline.tail or "")
+            prose.append(_inline(paragraph, profile, include_titles=False))
     if contents != 1:
         raise _Excluded("unsupported_body_structure")
     body = "\n".join(value for value in paragraphs if value)
@@ -507,7 +518,7 @@ def _title(level: ET.Element) -> str:
         return ""
     if len(title) or title.attrib:
         raise _Excluded("unsupported_title")
-    return _INDENT.sub("", title.text or "").strip(" \t\r\n")
+    return strip_xml_indentation(title.text).strip(" \t\r\n")
 
 
 def import_documents(
@@ -713,12 +724,9 @@ def import_nahf_zip(
         _check_duplicate_members(archive.infolist())
         groups: dict[str, list[zipfile.ZipInfo]] = {}
         for info in archive.infolist():
-            if not is_release_member(info.filename):
-                continue
-            base = info.filename.replace("\\", "/").rsplit("/", 1)[-1]
-            match = re.fullmatch(r"([a-z]+)\.d_\d{4}\.xml", base)
-            if match and match.group(1) in profiles:
-                groups.setdefault(match.group(1), []).append(info)
+            code = nahf_member_code(info.filename)
+            if code is not None and code in profiles:
+                groups.setdefault(code, []).append(info)
         if not groups:
             raise ReleaseError("release_empty")
         members = [info for code in groups for info in groups[code]]

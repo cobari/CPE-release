@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import re
+from collections.abc import Callable, Iterator
 from html.parser import HTMLParser
+
+_WORD_CHAR = re.compile(r"\w")
 
 _VOID = frozenset(
     "area base br col embed hr img input link meta param source track wbr".split()
@@ -32,6 +35,17 @@ class Node:
         while pending:
             node = pending.pop()
             yield node
+            pending.extend(
+                part for part in reversed(node.parts) if isinstance(part, Node)
+            )
+
+    def walk_outermost(self, predicate: Callable[[Node], bool]) -> Iterator[Node]:
+        pending = [self]
+        while pending:
+            node = pending.pop()
+            if predicate(node):
+                yield node
+                continue
             pending.extend(
                 part for part in reversed(node.parts) if isinstance(part, Node)
             )
@@ -93,3 +107,94 @@ class HtmlTree(HTMLParser):
 
     def handle_data(self, data: str) -> None:
         self.stack[-1].parts.append(data)
+
+
+def strip_html_tags(text: str) -> str:
+    """Remove ``<...>`` tags in linear time, stopping if no closing ``>`` remains."""
+    if "<" not in text:
+        return text
+    parts: list[str] = []
+    cursor = 0
+    scan = 0
+    while (start := text.find("<", scan)) >= 0:
+        end = text.find(">", start + 1)
+        if end < 0:
+            break
+        if end == start + 1:
+            scan = start + 1
+            continue
+        if start > cursor:
+            parts.append(text[cursor:start])
+        cursor = end + 1
+        scan = cursor
+    if not parts and cursor == 0:
+        return text
+    if cursor < len(text):
+        parts.append(text[cursor:])
+    return "".join(parts)
+
+
+def replace_html_tag(
+    text: str,
+    tag: str,
+    replacement: str = "",
+    *,
+    allow_closing: bool = True,
+    ignore_case: bool = False,
+) -> tuple[str, int]:
+    """Replace ``<{tag} ...>`` tags in linear time without regex backtracking."""
+    if "<" not in text:
+        return text, 0
+    needle = tag.lower() if ignore_case else tag
+    tag_len = len(needle)
+    n = len(text)
+    parts: list[str] = []
+    cursor = 0
+    scan = 0
+    count = 0
+    while (start := text.find("<", scan)) >= 0:
+        pos = start + 1
+        if allow_closing and pos < n and text[pos] == "/":
+            pos += 1
+        after = pos + tag_len
+        if after > n:
+            break
+        candidate = text[pos:after]
+        if (candidate.lower() if ignore_case else candidate) != needle:
+            scan = start + 1
+            continue
+        if after < n and _WORD_CHAR.match(text, after) is not None:
+            scan = start + 1
+            continue
+        end = text.find(">", after)
+        if end < 0:
+            break
+        if start > cursor:
+            parts.append(text[cursor:start])
+        if replacement:
+            parts.append(replacement)
+        count += 1
+        cursor = end + 1
+        scan = cursor
+    if count == 0:
+        return text, 0
+    if cursor < n:
+        parts.append(text[cursor:])
+    return "".join(parts), count
+
+
+def strip_html_tag(
+    text: str,
+    tag: str,
+    *,
+    allow_closing: bool = True,
+    ignore_case: bool = False,
+) -> str:
+    """Remove occurrences of ``tag`` in linear time."""
+    return replace_html_tag(
+        text,
+        tag,
+        "",
+        allow_closing=allow_closing,
+        ignore_case=ignore_case,
+    )[0]

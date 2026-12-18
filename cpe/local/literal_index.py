@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 
 from cpe.cancellation import Checkpoint
 
@@ -24,27 +24,85 @@ class LiteralIndex:
 
     def candidates(
         self,
-        terms: Iterable[str],
+        terms: Iterable[str] | Iterable[Sequence[str]],
         count: int,
         normalized: Callable[[int], str],
         checkpoint: Checkpoint = None,
     ) -> tuple[int, ...] | None:
+        """Return candidate document indices for one disjunctive group or a conjunction
+        of disjunctive groups, or `None` when no selective group narrows the scan.
+
+        Dense groups (more than `count // 2` documents) are skipped so a rare
+        companion conjunct still prunes the library; an empty selective group or
+        empty intersection returns `()` immediately.
+        """
         if count < _MIN_DOCUMENTS:
             return None
-        literals = tuple(dict.fromkeys(terms))
+        items = tuple(terms)
+        if not items:
+            return None
+        if isinstance(items[0], str):
+            flat = tuple(item for item in items if isinstance(item, str))
+            if len(flat) != len(items):
+                raise TypeError("terms must be either strings or groups of strings")
+            return self._group_postings(
+                tuple(dict.fromkeys(flat)), count, normalized, checkpoint
+            )
+        groups = tuple(item for item in items if not isinstance(item, str))
+        if len(groups) != len(items):
+            raise TypeError("terms must be either strings or groups of strings")
+        if len(groups) == 1:
+            return self._group_postings(
+                tuple(dict.fromkeys(groups[0])), count, normalized, checkpoint
+            )
+        ordered = sorted(
+            (tuple(dict.fromkeys(group)) for group in groups),
+            key=len,
+        )
+        result: tuple[int, ...] | None = None
+        for literals in ordered:
+            positions = self._group_postings(literals, count, normalized, checkpoint)
+            if positions is None:
+                continue
+            if not positions:
+                return ()
+            if result is None:
+                result = positions
+            else:
+                smaller, larger = (
+                    (result, positions)
+                    if len(result) <= len(positions)
+                    else (positions, result)
+                )
+                smaller_set = set(smaller)
+                result = tuple(i for i in larger if i in smaller_set)
+                if not result:
+                    return ()
+        return result
+
+    def _group_postings(
+        self,
+        literals: tuple[str, ...],
+        count: int,
+        normalized: Callable[[int], str],
+        checkpoint: Checkpoint,
+    ) -> tuple[int, ...] | None:
         if not literals or len(literals) > _MAX_ALTERNATIVES:
             return None
+        for term in literals:
+            if not term or len(term) > 256:
+                return None
+        if len(literals) == 1:
+            if checkpoint:
+                checkpoint()
+            return self._postings(literals[0], count, normalized, checkpoint)
         combined: set[int] = set()
         for term in literals:
             if checkpoint:
                 checkpoint()
-            if not term or len(term) > 256:
-                return None
             positions = self._postings(term, count, normalized, checkpoint)
             if positions is None:
                 return None
-            if len(literals) == 1:
-                return positions
             combined.update(positions)
             if len(combined) > _MAX_POSITIONS:
                 return None

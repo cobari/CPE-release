@@ -15,14 +15,16 @@ from __future__ import annotations
 
 import html
 import re
-import threading
 import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from html.parser import HTMLParser
 
-from cpe.http import RateLimitedSession, open_url
+from cpe.html_tree import strip_html_tags
+from cpe.http import RateLimitedSearchClient, has_unsafe_query_chars
+from cpe.http import open_url as open_url
 
 SEARCH_URL = "https://sillok.history.go.kr/search/searchResultList.do"
 VIEW_URL = "https://sillok.history.go.kr/record/recordView.do?id="
@@ -31,15 +33,8 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 AGENT = "classic-pattern-explorer (research tool; personal non-commercial use)"
 
 Transport = Callable[[urllib.request.Request, float], bytes]
-_TAG = re.compile(r"<[^>]+>")
 _COUNT_W = re.compile(r'name=["\']countW["\']\s+value=["\']([0-9]+)["\']')
-_RESULT = re.compile(
-    r'<div class="result-box">\s*'
-    r'<a href="javascript:goView\(\'([A-Za-z0-9_]+)\',\s*\d+\);" '
-    r'class="subject">(.*?)</a>\s*'
-    r'<p class="text">(.*?)</p>',
-    re.S,
-)
+_GO_VIEW = re.compile(r"javascript:goView\('([A-Za-z0-9_]+)',\s*\d+\);")
 
 
 class SillokError(RuntimeError):
@@ -70,7 +65,91 @@ def article_url(article_id: str) -> str:
 
 def clean(fragment: str) -> str:
     """Result markup to readable text with entities decoded and spaces collapsed."""
-    return " ".join(html.unescape(_TAG.sub("", fragment)).split())
+    return " ".join(html.unescape(strip_html_tags(fragment)).split())
+
+
+class _SillokResults(HTMLParser):
+    """Single-pass parser extracting Sillok result boxes in linear time."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.items: list[Item] = []
+        self._done = False
+        self._in_box = False
+        self._box_depth = 0
+        self._article_id = ""
+        self._in_subject = False
+        self._subject_done = False
+        self._in_text = False
+        self._title_parts: list[str] = []
+        self._snippet_parts: list[str] = []
+
+    def _reset_candidate(self) -> None:
+        self._article_id = ""
+        self._in_subject = False
+        self._subject_done = False
+        self._in_text = False
+        self._title_parts.clear()
+        self._snippet_parts.clear()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._done:
+            return
+        attr_map = {k: v or "" for k, v in attrs}
+        if tag == "div":
+            classes = attr_map.get("class", "").split()
+            if "result-box" in classes:
+                self._in_box = True
+                self._box_depth = 1
+                self._reset_candidate()
+            elif self._in_box:
+                self._box_depth += 1
+            return
+        if not self._in_box:
+            return
+        if tag == "a" and not self._article_id and not self._subject_done:
+            classes = attr_map.get("class", "").split()
+            if "subject" in classes:
+                match = _GO_VIEW.fullmatch(attr_map.get("href", ""))
+                if match is not None:
+                    self._article_id = match.group(1)
+                    self._in_subject = True
+                    self._title_parts.clear()
+        elif tag == "p" and self._subject_done and not self._in_text:
+            classes = attr_map.get("class", "").split()
+            if "text" in classes:
+                self._in_text = True
+                self._snippet_parts.clear()
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._done or not self._in_box:
+            return
+        if tag == "a" and self._in_subject:
+            self._in_subject = False
+            self._subject_done = True
+        elif tag == "p" and self._in_text:
+            self._in_text = False
+            snippet = " ".join("".join(self._snippet_parts).split())
+            if snippet:
+                title = " ".join("".join(self._title_parts).split())
+                self.items.append(Item(self._article_id, title, snippet))
+                if len(self.items) >= PAGE_SIZE:
+                    self._done = True
+            self._reset_candidate()
+        elif tag == "div":
+            self._box_depth -= 1
+            if self._box_depth <= 0:
+                self._in_box = False
+                self._box_depth = 0
+                self._reset_candidate()
+
+    def handle_data(self, data: str) -> None:
+        if self._done or not self._in_box:
+            return
+        if self._in_subject:
+            self._title_parts.append(data)
+        elif self._in_text:
+            self._snippet_parts.append(data)
 
 
 def parse(raw: bytes) -> Fetched:
@@ -86,22 +165,24 @@ def parse(raw: bytes) -> Fetched:
         total = int(digits)
     except ValueError:
         raise SillokError("search_result_layout") from None
-    items: list[Item] = []
-    for found in _RESULT.finditer(text):
-        article_id, title, snippet = found.groups()
-        snippet = clean(snippet)
-        if not snippet:
-            continue
-        items.append(Item(article_id, clean(title), snippet))
-        if len(items) >= PAGE_SIZE:
-            break
+    parser = _SillokResults()
+    parser.feed(text)
+    parser.close()
+    items = parser.items
     if (total > 0 and not items) or total < len(items):
         raise SillokError("search_result_layout")
     return Fetched(total, tuple(items))
 
 
-class SillokClient:
+class SillokClient(RateLimitedSearchClient):
     """One-query search client with the project's request safeguards."""
+
+    _user_agent = AGENT
+    _max_bytes = MAX_RESPONSE_BYTES
+    _cap_error = SillokCapReached
+    _transport_error = SillokError
+    _allowed_hosts = ("sillok.history.go.kr",)
+    _require_https = True
 
     def __init__(
         self,
@@ -112,63 +193,20 @@ class SillokClient:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.transport = transport
-        self._lock = threading.Lock()
-        self._session = RateLimitedSession(
-            user_agent=AGENT,
-            max_bytes=MAX_RESPONSE_BYTES,
-            cap_error=SillokCapReached,
-            transport_error=SillokError,
-            transport=transport,
+        self._init_session(
+            transport,
             min_interval=min_interval,
             max_calls=max_calls,
             timeout=timeout,
             clock=clock,
             sleep=sleep,
-            lock=self._lock,
-        )
-        self.min_interval = self._session.min_interval
-        self.max_calls = max_calls
-        self.timeout = timeout
-        self.clock = clock
-        self.sleep = sleep
-
-    @property
-    def calls(self) -> int:
-        return self._session.calls
-
-    @calls.setter
-    def calls(self, value: int) -> None:
-        self._session.calls = value
-
-    def _send(
-        self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
-    ) -> bytes:
-        return self._session.send(
-            request,
-            open_response=lambda req, timeout: open_url(
-                req,
-                timeout=timeout,
-                allowed_hosts=("sillok.history.go.kr",),
-                require_https=True,
-            ),
-            checkpoint=checkpoint,
-            lock=self._lock,
-            transport=self.transport,
         )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None
     ) -> Fetched:
         """One original-text query; at most the first page of results."""
-        if (
-            not term
-            or len(term) > 100
-            or any(
-                ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF or ord(char) == 0x7F
-                for char in term
-            )
-        ):
+        if not term or len(term) > 100 or has_unsafe_query_chars(term):
             raise SillokError("search_query")
         fields = {
             "topSearchWord": term,

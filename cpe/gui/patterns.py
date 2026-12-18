@@ -86,24 +86,13 @@ def search(
     options = settings.normalization
 
     try:
-        prepared_specs = (
-            [prepare_pattern(spec, options) for spec in specs] if library.texts else []
-        )
-        # Cache second fixed literals for pair-like patterns to detect skips_nearer.
-        # Normalized inside this try block so invalid literals fail with "normalization"
-        # even when the library has no texts.
-        spec_seconds: dict[str, set[str]] = {}
-        for spec in specs:
-            if _is_pair_like(spec.pattern):
-                normalized_seconds: set[str] = set()
-                for opt in spec.pattern.fixed[1].options:
-                    lit = options.literal(opt)
-                    if not lit:
-                        raise NormalizationError(
-                            f"normalization removed fixed literal {opt!r}"
-                        )
-                    normalized_seconds.add(lit)
-                spec_seconds[spec.id] = normalized_seconds
+        prepared_specs = [prepare_pattern(spec, options) for spec in specs]
+        # Cache second fixed literals from prepared patterns to detect skips_nearer.
+        spec_seconds: dict[str, set[str]] = {
+            spec.id: set(prepared.pattern.fixed[1].options)
+            for spec, prepared in zip(specs, prepared_specs, strict=True)
+            if _is_pair_like(spec.pattern)
+        }
         likely: list[dict[str, Any]] = []
         less: list[dict[str, Any]] = []
         candidates = library.pattern_candidates(prepared_specs, checkpoint)

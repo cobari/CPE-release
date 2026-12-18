@@ -21,7 +21,6 @@ from __future__ import annotations
 import html
 import http.client
 import re
-import threading
 import time
 import urllib.parse
 import urllib.request
@@ -30,20 +29,24 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from cpe.cancellation import pause
-from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
+from cpe.html_tree import strip_html_tags
 from cpe.http import (
+    DEFAULT_USER_AGENT,
+    RequestBudget,
+    RequestBudgetMixin,
     UnsafeRedirectError,
+    has_unsafe_query_chars,
     has_xml_dtd_or_entity,
     open_url,
+    parse_xml_bounded,
     read_bounded_response,
 )
+from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
 
 API_URL = "https://db.cyberseodang.or.kr/front/openapi/sabu.do"
 PAGE_SIZE = 50
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-AGENT = "classic-pattern-explorer (research tool; https://github.com/cobari/CPE)"
-_TAGS = re.compile(r"<[^>]+>")
+AGENT = DEFAULT_USER_AGENT
 
 Transport = Callable[[str, dict[str, Any], float], bytes]
 
@@ -60,7 +63,7 @@ def clean_text(raw: str | None) -> str:
     """Strip XML/HTML tags and unescape entities, normalizing whitespace."""
     if not raw:
         return ""
-    stripped = _TAGS.sub("", raw)
+    stripped = strip_html_tags(raw)
     unescaped = html.unescape(stripped)
     return " ".join(unescaped.split())
 
@@ -210,7 +213,7 @@ def parse_response(raw: bytes, page: int = 1) -> dict[str, Any]:
             "DOCTYPE and entity declarations are forbidden in API response"
         )
     try:
-        root = ET.fromstring(text)
+        root = parse_xml_bounded(text)
     except (ET.ParseError, ValueError) as error:
         raise CyberseodangError(f"malformed XML: {error}") from None
     if root.tag != "root":
@@ -279,7 +282,7 @@ def parse_response(raw: bytes, page: int = 1) -> dict[str, Any]:
 
 
 @dataclass
-class CyberseodangClient:
+class CyberseodangClient(RequestBudgetMixin):
     """Safeguards: serial lock, 1 s between requests, 200 a session, no retry."""
 
     transport: Transport = urllib_transport
@@ -288,14 +291,7 @@ class CyberseodangClient:
     timeout: float = 30.0
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
-    calls: int = 0
-    _last: float | None = field(default=None, repr=False)
-    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
-
-    def __post_init__(self) -> None:
-        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
-        # value would send requests to the provider faster than that spacing.
-        self.min_interval = max(1.0, self.min_interval)
+    _budget: RequestBudget = field(init=False, repr=False)
 
     def search(
         self,
@@ -308,28 +304,16 @@ class CyberseodangClient:
             not isinstance(phrase, str)
             or not phrase.strip()
             or len(phrase) > 200
-            or any(
-                ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF or ord(char) == 0x7F
-                for char in phrase
-            )
+            or has_unsafe_query_chars(phrase)
         ):
             raise CyberseodangError("invalid query")
         if isinstance(page, bool) or not isinstance(page, int) or page < 1:
             raise CyberseodangError("invalid page")
         with self._lock:
-            if checkpoint:
-                checkpoint()
-            if self.calls >= self.max_calls:
-                raise CyberseodangCapReached(f"request cap {self.max_calls} reached")
-            now = self.clock()
-            if self._last is not None:
-                wait = self.min_interval - (now - self._last)
-                if wait > 0:
-                    pause(wait, self.sleep, checkpoint)
-            if checkpoint:
-                checkpoint()
-            self._last = self.clock()
-            self.calls += 1
+            self._budget.acquire_locked(
+                lambda: CyberseodangCapReached(f"request cap {self.max_calls} reached"),
+                checkpoint=checkpoint,
+            )
             params = {
                 "query": phrase,
                 "page": page,
@@ -337,6 +321,8 @@ class CyberseodangClient:
             }
             try:
                 raw = self.transport(API_URL, params, self.timeout)
+            except InterruptedError:
+                raise
             except (
                 OSError,
                 http.client.HTTPException,

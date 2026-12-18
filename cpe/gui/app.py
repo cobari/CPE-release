@@ -31,6 +31,7 @@ from typing import Any, Literal
 
 from cpe.docusky.adapter import (
     BY_DATABASE,
+    MAX_DATABASE_NAME_CHARS,
     MAX_MANUAL_PAGES,
     DocuskyError,
     profile_for_source,
@@ -79,7 +80,7 @@ from cpe.gui.result_snapshots import (
     SharedInputs,
     SnapshotError,
 )
-from cpe.gui.search_session import GROUPS, ItkcSearchSession
+from cpe.gui.search_session import ItkcSearchSession
 from cpe.gui.service import (
     Library,
     incremental_previous,
@@ -87,7 +88,7 @@ from cpe.gui.service import (
     search_words,
     text_from,
 )
-from cpe.gui.sort_scope import SORTS, date_coverage
+from cpe.gui.sort_scope import SORTS
 from cpe.gui.thdl import search_thdl as search_thdl
 from cpe.gui.woodslip import search_woodslip as search_woodslip
 from cpe.gui.work_finder import work_finder_catalog
@@ -107,6 +108,7 @@ from cpe.normalize.options import (
     variant_table,
 )
 from cpe.sources import (
+    DOCUSKY_PREFIX,
     EXTERNAL_ONLY_SOURCES,
     LOCAL_SOURCE_IDS,
     ONLINE_SOURCE_IDS,
@@ -153,6 +155,7 @@ def _safe_file_type_label(label: Any, fallback: str) -> str:
 MAX_PATTERN_FILE_BYTES = 1024 * 1024
 MAX_VARIANT_TABLE_BYTES = 16 * 1024 * 1024
 MAX_REVIEW_BACKUP_BYTES = 20 * 1024 * 1024
+MAX_REVIEW_SOURCE_CHARS = len(DOCUSKY_PREFIX) + MAX_DATABASE_NAME_CHARS
 MAX_PATTERN_TOKENS = 16
 MAX_EXPORT_TOKENS = 8
 MAX_PATTERN_PRESETS = 50
@@ -373,6 +376,7 @@ class Api:
         self._external_write_lock = threading.Lock()
         self._external_job_lock = threading.Lock()
         self._external_job: dict[str, Any] | None = None
+        self._external_closed = False
         self._release_jobs = ReleaseJobs()
         self._docusky_staged: OrderedDict[str, tuple[str, dict[str, Any]]] = (
             OrderedDict()
@@ -490,13 +494,12 @@ class Api:
             folder = self._folder
         edition = download.edition
         if folder:
-            from cpe.local.external_store import history
+            from cpe.local.external_store import saved_edition
 
             saved_book = Path(folder) / f"{download.provider}-{download.id}"
-            if saved_book.is_dir():
-                books = history(saved_book)
-                if books and not books[0].get("error"):
-                    edition = books[0]["edition"]
+            existing_edition = saved_edition(saved_book)
+            if existing_edition:
+                edition = existing_edition
         token = uuid.uuid4().hex
         with self._external_lock:
             if generation != self._external_generation:
@@ -587,6 +590,18 @@ class Api:
                     "library": self._reload_local_folder(self._folder),
                 }
 
+    def close_external_jobs(self) -> None:
+        """Reject new previews and cancel/join any active preview job."""
+        with self._external_job_lock:
+            self._external_closed = True
+            job = self._external_job
+            if job and job["result"] is None:
+                job["control"].cancel.set()
+        if job:
+            thread = job.get("thread")
+            if thread is not None and thread is not threading.current_thread():
+                thread.join(timeout=1)
+
     def start_external_preview(
         self, provider: str, address: str, revision: str = ""
     ) -> dict[str, Any]:
@@ -594,6 +609,8 @@ class Api:
         from cpe.local.external import DownloadControl
 
         with self._external_job_lock:
+            if self._external_closed:
+                return {"error": "external_cancelled"}
             if self._external_job and self._external_job["result"] is None:
                 return {"error": "external_busy"}
             job_id = uuid.uuid4().hex
@@ -890,30 +907,51 @@ class Api:
                     and not self._local_busy
                     and self._local_libraries.get(code) is failed
                     and self._local_revisions.get(code, 0) == revision
+                    and self._library.settings is settings
                 ):
                     if code not in self._local_libraries:
                         self._local_libraries[code] = Library([], settings)
                         self._local_errors[code] = "load_failed"
             return None
-        with self._local_lock:
-            if self._local_busy or self._local_paths.get(code) != path:
-                return None
-            current = self._local_libraries.get(code)
-            if retry:
-                if (
-                    current is not failed
-                    or self._local_revisions.get(code, 0) != revision
-                ):
+        while True:
+            with self._local_lock:
+                if self._local_busy or self._local_paths.get(code) != path:
                     return None
-            elif code in self._local_errors:
+                current = self._local_libraries.get(code)
+                if retry:
+                    if (
+                        current is not failed
+                        or self._local_revisions.get(code, 0) != revision
+                    ):
+                        return None
+                elif code in self._local_errors:
+                    return None
+                elif current is not None:
+                    return current
+                current_settings = self._library.settings
+                if current_settings is settings:
+                    self._local_libraries[code] = library
+                    self._local_errors.pop(code, None)
+                    if code == self._active_local:
+                        self._library = library
+                        self._folder = path
+                    return library
+            try:
+                library = library.renormalize(current_settings)
+            except (InputError, NormalizationError):
+                with self._local_lock:
+                    if (
+                        self._local_paths.get(code) == path
+                        and not self._local_busy
+                        and self._local_libraries.get(code) is failed
+                        and self._local_revisions.get(code, 0) == revision
+                        and self._library.settings is current_settings
+                    ):
+                        if code not in self._local_libraries:
+                            self._local_libraries[code] = Library([], current_settings)
+                            self._local_errors[code] = "load_failed"
                 return None
-            elif current is not None:
-                return current
-            self._local_libraries[code] = library
-            self._local_errors.pop(code, None)
-            if code == self._active_local:
-                self._library = library
-            return library
+            settings = current_settings
 
     def _destination_error(self, folder: str) -> dict[str, Any] | None:
         with self._local_lock:
@@ -1085,6 +1123,7 @@ class Api:
             self._local_revisions[source] = revision + 1
             if source == self._active_local:
                 self._library = library
+                self._folder = path
             return self.local_libraries()
 
     def remove_local(self, source: str) -> dict[str, Any]:
@@ -1134,6 +1173,15 @@ class Api:
             self._active_local = active
             self._folder = active_folder
             self._library = self._local_libraries.get(active) or Library([], settings)
+            need_load = bool(
+                active
+                and active not in self._local_errors
+                and active not in self._local_libraries
+            )
+            if not need_load:
+                return self.local_libraries()
+        self._load_local_slot(active, settings)
+        with self._local_lock:
             return self.local_libraries()
 
     @staticmethod
@@ -1229,7 +1277,7 @@ class Api:
             target = Path(stored).resolve()
             if not target.is_dir():
                 return {"error": "load_failed", "path": folder}
-        except OSError:
+        except (OSError, RuntimeError):
             return {"error": "load_failed", "path": folder}
         with self._local_lock:
             if self._local_busy:
@@ -2290,7 +2338,7 @@ class Api:
             raw_query = filters.get("query", "")
             if (
                 not isinstance(raw_source, str)
-                or len(raw_source) > 40
+                or len(raw_source) > MAX_REVIEW_SOURCE_CHARS
                 or not isinstance(raw_status, str)
                 or (raw_status and raw_status not in review.STATUSES)
                 or not isinstance(raw_note, bool)
@@ -2471,7 +2519,7 @@ class Api:
                 return {"error": "bad_variant_table"}
             table = load_variant_table(path)
             resolved = path.resolve()
-        except (OSError, NormalizationError):
+        except (OSError, RuntimeError, NormalizationError):
             return {"error": "bad_variant_table"}
         with self._compare_variant_lock:
             self._compare_variant_table = table
@@ -2562,7 +2610,7 @@ class Api:
             not isinstance(id_, str)
             or status not in review.STATUSES
             or not isinstance(note, str)
-            or len(note) > 10000
+            or len(note) > review.MAX_NOTE_CHARS
         ):
             return {"error": "bad_request"}
         try:
@@ -3152,13 +3200,17 @@ class Api:
         if not specs:
             return {"error": "bad_pattern"}
         token = secrets.token_urlsafe(18)
+        try:
+            resolved_path = str(path.resolve())
+        except (OSError, RuntimeError):
+            return {"error": "load_failed", "path": str(path)}
         entry = {
             "path": path,
             "name": path.name,
             "content": raw_bytes,
             "count": len(specs),
             "identity": {
-                "path": str(path.resolve()),
+                "path": resolved_path,
                 "sha256": hashlib.sha256(raw_bytes).hexdigest(),
             },
         }
@@ -3272,14 +3324,10 @@ class Api:
                     for key, value in continuation.items()
                     if key != "identities"
                 }
-            rows = prepared.snapshot["rows"]
-            groups = {
-                group: [row for row in rows if row["group"] == group]
-                for group in GROUPS
-            }
             presented["pagination"] = {
-                "counts": {group: len(rows) for group, rows in groups.items()},
-                **date_coverage(groups["likely"], groups["less"]),
+                "counts": dict(prepared.pagination["counts"]),
+                "dated_counts": dict(prepared.pagination["dated_counts"]),
+                "era_kinds": list(prepared.pagination["era_kinds"]),
             }
         else:
             presented = Api._strip_records(answer)
@@ -4218,7 +4266,7 @@ class Api:
                 return {"error": "bad_variant_table"}
             table = load_variant_table(path)
             resolved = path.resolve()
-        except (OSError, NormalizationError):
+        except (OSError, RuntimeError, NormalizationError):
             return {"error": "bad_variant_table"}
         with self._local_lock:
             new_opts = replace(self._library.settings.normalization, variants=table)
@@ -4490,7 +4538,7 @@ class Api:
             if not path.is_file() or path.stat().st_size > MAX_REVIEW_BACKUP_BYTES:
                 return {"error": "bad_review_backup"}
             data = json.loads(path.read_text(encoding="utf-8-sig"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             return {"error": "bad_review_backup"}
         try:
             counts = self._review.import_backup(data, mode=mode)
@@ -4539,7 +4587,7 @@ def _restore_saved_normalization(
                 v_path = candidate.resolve()
             else:
                 v_missing = True
-        except (OSError, NormalizationError):
+        except (OSError, RuntimeError, NormalizationError):
             table = None
             v_path = None
             v_missing = True

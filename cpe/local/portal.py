@@ -17,24 +17,28 @@ from __future__ import annotations
 
 import http.client
 import http.cookiejar
-import json
 import re
 import tempfile
-import threading
 import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
-from cpe.cancellation import Checkpoint, pause
-from cpe.http import build_safe_opener, content_length
+from cpe.cancellation import Checkpoint
+from cpe.http import (
+    DEFAULT_USER_AGENT,
+    RequestBudget,
+    RequestBudgetMixin,
+    build_safe_opener,
+    content_length,
+    load_json_response,
+)
 from cpe.local.releases import ReleaseError
 
 PORTAL = "https://www.data.go.kr"
-AGENT = "classic-pattern-explorer (research tool; https://github.com/cobari/CPE)"
+AGENT = DEFAULT_USER_AGENT
 MAX_CALLS = 60
 # A portal download is streamed to disk. Stop a damaged or hostile response before
 # it fills the disk; metadata responses are much smaller.
@@ -109,17 +113,15 @@ def page_url(pk: str) -> str:
 
 
 @dataclass
-class PortalClient:
+class PortalClient(RequestBudgetMixin):
     transport: Transport | None = None
     min_interval: float = 1.0
     max_calls: int = MAX_CALLS
     timeout: float = 300.0
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
-    calls: int = 0
-    _last: float | None = field(default=None, repr=False)
     _opener: urllib.request.OpenerDirector | None = field(default=None, repr=False)
-    _lock: Any = field(default_factory=threading.Lock, repr=False)
+    _budget: RequestBudget = field(init=False, repr=False)
 
     def _send(
         self,
@@ -142,16 +144,10 @@ class PortalClient:
         progress: Callable[[int, int | None], None] | None = None,
         checkpoint: Checkpoint = None,
     ) -> bytes:
-        if checkpoint:
-            checkpoint()
-        if self.calls >= self.max_calls:
-            raise ReleaseError("portal_cap")
-        if self._last is not None:
-            wait = self.min_interval - (self.clock() - self._last)
-            if wait > 0:
-                pause(wait, self.sleep, checkpoint)
-        self._last = self.clock()
-        self.calls += 1
+        self._budget.acquire_locked(
+            lambda: ReleaseError("portal_cap"),
+            checkpoint=checkpoint,
+        )
         request.add_header("User-Agent", AGENT)
         limit = (
             MAX_DOWNLOAD_BYTES
@@ -255,11 +251,15 @@ class PortalClient:
                 if checkpoint:
                     checkpoint()
                 return data
+        except InterruptedError:
+            if destination is not None:
+                destination.unlink(missing_ok=True)
+            raise
         except ReleaseError as error:
             if destination is not None and error.code == "release_cancelled":
                 destination.unlink(missing_ok=True)
             raise
-        except (OSError, http.client.HTTPException):
+        except (OSError, http.client.HTTPException, ValueError):
             raise ReleaseError("portal_failed") from None
 
     def get(
@@ -294,7 +294,7 @@ class PortalClient:
 
 def _json(data: bytes) -> dict[str, object]:
     try:
-        value = json.loads(data)
+        value = load_json_response(data)
     except ValueError:
         raise ReleaseError("portal_failed") from None
     if not isinstance(value, dict):

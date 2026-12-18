@@ -8,16 +8,19 @@ match. Scope and observed request fields: docs/research/csid-search-window.md.
 from __future__ import annotations
 
 import re
-import threading
 import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from typing import Any
 
-from cpe.http import NoRedirectHandler, RateLimitedSession, open_url
+from cpe.http import (
+    NoRedirectHandler,
+    RateLimitedSearchClient,
+    has_unsafe_query_chars,
+)
+from cpe.http import open_url as open_url
 
 BASE = "http://csid.zju.edu.cn/tomb/"
 SEARCH_URL = BASE + "stone/list"
@@ -68,7 +71,10 @@ def _record_link(action: str) -> tuple[str, str, str]:
     match = _OPEN.fullmatch(action)
     if not match:
         raise CsidError("search_layout")
-    parts = urllib.parse.urlsplit(match.group(1))
+    try:
+        parts = urllib.parse.urlsplit(match.group(1))
+    except ValueError:
+        raise CsidError("search_layout") from None
     if (
         parts.scheme
         or parts.netloc
@@ -215,7 +221,17 @@ def parse(raw: bytes, term: str) -> Fetched:
 _NoRedirect = NoRedirectHandler
 
 
-class CsidClient:
+class CsidClient(RateLimitedSearchClient):
+    _user_agent = AGENT
+    _max_bytes = MAX_BYTES
+    _cap_error = CsidCapReached
+    _transport_error = CsidError
+    _allowed_hosts = ("csid.zju.edu.cn",)
+    _require_https = False
+    _max_redirects = 0
+    _redirect_handler = _NoRedirect
+    _supports_opener = True
+
     def __init__(
         self,
         transport: Transport | None = None,
@@ -226,57 +242,13 @@ class CsidClient:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.transport = transport
-        self._lock = threading.Lock()
-        self._session = RateLimitedSession(
-            user_agent=AGENT,
-            max_bytes=MAX_BYTES,
-            cap_error=CsidCapReached,
-            transport_error=CsidError,
-            transport=transport,
+        self._init_session(
+            transport,
             min_interval=min_interval,
             max_calls=max_calls,
             timeout=timeout,
             clock=clock,
             sleep=sleep,
-            lock=self._lock,
-        )
-        self.min_interval = self._session.min_interval
-        self.max_calls = max_calls
-        self.timeout = timeout
-        self.clock = clock
-        self.sleep = sleep
-        self._opener: urllib.request.OpenerDirector | None = None
-
-    @property
-    def calls(self) -> int:
-        return self._session.calls
-
-    @calls.setter
-    def calls(self, value: int) -> None:
-        self._session.calls = value
-
-    def _send(
-        self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
-    ) -> bytes:
-        def _open(req: urllib.request.Request, timeout: float) -> Any:
-            if self._opener is not None:
-                return self._opener.open(req, timeout=timeout)
-            return open_url(
-                req,
-                timeout=timeout,
-                allowed_hosts=("csid.zju.edu.cn",),
-                require_https=False,
-                max_redirects=0,
-                redirect_handler=_NoRedirect,
-            )
-
-        return self._session.send(
-            request,
-            open_response=_open,
-            checkpoint=checkpoint,
-            lock=self._lock,
-            transport=self.transport,
         )
 
     def search(
@@ -285,11 +257,9 @@ class CsidClient:
         if (
             not term
             or len(term) > 80
-            or any(
-                char.isspace() or ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF
-                for char in term
-            )
-            or any(char in term for char in '+-|{}()@"?*/\\[]<>=!~^:$&%_\x7f')
+            or has_unsafe_query_chars(term)
+            or any(char.isspace() for char in term)
+            or any(char in term for char in '+-|{}()@"?*/\\[]<>=!~^:$&%_')
         ):
             raise CsidError("search_query")
         fields: dict[str, str | tuple[str, ...]] = {

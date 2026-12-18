@@ -12,7 +12,13 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
 
-from cpe.normalize.text import NormalizedText, _IdentitySpans, _UnitSpans, identity
+from cpe.normalize.text import (
+    NormalizedText,
+    _IdentitySpans,
+    _RunSpans,
+    _UnitSpans,
+    identity,
+)
 
 KeepOrDelete = Literal["keep", "delete"]
 NoteMode = Literal["barrier", "join"]
@@ -95,7 +101,7 @@ def variant_table(
 def load_variant_table(path: Path) -> VariantTable:
     try:
         data = tomllib.loads(path.read_bytes().decode("utf-8-sig"))
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError, RecursionError) as error:
         raise NormalizationError(f"{path}: not a UTF-8 TOML file ({error})") from None
     if type(data.get("schema")) is not int or data["schema"] != 1:
         raise NormalizationError(f"{path}: expected 'schema = 1'")
@@ -324,15 +330,48 @@ def _kept_chunk_regex(
     return compiled
 
 
-def _append_unit_starts(
-    starts: array[int],
+def _append_run(
+    norm_starts: array[int],
+    src_starts: array[int],
+    norm_len: int,
+    src_start: int,
+    chunk_len: int,
+) -> int:
+    if chunk_len <= 0:
+        return norm_len
+    if norm_starts and src_start == src_starts[-1] + (norm_len - norm_starts[-1]):
+        return norm_len + chunk_len
+    norm_starts.append(norm_len)
+    src_starts.append(src_start)
+    return norm_len + chunk_len
+
+
+def _append_kept_runs(
+    norm_starts: array[int],
+    src_starts: array[int],
+    norm_len: int,
     segment: str,
     base_offset: int,
     pattern: re.Pattern[str],
-) -> None:
+) -> int:
+    if norm_starts:
+        last_offset = src_starts[-1] - norm_starts[-1]
+        has_run = True
+    else:
+        last_offset = 0
+        has_run = False
+    append_norm = norm_starts.append
+    append_src = src_starts.append
     for match in pattern.finditer(segment):
         s, e = match.span()
-        starts.extend(range(base_offset + s, base_offset + e))
+        src_start = base_offset + s
+        if not has_run or src_start != norm_len + last_offset:
+            append_norm(norm_len)
+            append_src(src_start)
+            last_offset = src_start - norm_len
+            has_run = True
+        norm_len += e - s
+    return norm_len
 
 
 @lru_cache(maxsize=64)
@@ -406,12 +445,13 @@ def _fast_normalize_no_notes(reference: str, options: Options) -> NormalizedText
             _contiguous=True,
         )
     assert kept_re is not None
-    starts = array("I")
-    _append_unit_starts(starts, reference, 0, kept_re)
+    norm_starts = array("I")
+    src_starts = array("I")
+    _append_kept_runs(norm_starts, src_starts, 0, reference, 0, kept_re)
     return NormalizedText(
         reference=reference,
         text=text,
-        spans=_UnitSpans(starts, strict=True),
+        spans=_RunSpans(norm_starts, src_starts, len(text)),
         _contiguous=False,
     )
 
@@ -438,10 +478,12 @@ def normalize(reference: str, options: Options) -> NormalizedText:
     spec_trans = _fast_translation(options)
     removed: list[tuple[int, int, int]] = []
     attached: list[tuple[int, int, int]] = []
-    starts = array("I")
+    spans: _RunSpans | _UnitSpans
     if spec_trans is not None:
         trans, kept_re = spec_trans
         chunks: list[str] = []
+        norm_starts = array("I")
+        src_starts = array("I")
         text_len = 0
         position = 0
         for start, end, kind in notes:
@@ -450,11 +492,14 @@ def normalize(reference: str, options: Options) -> NormalizedText:
                 translated = _translate(segment, trans, options)
                 chunks.append(translated)
                 if len(translated) == len(segment):
-                    starts.extend(range(position, start))
+                    text_len = _append_run(
+                        norm_starts, src_starts, text_len, position, len(translated)
+                    )
                 else:
                     assert kept_re is not None
-                    _append_unit_starts(starts, segment, position, kept_re)
-                text_len += len(translated)
+                    text_len = _append_kept_runs(
+                        norm_starts, src_starts, text_len, segment, position, kept_re
+                    )
             (removed if kind == "note" else attached).append((text_len, start, end))
             position = end
         if position < len(reference):
@@ -462,12 +507,18 @@ def normalize(reference: str, options: Options) -> NormalizedText:
             translated = _translate(segment, trans, options)
             chunks.append(translated)
             if len(translated) == len(segment):
-                starts.extend(range(position, len(reference)))
+                text_len = _append_run(
+                    norm_starts, src_starts, text_len, position, len(translated)
+                )
             else:
                 assert kept_re is not None
-                _append_unit_starts(starts, segment, position, kept_re)
+                text_len = _append_kept_runs(
+                    norm_starts, src_starts, text_len, segment, position, kept_re
+                )
         joined = "".join(chunks)
+        spans = _RunSpans(norm_starts, src_starts, text_len)
     else:
+        starts = array("I")
         text: list[str] = []
         note_index = 0
         position = 0
@@ -486,6 +537,7 @@ def normalize(reference: str, options: Options) -> NormalizedText:
                 starts.append(position)
             position += 1
         joined = "".join(text)
+        spans = _UnitSpans(starts, strict=False)
     barriers = (
         frozenset(q for q, _, _ in removed)
         if options.notes == "barrier"
@@ -494,7 +546,7 @@ def normalize(reference: str, options: Options) -> NormalizedText:
     return NormalizedText(
         reference=reference,
         text=joined,
-        spans=_UnitSpans(starts, strict=spec_trans is not None),
+        spans=spans,
         barriers=barriers,
         notes=tuple(removed),
         annotations=tuple(attached),

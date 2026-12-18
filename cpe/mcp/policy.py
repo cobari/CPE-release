@@ -31,6 +31,11 @@ class PolicyError(ValueError):
         self.code = code
 
 
+def _is_windows() -> bool:
+    """Return whether Windows path-guard rules apply (patchable in POSIX tests)."""
+    return os.name == "nt"
+
+
 def _platform_component_problem(part: str) -> bool:
     """Whether a Windows path component is a device, ADS or ambiguous name."""
     if not part:
@@ -130,7 +135,7 @@ def _safe_is_dir(path: Path) -> bool:
 def _unc_root_entries(
     roots: Iterable[Path], *, dir_only: bool = False
 ) -> tuple[tuple[tuple[str, ...], bool], ...]:
-    if os.name != "nt":
+    if not _is_windows():
         return ()
     entries: list[tuple[tuple[str, ...], bool]] = []
     for root in roots:
@@ -144,7 +149,7 @@ def _check_raw_platform_string(
     value: str | os.PathLike[str], *, allow_unc: bool = False
 ) -> None:
     """Reject device prefixes and ungranted UNC strings before resolve()."""
-    if os.name != "nt":
+    if not _is_windows():
         return
     raw = os.fspath(value)
     if _is_windows_device_prefix(raw):
@@ -155,7 +160,7 @@ def _check_raw_platform_string(
 
 def _check_platform_path(path: Path, *, allow_unc: bool = False) -> None:
     """Reject Windows device names, alternate streams and ambiguous leaves."""
-    if os.name != "nt":
+    if not _is_windows():
         return
     if _is_windows_device_prefix(str(path)) or _is_windows_device_prefix(path.anchor):
         raise PolicyError("path_not_allowed")
@@ -220,7 +225,7 @@ class PathPolicy:
         if not isinstance(value, (str, Path)) or not str(value).strip():
             raise PolicyError("path_required")
         unc_roots = self._write_unc_roots if write else self._read_unc_roots
-        if os.name == "nt" and _is_unc_prefix(os.fspath(value)):
+        if _is_windows() and _is_unc_prefix(os.fspath(value)):
             candidate_parts = _lexical_unc_parts(value)
             if candidate_parts is None:
                 raise PolicyError("path_not_allowed")
@@ -288,15 +293,13 @@ class PathPolicy:
                             if not is_directory_link(path, link_stat) and is_within(
                                 root, path
                             ):
-                                if os.name == "nt" and _platform_component_problem(
-                                    name
-                                ):
+                                if _is_windows() and _platform_component_problem(name):
                                     raise PolicyError("path_not_allowed")
                                 pending.append(path)
                             continue
                         if not name.lower().endswith(_LIBRARY_SUFFIXES):
                             continue
-                        if os.name == "nt" and _platform_component_problem(name):
+                        if _is_windows() and _platform_component_problem(name):
                             raise PolicyError("path_not_allowed")
                         if is_file_link(entry, path):
                             self.check(path)

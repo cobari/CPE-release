@@ -11,18 +11,21 @@ from __future__ import annotations
 import http.cookiejar
 import re
 import ssl
-import threading
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from typing import Any
 
 from cpe.html_tree import HtmlTree
 from cpe.html_tree import Node as _Node
-from cpe.http import RateLimitedSession, build_safe_opener, relaxed_tls_context
+from cpe.http import (
+    RateLimitedSearchClient,
+    build_safe_opener,
+    has_unsafe_query_chars,
+    relaxed_tls_context,
+)
 
 BASE = "https://taicool.ith.sinica.edu.tw/"
 QUERY_URL = BASE + "query-1.html"
@@ -49,8 +52,11 @@ def _article_url(href: str) -> str:
     """Only the provider's own /search-art- article links."""
     if not href:
         return ""
-    absolute = urllib.parse.urljoin(BASE, href)
-    parts = urllib.parse.urlsplit(absolute)
+    try:
+        absolute = urllib.parse.urljoin(BASE, href)
+        parts = urllib.parse.urlsplit(absolute)
+    except ValueError:
+        return ""
     if (
         parts.scheme != "https"
         or parts.netloc != _BASE_PARTS.netloc
@@ -93,26 +99,59 @@ def _label_name(value: str) -> str:
     return value.rstrip("：: \t")
 
 
-def _has_fulltext(node: _Node) -> bool:
-    current: _Node | None = node
-    while current is not None:
-        if "fulltext" in current.classes():
-            return True
-        current = current.parent
-    return any("fulltext" in part.classes() for part in node.walk())
-
-
 def _next_content_sibling(parts: list[str | _Node], index: int) -> _Node | None:
     """The immediately following content span, ignoring whitespace text only."""
-    for part in parts[index + 1 :]:
+    for next_index in range(index + 1, len(parts)):
+        part = parts[next_index]
         if isinstance(part, str):
             if part.strip():
                 return None
             continue
-        if part.tag == "span" and "content" in part.classes():
+        if part.tag == "span" and part.has_class("content"):
             return part
         return None
     return None
+
+
+def _result_blocks(root: _Node) -> Iterator[tuple[_Node, bool]]:
+    """Yield outermost ``div.resultcontent`` blocks and inherited fulltext state."""
+    pending: list[tuple[_Node, bool]] = [(root, False)]
+    while pending:
+        node, ancestor_fulltext = pending.pop()
+        in_fulltext = ancestor_fulltext or node.has_class("fulltext")
+        if node.tag == "div" and node.has_class("resultcontent"):
+            yield node, ancestor_fulltext
+            continue
+        pending.extend(
+            (part, in_fulltext)
+            for part in reversed(node.parts)
+            if isinstance(part, _Node)
+        )
+
+
+def _walk_with_fulltext(
+    node: _Node, ancestor_fulltext: bool
+) -> tuple[list[tuple[_Node, bool]], set[int]]:
+    """Collect pre-order nodes and fulltext ancestor/descendant state."""
+    nodes: list[tuple[_Node, bool]] = []
+    pending: list[tuple[_Node, bool]] = [(node, ancestor_fulltext)]
+    while pending:
+        current, in_fulltext = pending.pop()
+        has_self_or_ancestor = in_fulltext or current.has_class("fulltext")
+        nodes.append((current, has_self_or_ancestor))
+        pending.extend(
+            (part, has_self_or_ancestor)
+            for part in reversed(current.parts)
+            if isinstance(part, _Node)
+        )
+    desc_fulltext: set[int] = set()
+    for current, _ in reversed(nodes):
+        if current.has_class("fulltext") or any(
+            isinstance(part, _Node) and id(part) in desc_fulltext
+            for part in current.parts
+        ):
+            desc_fulltext.add(id(current))
+    return nodes, desc_fulltext
 
 
 MAX_DEPTH = 256
@@ -145,31 +184,31 @@ class _HiddenInputs(HTMLParser):
 def parse(raw: bytes | str) -> Fetched:
     """First-page result items, with title, short excerpt and provider link."""
     text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else raw
-    builder = HtmlTree(IthError, max_depth=MAX_DEPTH, parents=True)
+    builder = HtmlTree(IthError, max_depth=MAX_DEPTH, parents=False)
     builder.feed(text)
     builder.close()
     items: list[Item] = []
-    for node in builder.root.walk():
-        if node.tag != "div" or "resultcontent" not in node.classes():
-            continue
+    for node, ancestor_fulltext in _result_blocks(builder.root):
         titles: list[str] = []
+        seen_titles: set[str] = set()
         link = ""
         snippets: list[str] = []
         fulltext_snippets: list[str] = []
+        nodes, desc_fulltext = _walk_with_fulltext(node, ancestor_fulltext)
 
         # Only the observed bibliographic field labels are used. Pair each one
         # with the immediately following content sibling in the same bounded
         # container; an unknown label is left empty rather than promoted.
-        for container in node.walk():
+        for container, container_fulltext in nodes:
             parts = container.parts
             for index, title_node in enumerate(parts):
                 if not (
                     isinstance(title_node, _Node)
                     and title_node.tag == "span"
-                    and "title" in title_node.classes()
+                    and title_node.has_class("title")
                 ):
                     continue
-                if _has_fulltext(title_node):
+                if container_fulltext or id(title_node) in desc_fulltext:
                     continue
                 label = _clean(title_node.raw_text(skip=(), line_break=""))
                 if not label:
@@ -178,26 +217,38 @@ def parse(raw: bytes | str) -> Fetched:
                 if label_name not in _BIBLIOGRAPHIC_LABELS:
                     if label.endswith(("：", ":")):
                         continue
-                    if label not in titles:
+                    if label not in seen_titles:
+                        seen_titles.add(label)
                         titles.append(label)
+                        if len(titles) >= 3:
+                            break
                     continue
                 content_node = _next_content_sibling(parts, index)
-                if content_node is None or _has_fulltext(content_node):
+                if (
+                    content_node is None
+                    or container_fulltext
+                    or id(content_node) in desc_fulltext
+                ):
                     continue
                 value = _clean(content_node.raw_text(skip=(), line_break=""))
-                if value and value not in titles:
+                if value and value not in seen_titles:
+                    seen_titles.add(value)
                     titles.append(value)
+                    if len(titles) >= 3:
+                        break
+            if len(titles) >= 3:
+                break
 
-        for child in node.walk():
+        for child, _ in nodes:
             if child.tag == "a":
                 href = child.attrs.get("href", "")
                 if not link:
                     link = _article_url(href)
-            if child.tag == "span" and "content" in child.classes():
+            if child.tag == "span" and child.has_class("content"):
                 value = _clean(child.raw_text(skip=(), line_break=""))
                 if value:
                     snippets.append(value)
-                    if "fulltext" in child.classes():
+                    if child.has_class("fulltext"):
                         fulltext_snippets.append(value)
         if not link:
             continue
@@ -232,8 +283,18 @@ def _opener() -> urllib.request.OpenerDirector:
     )
 
 
-class IthClient:
+class IthClient(RateLimitedSearchClient):
     """One-query client with the project's request spacing and caps."""
+
+    _user_agent = AGENT
+    _max_bytes = MAX_RESPONSE_BYTES
+    _cap_error = IthCapReached
+    _transport_error = IthError
+    _reentrant_lock = True
+    _supports_opener = True
+
+    def _build_opener(self) -> urllib.request.OpenerDirector:
+        return _opener()
 
     def __init__(
         self,
@@ -244,63 +305,20 @@ class IthClient:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.transport = transport
-        self._lock = threading.RLock()
-        self._session = RateLimitedSession(
-            user_agent=AGENT,
-            max_bytes=MAX_RESPONSE_BYTES,
-            cap_error=IthCapReached,
-            transport_error=IthError,
-            transport=transport,
+        self._init_session(
+            transport,
             min_interval=min_interval,
             max_calls=max_calls,
             timeout=timeout,
             clock=clock,
             sleep=sleep,
-            lock=self._lock,
-        )
-        self.min_interval = self._session.min_interval
-        self.max_calls = max_calls
-        self.timeout = timeout
-        self.clock = clock
-        self.sleep = sleep
-        self._opener = _opener() if transport is None else None
-
-    @property
-    def calls(self) -> int:
-        return self._session.calls
-
-    @calls.setter
-    def calls(self, value: int) -> None:
-        self._session.calls = value
-
-    def _send(
-        self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
-    ) -> bytes:
-        def _open(req: urllib.request.Request, timeout: float) -> Any:
-            assert self._opener is not None
-            return self._opener.open(req, timeout=timeout)
-
-        return self._session.send(
-            request,
-            open_response=_open,
-            checkpoint=checkpoint,
-            lock=self._lock,
-            transport=self.transport,
         )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None
     ) -> Fetched:
         """One user query; only the first result page is read."""
-        if (
-            not term
-            or len(term) > 100
-            or any(
-                ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF or ord(char) == 0x7F
-                for char in term
-            )
-        ):
+        if not term or len(term) > 100 or has_unsafe_query_chars(term):
             raise IthError("search_query")
         with self._lock:
             if checkpoint is not None:
@@ -351,12 +369,16 @@ class IthClient:
             page = answer.decode("utf-8", errors="replace")
             redirect = _REDIRECT.search(page)
             if redirect:
-                target = urllib.parse.urljoin(BASE, redirect.group(1))
-                parts = urllib.parse.urlsplit(target)
+                try:
+                    target = urllib.parse.urljoin(BASE, redirect.group(1))
+                    parts = urllib.parse.urlsplit(target)
+                    port = parts.port
+                except ValueError:
+                    raise IthError("search_layout") from None
                 if (
                     parts.scheme != "https"
                     or parts.hostname != _BASE_PARTS.hostname
-                    or parts.port not in (None, 443)
+                    or port not in (None, 443)
                     or parts.username is not None
                     or parts.password is not None
                     or not parts.path.startswith("/search-result-")

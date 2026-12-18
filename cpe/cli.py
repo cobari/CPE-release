@@ -8,6 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from cpe._stream import emit_line
+
 OUTPUT_HELP = "output prefix; writes PREFIX.csv, PREFIX.jsonl and PREFIX.run.json"
 # The bundled pattern file sits next to the package in a source checkout. The
 # wheel ships only `cpe`, so in an installed copy this path does not exist and
@@ -17,40 +19,9 @@ DEFAULT_PATTERNS = Path(__file__).resolve().parent.parent / "patterns" / "mvp.to
 PATTERNS_HELP = "pattern file (default: patterns/mvp.toml of a source checkout)"
 
 
-def _is_tty(stream: Any) -> bool:
-    isatty = getattr(stream, "isatty", None)
-    if not callable(isatty):
-        return False
-    try:
-        return bool(isatty())
-    except OSError:
-        return False
-
-
 def _emit(text: str, *, error: bool = False) -> None:
     """Write lines with consistent UTF-8 when redirected under legacy code pages."""
-    stream = sys.stderr if error else sys.stdout
-    buffer = getattr(stream, "buffer", None)
-    encoding = (getattr(stream, "encoding", None) or "").lower().replace("_", "-")
-    if buffer is not None and not _is_tty(stream) and encoding not in ("utf-8", "utf8"):
-        stream.flush()
-        buffer.write((text + "\n").encode("utf-8", errors="replace"))
-        buffer.flush()
-        return
-    try:
-        stream.write(text + "\n")
-        stream.flush()
-    except UnicodeEncodeError:
-        stream.flush()
-        if buffer is not None:
-            buffer.write((text + "\n").encode("utf-8", errors="replace"))
-            buffer.flush()
-        else:
-            fallback = getattr(stream, "encoding", None) or "utf-8"
-            stream.write(
-                (text + "\n").encode(fallback, errors="replace").decode(fallback)
-            )
-            stream.flush()
+    emit_line(text, sys.stderr if error else sys.stdout)
 
 
 def _emit_utf8(text: str) -> None:

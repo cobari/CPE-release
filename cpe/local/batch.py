@@ -43,6 +43,10 @@ def _previous_backup(destination: Path) -> Path:
     return destination.with_name(f".{destination.name}.previous")
 
 
+def _is_link(path: Path) -> bool:
+    return is_directory_link(path) or path.is_symlink()
+
+
 def _has_previous_backup(destination: Path) -> bool:
     """Whether a stopped install's recovery directory is present.
 
@@ -51,7 +55,7 @@ def _has_previous_backup(destination: Path) -> bool:
     the backup deliberately; batch never recovers or overwrites it implicitly.
     """
     backup = _previous_backup(destination)
-    return backup.exists() or backup.is_symlink()
+    return backup.exists() or _is_link(backup)
 
 
 @contextmanager
@@ -377,9 +381,9 @@ def _process_multi_work_locked(
                 "code": "collision",
                 "folder": str(destination),
             }
-        if destination.exists() or destination.is_symlink():
+        if destination.exists() or _is_link(destination):
             if (
-                destination.is_symlink()
+                _is_link(destination)
                 or not destination.is_dir()
                 or not _check_identical_release(staged, destination)
             ):
@@ -437,9 +441,9 @@ def _publish_single_work(
             "folder": str(dest_target),
         }
 
-    if dest_target.exists() or dest_target.is_symlink():
+    if dest_target.exists() or _is_link(dest_target):
         if (
-            not dest_target.is_symlink()
+            not _is_link(dest_target)
             and dest_target.is_dir()
             and _check_identical_release(staged_target, dest_target)
         ):
@@ -587,7 +591,7 @@ def import_directory(
     if not source.exists() or not source.is_dir():
         raise ReleaseError("batch_source_missing")
 
-    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+    if _is_link(folder) or (folder.exists() and not folder.is_dir()):
         raise ReleaseError("release_no_folder")
 
     src_resolved = source.resolve()

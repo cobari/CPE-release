@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import html
 import re
-import threading
 import time
 import urllib.parse
 import urllib.request
@@ -22,7 +21,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
-from cpe.http import RateLimitedSession, open_url
+from cpe.html_tree import strip_html_tags
+from cpe.http import (
+    RateLimitedSearchClient,
+    has_unsafe_query_chars,
+)
+from cpe.http import open_url as open_url
 
 BASE = "https://archive.aks.ac.kr"
 SEARCH_URL = BASE + "/search/list.do"
@@ -30,18 +34,16 @@ PAGE_ITEMS = 20
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_SNIPPET = 600
 MAX_QUERY = 100
+MAX_REF_ID_LEN = 160
+MAX_REF_ID_PARTS = 16
 AGENT = "classic-pattern-explorer (research tool; personal non-commercial use)"
 
 Transport = Callable[[urllib.request.Request, float], bytes]
-_TOTAL = re.compile(r"총<span[^>]*>([\d,]+)</span>건")
-_TITLE_BLOCK = re.compile(r'<div class="list__title">(.*?)</div>', re.S)
+_TOTAL_INT = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3})*|[1-9][0-9]*)")
 _JS = re.compile(r"goDataViewGisa\('([^']+)','([^']+)','([^']*)'")
 _VIEW = re.compile(r"goDataView\('([^']+)'\)")
-_TITLE = re.compile(r"<b>(.*?)</b>", re.S)
-_SNIPPET = re.compile(r'<div class="list__txt1">(.*?)</div>', re.S)
-_DATE = re.compile(r"</a>\s*([^<]*?)\s*(?:<a\b|$)", re.S)
+_DATE = re.compile(r"</a>([^<]*+)(?:<a\b|$)", re.S)
 _UCI = re.compile(r"[A-Za-z0-9+._-]{8,160}\Z")
-_TAG = re.compile(r"<[^>]+>")
 
 
 class AksArchiveError(RuntimeError):
@@ -71,7 +73,7 @@ class Fetched:
 
 
 def _clean(raw: str) -> str:
-    return html.unescape(_TAG.sub("", raw)).strip()
+    return html.unescape(strip_html_tags(raw)).strip()
 
 
 def _list_items(document: str) -> list[str]:
@@ -129,7 +131,11 @@ def _record_url(service: str, uci: str, ref_id: str, term: str) -> str | None:
     else:
         return None
     start = 2 if service == "일기자료" else 1
+    if not _UCI.fullmatch(uci) or len(ref_id) > MAX_REF_ID_LEN:
+        return None
     parts = ref_id.split("_")
+    if len(parts) > MAX_REF_ID_PARTS:
+        return None
     levels = ["_".join(parts[:index]) for index in range(start, len(parts) + 1)]
     up_path = uci
     for level in levels:
@@ -156,6 +162,39 @@ def _view_url(uci: str) -> str | None:
     return BASE + "/link.do?dataUCI=" + urllib.parse.quote(uci, safe="+.-_")
 
 
+def _extract_total(text: str) -> str | None:
+    cursor = 0
+    while True:
+        close = text.find("</span>건", cursor)
+        if close < 0:
+            return None
+        digits_start = close
+        while digits_start > 0 and (
+            "0" <= text[digits_start - 1] <= "9" or text[digits_start - 1] == ","
+        ):
+            digits_start -= 1
+        if digits_start < close and digits_start > 0 and text[digits_start - 1] == ">":
+            tag_start = digits_start - 1
+            while tag_start > 0 and text[tag_start - 1] != ">":
+                if text.startswith("총<span", tag_start):
+                    return text[digits_start:close]
+                tag_start -= 1
+            if text.startswith("총<span", tag_start):
+                return text[digits_start:close]
+        cursor = close + len("</span>건")
+
+
+def _extract_between(text: str, start_marker: str, end_marker: str) -> str | None:
+    start = text.find(start_marker)
+    if start < 0:
+        return None
+    content_start = start + len(start_marker)
+    end = text.find(end_marker, content_start)
+    if end < 0:
+        return None
+    return text[content_start:end]
+
+
 def parse(raw: bytes, term: str) -> Fetched:
     """One result page, validated field by field; layout drift fails closed."""
     if len(raw) > MAX_RESPONSE_BYTES:
@@ -164,32 +203,24 @@ def parse(raw: bytes, term: str) -> Fetched:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         raise AksArchiveError("search_layout") from None
-    total_match = _TOTAL.search(text)
-    if total_match is None:
+    raw_count = _extract_total(text)
+    if raw_count is None:
         raise AksArchiveError("search_layout")
-    count = total_match.group(1).replace(",", "")
-    if len(count) > 1000:
+    if len(raw_count) > 1000 or not _TOTAL_INT.fullmatch(raw_count):
         raise AksArchiveError("search_layout")
-    try:
-        total = int(count)
-    except ValueError:
-        raise AksArchiveError("search_layout") from None
+    total = int(raw_count.replace(",", ""))
     items: list[Item] = []
     for block in _list_items(text):
         if 'class="list__title"' not in block:
             continue
         js = _JS.search(block)
         view = _VIEW.search(block)
-        title_block = _TITLE_BLOCK.search(block)
-        snippet_match = _SNIPPET.search(block)
-        if (
-            (js is None and view is None)
-            or title_block is None
-            or snippet_match is None
-        ):
+        title_block = _extract_between(block, '<div class="list__title">', "</div>")
+        snippet_raw = _extract_between(block, '<div class="list__txt1">', "</div>")
+        if (js is None and view is None) or title_block is None or snippet_raw is None:
             raise AksArchiveError("search_layout")
-        title_match = _TITLE.search(title_block.group(1))
-        if title_match is None:
+        title_raw = _extract_between(title_block, "<b>", "</b>")
+        if title_raw is None:
             raise AksArchiveError("search_layout")
         if js is not None:
             service, uci, ref_id = js.groups()
@@ -198,11 +229,11 @@ def parse(raw: bytes, term: str) -> Fetched:
             assert view is not None
             service, uci = "link", view.group(1)
             url = _view_url(uci)
-        title = _clean(title_match.group(1))
-        snippet = _clean(snippet_match.group(1))
+        title = _clean(title_raw)
+        snippet = _clean(snippet_raw)
         if not title or not snippet or not _UCI.fullmatch(uci) or url is None:
             raise AksArchiveError("search_layout")
-        date_match = _DATE.search(title_block.group(1))
+        date_match = _DATE.search(title_block)
         date = (
             html.unescape(date_match.group(1)).strip().lstrip("/").strip()
             if date_match
@@ -219,8 +250,15 @@ def parse(raw: bytes, term: str) -> Fetched:
     return Fetched(total, tuple(items))
 
 
-class AksArchiveClient:
+class AksArchiveClient(RateLimitedSearchClient):
     """One-page search client with request spacing and a session cap."""
+
+    _user_agent = AGENT
+    _max_bytes = MAX_RESPONSE_BYTES
+    _cap_error = AksArchiveCapReached
+    _transport_error = AksArchiveError
+    _allowed_hosts = ("archive.aks.ac.kr",)
+    _require_https = True
 
     def __init__(
         self,
@@ -231,49 +269,13 @@ class AksArchiveClient:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.transport = transport
-        self._lock = threading.Lock()
-        self._session = RateLimitedSession(
-            user_agent=AGENT,
-            max_bytes=MAX_RESPONSE_BYTES,
-            cap_error=AksArchiveCapReached,
-            transport_error=AksArchiveError,
-            transport=transport,
+        self._init_session(
+            transport,
             min_interval=min_interval,
             max_calls=max_calls,
             timeout=timeout,
             clock=clock,
             sleep=sleep,
-            lock=self._lock,
-        )
-        self.min_interval = self._session.min_interval
-        self.max_calls = max_calls
-        self.timeout = timeout
-        self.clock = clock
-        self.sleep = sleep
-
-    @property
-    def calls(self) -> int:
-        return self._session.calls
-
-    @calls.setter
-    def calls(self, value: int) -> None:
-        self._session.calls = value
-
-    def _send(
-        self, request: urllib.request.Request, checkpoint: Callable[[], None] | None
-    ) -> bytes:
-        return self._session.send(
-            request,
-            open_response=lambda req, timeout: open_url(
-                req,
-                timeout=timeout,
-                allowed_hosts=("archive.aks.ac.kr",),
-                require_https=True,
-            ),
-            checkpoint=checkpoint,
-            lock=self._lock,
-            transport=self.transport,
         )
 
     def search(
@@ -283,13 +285,8 @@ class AksArchiveClient:
         if (
             not term
             or len(term) > MAX_QUERY
-            or any(
-                ord(char) < 32
-                or 0xD800 <= ord(char) <= 0xDFFF
-                or ord(char) == 0x7F
-                or char in "†$"
-                for char in term
-            )
+            or has_unsafe_query_chars(term)
+            or any(char in "†$" for char in term)
         ):
             raise AksArchiveError("search_query")
         url = (

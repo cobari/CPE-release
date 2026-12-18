@@ -1285,5 +1285,9 @@
   "workspace.details": "結果の詳細",
   "workspace.expand": "すべての結果の詳細を展開",
   "workspace.advanced": "詳細設定",
-  "workspace.active": "詳細設定を適用中"
+  "workspace.active": "詳細設定を適用中",
+  "jump.input_label": "番号",
+  "review.filter_query_label": "絞り込み",
+  "review.filter_source_label": "出典",
+  "review.filter_status_label": "状態"
 }

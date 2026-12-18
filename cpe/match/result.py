@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import overload
 
@@ -65,6 +65,26 @@ class BoundaryRange(Sequence[Boundary]):
             return tuple(Boundary(p, p + self.offset) for p in self.positions[index])
         position = self.positions[index]
         return Boundary(position, position + self.offset)
+
+    def __iter__(self) -> Iterator[Boundary]:
+        for position in self.positions:
+            yield Boundary(position, position + self.offset)
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, BoundaryRange):
+            return self.positions == other.positions and (
+                not self.positions or self.offset == other.offset
+            )
+        if isinstance(other, Sequence) and not isinstance(
+            other, (str, bytes, bytearray)
+        ):
+            return len(self) == len(other) and all(
+                a == b for a, b in zip(self, other, strict=True)
+            )
+        return NotImplemented
+
+    def __hash__(self) -> int:
+        return hash(tuple(self))
 
 
 @dataclass(frozen=True)

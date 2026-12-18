@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use Classic Pattern Explorer in your research, please cite it using the metadata below."
 title: "Classic Pattern Explorer"
-version: "4.0"
+version: "4.1"
 authors:
   - alias: "cobari"
 license: "MIT"

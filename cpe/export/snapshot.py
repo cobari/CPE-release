@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
@@ -101,21 +102,45 @@ def _check_paths(
     return prepared
 
 
+_JSON_ENCODE = json.JSONEncoder(ensure_ascii=False, separators=(",", ":")).encode
+_CSV_CACHE_MAX = 256
+
+
 def _write_csv(
     stream: IO[str], rows: Sequence[dict[str, Any]], columns: Sequence[str]
 ) -> None:
-    writer = csv.DictWriter(
-        stream, fieldnames=columns, quoting=csv.QUOTE_ALL, lineterminator="\n"
-    )
-    writer.writeheader()
+    writer = csv.writer(stream, quoting=csv.QUOTE_ALL, lineterminator="\n")
+    writer.writerow(columns)
+    encode = _JSON_ENCODE
+    # Per-call identity cache keeps shared metadata dicts/lists (text_views,
+    # group_semantics, warnings) from being re-encoded on every row while
+    # holding strong references so object ids cannot be recycled mid-call.
+    cache: dict[int, tuple[Any, str]] = {}
     for row in rows:
-        values = {key: row.get(key, "") for key in columns}
-        writer.writerow(
-            {
-                key: excel_safe(value if isinstance(value, str) else _json(value))
-                for key, value in values.items()
-            }
-        )
+        out: list[str] = []
+        for key in columns:
+            value = row.get(key, "")
+            if isinstance(value, str):
+                out.append(excel_safe(value))
+            elif value is None:
+                out.append("null")
+            elif isinstance(value, bool):
+                out.append("true" if value else "false")
+            elif isinstance(value, int) or (
+                isinstance(value, float) and math.isfinite(value)
+            ):
+                out.append(excel_safe(str(value)))
+            else:
+                obj_id = id(value)
+                cached = cache.get(obj_id)
+                if cached is not None and cached[0] is value:
+                    out.append(cached[1])
+                else:
+                    encoded = excel_safe(encode(value))
+                    if len(cache) < _CSV_CACHE_MAX:
+                        cache[obj_id] = (value, encoded)
+                    out.append(encoded)
+        writer.writerow(out)
 
 
 def _write_jsonl(
@@ -125,16 +150,13 @@ def _write_jsonl(
     schema: str,
     source: Any = None,
 ) -> None:
+    encode = _JSON_ENCODE
     for row in rows:
         record: dict[str, Any] = {"schema": schema}
         if source is not None:
             record["source"] = source
         record["result"] = row
-        stream.write(_json(record) + "\n")
-
-
-def _json(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        stream.write(encode(record) + "\n")
 
 
 def _tagged_gui_row(

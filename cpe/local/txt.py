@@ -9,7 +9,7 @@ import tomllib
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 from cpe.match.segment import FullStop, Punctuation, Range, TextEdge
 from cpe.normalize.options import NormalizationError, Options
@@ -21,7 +21,10 @@ _RANGES: tuple[Range, ...] = ("whole_work", "volume", "excerpt")
 _TEXT_EDGES: tuple[TextEdge, ...] = ("verified", "truncated")
 _PUNCTUATIONS: tuple[Punctuation, ...] = ("modern", "pause")
 _FULL_STOPS: tuple[FullStop, ...] = ("sentence", "reading")
-T = TypeVar("T", bound=str)
+_RANGES_SET = frozenset(_RANGES)
+_TEXT_EDGES_SET = frozenset(_TEXT_EDGES)
+_PUNCTUATIONS_SET = frozenset(_PUNCTUATIONS)
+_FULL_STOPS_SET = frozenset(_FULL_STOPS)
 _BOM = "\ufeff"
 
 
@@ -141,7 +144,7 @@ def _decode_and_parse_bundle_line(
     where = f"{path}:{number}"
     try:
         entry = decoder.decode(line)
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise InputError(f"{where}: not a JSON object ({error})") from None
     if not isinstance(entry, dict):
         raise InputError(f"{where}: not a JSON object")
@@ -223,65 +226,92 @@ def iter_bundle_ids(
             if parsed is None:
                 continue
             entry, _, where = parsed
-            yield _validated_manifest(entry, "", where).text_id
+            yield _validate_manifest_id(entry, where)
 
 
-@dataclass(frozen=True)
-class _ValidatedManifest:
-    text_id: str
-    range: Range
-    boundary_start: TextEdge
-    boundary_end: TextEdge
-    punctuation: Punctuation
-    full_stop: FullStop
-    text_type: str
-    title: str
-    source: str
-    edition: str
-    era: str
-    year: int | None
-    year_end: int | None
-    note_open: str | None
-    note_close: str | None
-    halfwidth_punctuation: bool
-
-
-def _validated_manifest(
-    manifest: Mapping[str, object], default_id: str, label: Path | str
-) -> _ValidatedManifest:
-    range_ = _choice(manifest, "range", _RANGES, "excerpt", label)
-    start = _choice(manifest, "boundary_start", _TEXT_EDGES, "truncated", label)
-    end = _choice(manifest, "boundary_end", _TEXT_EDGES, "truncated", label)
-    punctuation = _choice(manifest, "punctuation", _PUNCTUATIONS, "modern", label)
-    full_stop = _choice(manifest, "full_stop", _FULL_STOPS, "sentence", label)
-    text_id = _string(manifest, "text_id", default_id, label)
+def _validate_manifest_id(manifest: Mapping[str, object], label: Path | str) -> str:
+    """Validate all 16 manifest fields inline and return text_id without allocations."""
+    get = manifest.get
+    range_ = get("range", "excerpt")
+    if not isinstance(range_, str) or range_ not in _RANGES_SET:
+        raise InputError(
+            f"{label}: manifest range must be one of {_RANGES}: {range_!r}"
+        )
+    start = get("boundary_start", "truncated")
+    if not isinstance(start, str) or start not in _TEXT_EDGES_SET:
+        raise InputError(
+            f"{label}: manifest boundary_start must be one of {_TEXT_EDGES}: {start!r}"
+        )
+    end = get("boundary_end", "truncated")
+    if not isinstance(end, str) or end not in _TEXT_EDGES_SET:
+        raise InputError(
+            f"{label}: manifest boundary_end must be one of {_TEXT_EDGES}: {end!r}"
+        )
+    punctuation = get("punctuation", "modern")
+    if not isinstance(punctuation, str) or punctuation not in _PUNCTUATIONS_SET:
+        raise InputError(
+            f"{label}: manifest punctuation must be one of "
+            f"{_PUNCTUATIONS}: {punctuation!r}"
+        )
+    full_stop = get("full_stop", "sentence")
+    if not isinstance(full_stop, str) or full_stop not in _FULL_STOPS_SET:
+        raise InputError(
+            f"{label}: manifest full_stop must be one of {_FULL_STOPS}: {full_stop!r}"
+        )
+    text_id = get("text_id", "")
+    if not isinstance(text_id, str):
+        raise InputError(f"{label}: manifest text_id must be a string: {text_id!r}")
     if not text_id:
         raise InputError(f"{label}: manifest text_id must not be empty")
-    return _ValidatedManifest(
-        text_id=text_id,
-        range=range_,
-        boundary_start=start,
-        boundary_end=end,
-        punctuation=punctuation,
-        full_stop=full_stop,
-        text_type=_string(manifest, "text_type", "original", label),
-        title=_string(manifest, "title", "", label),
-        source=_string(manifest, "source", "", label),
-        edition=_string(manifest, "edition", "", label),
-        era=_string(manifest, "era", "", label),
-        year=_year(manifest, "year", label),
-        year_end=_year(manifest, "year_end", label),
-        note_open=_marker(manifest, "note_open", label),
-        note_close=_marker(manifest, "note_close", label),
-        halfwidth_punctuation=_flag(manifest, "halfwidth_punctuation", label),
-    )
+    text_type = get("text_type", "original")
+    if not isinstance(text_type, str):
+        raise InputError(f"{label}: manifest text_type must be a string: {text_type!r}")
+    title = get("title", "")
+    if not isinstance(title, str):
+        raise InputError(f"{label}: manifest title must be a string: {title!r}")
+    source = get("source", "")
+    if not isinstance(source, str):
+        raise InputError(f"{label}: manifest source must be a string: {source!r}")
+    edition = get("edition", "")
+    if not isinstance(edition, str):
+        raise InputError(f"{label}: manifest edition must be a string: {edition!r}")
+    era = get("era", "")
+    if not isinstance(era, str):
+        raise InputError(f"{label}: manifest era must be a string: {era!r}")
+    year = get("year")
+    if year is not None and (not isinstance(year, int) or isinstance(year, bool)):
+        raise InputError(f"{label}: manifest year must be an integer year: {year!r}")
+    year_end = get("year_end")
+    if year_end is not None and (
+        not isinstance(year_end, int) or isinstance(year_end, bool)
+    ):
+        raise InputError(
+            f"{label}: manifest year_end must be an integer year: {year_end!r}"
+        )
+    note_open = get("note_open")
+    if note_open is not None and (not isinstance(note_open, str) or not note_open):
+        raise InputError(
+            f"{label}: manifest note_open must be a non-empty string: {note_open!r}"
+        )
+    note_close = get("note_close")
+    if note_close is not None and (not isinstance(note_close, str) or not note_close):
+        raise InputError(
+            f"{label}: manifest note_close must be a non-empty string: {note_close!r}"
+        )
+    halfwidth = get("halfwidth_punctuation", False)
+    if not isinstance(halfwidth, bool):
+        raise InputError(
+            f"{label}: manifest halfwidth_punctuation must be true or false: "
+            f"{halfwidth!r}"
+        )
+    return text_id
 
 
 def validate_bundle_record(record: Mapping[str, object], label: str) -> None:
     """Apply reader checks before encoding a flat, string-keyed release record."""
     if not isinstance(record.get("text"), str):
         raise InputError(f"{label}: text must be a string")
-    _validated_manifest(record, "", label)
+    _validate_manifest_id(record, label)
 
 
 def _local_text(
@@ -295,59 +325,103 @@ def _local_text(
     """A text with its manifest keys checked; `where` (a bundle line) names it in
     errors instead of the file."""
     label = where or path
-    fields = _validated_manifest(manifest, path.stem if where is None else "", label)
+    get = manifest.get
+    range_ = get("range", "excerpt")
+    if not isinstance(range_, str) or range_ not in _RANGES_SET:
+        raise InputError(
+            f"{label}: manifest range must be one of {_RANGES}: {range_!r}"
+        )
+    start = get("boundary_start", "truncated")
+    if not isinstance(start, str) or start not in _TEXT_EDGES_SET:
+        raise InputError(
+            f"{label}: manifest boundary_start must be one of {_TEXT_EDGES}: {start!r}"
+        )
+    end = get("boundary_end", "truncated")
+    if not isinstance(end, str) or end not in _TEXT_EDGES_SET:
+        raise InputError(
+            f"{label}: manifest boundary_end must be one of {_TEXT_EDGES}: {end!r}"
+        )
+    punctuation = get("punctuation", "modern")
+    if not isinstance(punctuation, str) or punctuation not in _PUNCTUATIONS_SET:
+        raise InputError(
+            f"{label}: manifest punctuation must be one of "
+            f"{_PUNCTUATIONS}: {punctuation!r}"
+        )
+    full_stop = get("full_stop", "sentence")
+    if not isinstance(full_stop, str) or full_stop not in _FULL_STOPS_SET:
+        raise InputError(
+            f"{label}: manifest full_stop must be one of {_FULL_STOPS}: {full_stop!r}"
+        )
+    default_id = path.stem if where is None else ""
+    text_id = get("text_id", default_id)
+    if not isinstance(text_id, str):
+        raise InputError(f"{label}: manifest text_id must be a string: {text_id!r}")
+    if not text_id:
+        raise InputError(f"{label}: manifest text_id must not be empty")
+    text_type = get("text_type", "original")
+    if not isinstance(text_type, str):
+        raise InputError(f"{label}: manifest text_type must be a string: {text_type!r}")
+    title = get("title", "")
+    if not isinstance(title, str):
+        raise InputError(f"{label}: manifest title must be a string: {title!r}")
+    source = get("source", "")
+    if not isinstance(source, str):
+        raise InputError(f"{label}: manifest source must be a string: {source!r}")
+    edition = get("edition", "")
+    if not isinstance(edition, str):
+        raise InputError(f"{label}: manifest edition must be a string: {edition!r}")
+    era = get("era", "")
+    if not isinstance(era, str):
+        raise InputError(f"{label}: manifest era must be a string: {era!r}")
+    year = get("year")
+    if year is not None and (not isinstance(year, int) or isinstance(year, bool)):
+        raise InputError(f"{label}: manifest year must be an integer year: {year!r}")
+    year_end = get("year_end")
+    if year_end is not None and (
+        not isinstance(year_end, int) or isinstance(year_end, bool)
+    ):
+        raise InputError(
+            f"{label}: manifest year_end must be an integer year: {year_end!r}"
+        )
+    note_open = get("note_open")
+    if note_open is not None and (not isinstance(note_open, str) or not note_open):
+        raise InputError(
+            f"{label}: manifest note_open must be a non-empty string: {note_open!r}"
+        )
+    note_close = get("note_close")
+    if note_close is not None and (not isinstance(note_close, str) or not note_close):
+        raise InputError(
+            f"{label}: manifest note_close must be a non-empty string: {note_close!r}"
+        )
+    halfwidth = get("halfwidth_punctuation", False)
+    if not isinstance(halfwidth, bool):
+        raise InputError(
+            f"{label}: manifest halfwidth_punctuation must be true or false: "
+            f"{halfwidth!r}"
+        )
     return LocalText(
         path=path,
-        text_id=fields.text_id,
+        text_id=text_id,
         reference=reference,
-        range=fields.range,
-        boundary_start=fields.boundary_start,
-        boundary_end=fields.boundary_end,
-        punctuation=fields.punctuation,
-        full_stop=fields.full_stop,
-        text_type=fields.text_type,
-        title=fields.title,
-        source=fields.source,
-        edition=fields.edition,
+        range=range_,
+        boundary_start=start,
+        boundary_end=end,
+        punctuation=punctuation,
+        full_stop=full_stop,
+        text_type=text_type,
+        title=title,
+        source=source,
+        edition=edition,
         sha256=sha256,
         bom=bom,
-        era=fields.era,
-        year=fields.year,
-        year_end=fields.year_end,
-        note_open=fields.note_open,
-        note_close=fields.note_close,
-        halfwidth_punctuation=fields.halfwidth_punctuation,
+        era=era,
+        year=year,
+        year_end=year_end,
+        note_open=note_open,
+        note_close=note_close,
+        halfwidth_punctuation=halfwidth,
         id_from_manifest="text_id" in manifest,
     )
-
-
-def _string(
-    manifest: Mapping[str, object], key: str, default: str, path: Path | str
-) -> str:
-    value = manifest.get(key, default)
-    # Converting a wrong type with str() would record e.g. "['A', 'B']" as a
-    # title: metadata the researcher never wrote.
-    if not isinstance(value, str):
-        raise InputError(f"{path}: manifest {key} must be a string: {value!r}")
-    return value
-
-
-def _flag(manifest: Mapping[str, object], key: str, path: Path | str) -> bool:
-    value = manifest.get(key, False)
-    if not isinstance(value, bool):
-        raise InputError(f"{path}: manifest {key} must be true or false: {value!r}")
-    return value
-
-
-def _marker(manifest: Mapping[str, object], key: str, path: Path | str) -> str | None:
-    value = manifest.get(key)
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value:
-        raise InputError(
-            f"{path}: manifest {key} must be a non-empty string: {value!r}"
-        )
-    return value
 
 
 def text_options(text: LocalText, options: Options) -> Options:
@@ -360,30 +434,6 @@ def text_options(text: LocalText, options: Options) -> Options:
         return replace(options, note_open=text.note_open, note_close=text.note_close)
     except NormalizationError as error:
         raise InputError(f"{text.path}: {error}") from None
-
-
-def _year(manifest: Mapping[str, object], key: str, path: Path | str) -> int | None:
-    value = manifest.get(key)
-    if value is None:
-        return None
-    # bool is an int subclass: `year = true` must not read as the year 1.
-    if not isinstance(value, int) or isinstance(value, bool):
-        raise InputError(f"{path}: manifest {key} must be an integer year: {value!r}")
-    return value
-
-
-def _choice(
-    manifest: Mapping[str, object],
-    key: str,
-    allowed: tuple[T, ...],
-    default: T,
-    path: Path | str,
-) -> T:
-    value = manifest.get(key, default)
-    for option in allowed:
-        if value == option:
-            return option
-    raise InputError(f"{path}: manifest {key} must be one of {allowed}: {value!r}")
 
 
 def manifest_path(path: Path) -> Path:
@@ -403,7 +453,7 @@ def parse_manifest_bytes(sidecar: Path, data: bytes | None) -> dict[str, object]
     try:
         # utf-8-sig accepts a manifest saved as "UTF-8 with BOM", like .txt inputs.
         return tomllib.loads(data.decode("utf-8-sig"))
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError, RecursionError) as error:
         raise InputError(f"{sidecar}: not a valid TOML manifest ({error})") from None
 
 

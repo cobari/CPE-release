@@ -25,6 +25,13 @@ PAGE_ROWS = 100
 GROUPS = ("likely", "less")
 
 
+def _concat_json_array_bytes(prev: int, batch: int) -> int:
+    """Exact inner UTF-8 byte length when concatenating two compact JSON arrays."""
+    if not batch:
+        return prev
+    return prev + 1 + batch if prev else batch
+
+
 @dataclass(frozen=True)
 class Snapshot:
     revision: int
@@ -33,6 +40,9 @@ class Snapshot:
     less: tuple[dict[str, Any], ...]
     source: tuple[dict[str, Any], ...]
     state: str
+    likely_bytes: int = field(default=0, repr=False, compare=False)
+    less_bytes: int = field(default=0, repr=False, compare=False)
+    source_bytes: int = field(default=0, repr=False, compare=False)
     coverage: dict[str, Any] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -85,6 +95,7 @@ class ItkcSearchSession:
         current_generation: Callable[[int], bool],
         *,
         analyzer: Callable[..., dict[str, Any]] | None = None,
+        sizer: Callable[[Any], int] | None = None,
     ) -> None:
         self.id = job_id
         self._request = copy.deepcopy(request)
@@ -93,6 +104,7 @@ class ItkcSearchSession:
         self._generation = generation
         self._current_generation = current_generation
         self._analyzer = analyzer or partial(online.search_itkc, include_records=True)
+        self._sizer = sizer
         self._lock = threading.RLock()
         self._snapshot_lock = threading.Lock()
         self._cancelled = threading.Event()
@@ -169,6 +181,12 @@ class ItkcSearchSession:
             self._error = "search_cancelled"
             return self._metadata_for(self._current_snapshot(), current=True)
 
+    def _fail_metadata_locked(self, error: str) -> dict[str, Any]:
+        with self._snapshot_lock:
+            self._state = "failed"
+            self._error = error
+            return self._metadata_for(self._current_snapshot(), current=True)
+
     def _step_locked(self) -> dict[str, Any]:
         try:
             self._checkpoint()
@@ -191,22 +209,32 @@ class ItkcSearchSession:
             )
         except InterruptedError:
             return self._cancel_metadata_locked()
+        except Exception:
+            return self._fail_metadata_locked("source_internal")
         if "error" in answer:
-            with self._snapshot_lock:
-                self._state = "failed"
-                self._error = str(answer["error"])
-                return self._metadata_for(self._current_snapshot(), current=True)
+            return self._fail_metadata_locked(str(answer["error"]))
         try:
             self._checkpoint()
         except InterruptedError:
             return self._cancel_metadata_locked()
         source = answer.get("source", {}).get("collections", [])
         if not isinstance(source, list) or len(source) != 1:
-            with self._snapshot_lock:
-                self._state = "failed"
-                self._error = "source_internal"
-                return self._metadata_for(self._current_snapshot(), current=True)
-        likely, less = _decorate_rows(answer, collection, self._completed)
+            return self._fail_metadata_locked("source_internal")
+        try:
+            likely, less = _decorate_rows(answer, collection, self._completed)
+            source_entry = copy.deepcopy(source[0])
+            if self._sizer is not None:
+                # Size only the newly fetched batch outside _snapshot_lock so
+                # concurrent status/cancel/page calls never wait on JSON dumps.
+                batch_likely_bytes = self._sizer(likely) - 2 if likely else 0
+                batch_less_bytes = self._sizer(less) - 2 if less else 0
+                batch_source_bytes = self._sizer([source_entry]) - 2
+            else:
+                batch_likely_bytes = 0
+                batch_less_bytes = 0
+                batch_source_bytes = 0
+        except Exception:
+            return self._fail_metadata_locked("source_internal")
         with self._snapshot_lock:
             # Cancellation and publishing share this boundary so prepared rows
             # cannot become a new revision after the caller has stopped the job.
@@ -223,10 +251,19 @@ class ItkcSearchSession:
                 completed=previous.completed + 1,
                 likely=previous.likely + tuple(likely),
                 less=previous.less + tuple(less),
-                source=tuple([*previous.source, copy.deepcopy(source[0])]),
+                source=tuple([*previous.source, source_entry]),
                 state="complete"
                 if previous.completed + 1 >= TOTAL_COLLECTIONS
                 else "paused",
+                likely_bytes=_concat_json_array_bytes(
+                    previous.likely_bytes, batch_likely_bytes
+                ),
+                less_bytes=_concat_json_array_bytes(
+                    previous.less_bytes, batch_less_bytes
+                ),
+                source_bytes=_concat_json_array_bytes(
+                    previous.source_bytes, batch_source_bytes
+                ),
             )
             self._revision = snapshot.revision
             self._completed = snapshot.completed

@@ -10,16 +10,22 @@ from __future__ import annotations
 
 import hashlib
 import http.client
-import json
 import re
-import threading
 import time
 import urllib.request
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from cpe.http import NoRedirectHandler, content_length, open_url
+from cpe.http import (
+    NoRedirectHandler,
+    RequestBudget,
+    RequestBudgetMixin,
+    content_length,
+    load_json_response,
+    open_url,
+    read_bounded_response,
+)
 from cpe.local.external import Download, DownloadControl, ExternalError, Unit
 
 BASE = "https://rise.mpiwg-berlin.mpg.de/api"
@@ -62,34 +68,42 @@ def urllib_transport(
         max_redirects=0,
         redirect_handler=_NoRedirect,
     ) as response:
-        try:
-            total = content_length(response.headers.get("Content-Length"), MAX_JSON)
-        except OverflowError:
-            raise ExternalError("external_large") from None
-        except ValueError:
-            raise ExternalError("external_network") from None
-        chunks: list[bytes] = []
-        received = 0
-        while True:
-            if control:
+        if control is None:
+            try:
+                body = read_bounded_response(response, MAX_JSON)
+            except OverflowError:
+                raise ExternalError("external_large") from None
+            except (ValueError, http.client.IncompleteRead):
+                raise ExternalError("external_network") from None
+        else:
+            try:
+                total = content_length(response.headers.get("Content-Length"), MAX_JSON)
+            except OverflowError:
+                raise ExternalError("external_large") from None
+            except ValueError:
+                raise ExternalError("external_network") from None
+            chunks: list[bytes] = []
+            received = 0
+            while True:
                 control.checkpoint()
-            chunk = response.read(min(64 * 1024, MAX_JSON + 1 - received))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            received += len(chunk)
-            if received > MAX_JSON:
-                raise ExternalError("external_large")
-        if total is not None and received != total:
-            raise ExternalError("external_network")
+                chunk = response.read(min(64 * 1024, MAX_JSON + 1 - received))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                received += len(chunk)
+                if received > MAX_JSON:
+                    raise ExternalError("external_large")
+            if total is not None and received != total:
+                raise ExternalError("external_network")
+            body = b"".join(chunks)
         headers = {
             str(key).lower(): str(value) for key, value in response.headers.items()
         }
-        return Response(b"".join(chunks), headers)
+        return Response(body, headers)
 
 
 @dataclass
-class RiseClient:
+class RiseClient(RequestBudgetMixin):
     """One serialized budget for every SHINE call in this session."""
 
     transport: Transport = urllib_transport
@@ -98,28 +112,24 @@ class RiseClient:
     timeout: float = TIMEOUT
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
-    calls: int = 0
-    _last: float | None = field(default=None, repr=False)
-    _lock: Any = field(default_factory=threading.Lock, repr=False)
+    _budget: RequestBudget = field(init=False, repr=False)
+
+    def _wait_with_control(self, control: DownloadControl) -> Callable[[float], None]:
+        def wait(seconds: float) -> None:
+            control.update(phase="waiting")
+            control.wait(seconds, self.sleep)
+
+        return wait
 
     def get(self, url: str, control: DownloadControl | None = None) -> Response:
         if not url.startswith(ALLOWED):
             raise ExternalError("external_address")
         with self._lock:
-            if control:
-                control.checkpoint()
-            if self.calls >= self.max_calls:
-                raise ExternalError("external_cap")
-            if self._last is not None:
-                wait = self.min_interval - (self.clock() - self._last)
-                if wait > 0:
-                    if control:
-                        control.update(phase="waiting")
-                        control.wait(wait, self.sleep)
-                    else:
-                        self.sleep(wait)
-            self._last = self.clock()
-            self.calls += 1
+            self._budget.acquire_locked(
+                lambda: ExternalError("external_cap"),
+                checkpoint=control.checkpoint if control else None,
+                sleep=self._wait_with_control(control) if control else None,
+            )
             if control:
                 control.update(
                     phase="requesting", received=0, total=0, requests=self.calls
@@ -129,7 +139,13 @@ class RiseClient:
                     answer = urllib_transport(url, self.timeout, control)
                 else:
                     answer = self.transport(url, self.timeout)
-            except (OSError, http.client.HTTPException):
+            except ExternalError:
+                raise
+            except InterruptedError:
+                if control:
+                    control.checkpoint()
+                raise
+            except (OSError, http.client.HTTPException, ValueError):
                 if control:
                     control.checkpoint()
                 raise ExternalError("external_network") from None
@@ -148,7 +164,7 @@ class RiseClient:
 
 def _json(answer: Response) -> Any:
     try:
-        return json.loads(answer.body)
+        return load_json_response(answer.body)
     except (ValueError, UnicodeError):
         raise ExternalError("external_format") from None
 
@@ -169,9 +185,12 @@ def _list(answer: Response) -> list[Any]:
 
 def _header_int(headers: dict[str, str], name: str) -> int:
     value = headers.get(name, "")
-    if not re.fullmatch(r"[0-9]+", value):
+    if len(value) > 1000 or not re.fullmatch(r"[0-9]+", value):
         raise ExternalError("external_format")
-    return int(value)
+    try:
+        return int(value)
+    except ValueError:
+        raise ExternalError("external_format") from None
 
 
 def _page_window(page: int, total: int) -> int:

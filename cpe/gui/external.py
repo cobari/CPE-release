@@ -6,6 +6,7 @@ import urllib.parse
 from typing import Any
 
 from cpe.gui.search_support import single_term
+from cpe.http import has_unsafe_query_chars
 
 SHIPS_BASE = "https://wwwap.hi.u-tokyo.ac.jp/ships"
 SHIPS_SEARCH = SHIPS_BASE + "/w16/search"
@@ -32,11 +33,9 @@ def _literal_keyword(
         return None, error
     if (
         len(query) > 80
-        or any(
-            char.isspace() or ord(char) < 32 or 0xD800 <= ord(char) <= 0xDFFF
-            for char in query
-        )
-        or any(char in query for char in '\x7f|{}()@"?*/\\[]<>=!~^:$&')
+        or has_unsafe_query_chars(query)
+        or any(char.isspace() for char in query)
+        or any(char in query for char in '|{}()@"?*/\\[]<>=!~^:$&')
     ):
         return None, error_code
     return query, None

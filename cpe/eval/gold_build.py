@@ -221,7 +221,12 @@ def _usage(
         raise ValueError("A differs from the source between the two fixed elements")
     b_values = [row["b"]] if row["b"] else []
     if row.get("b_alternatives"):
-        extras = json.loads(row["b_alternatives"])
+        try:
+            extras = json.loads(row["b_alternatives"])
+        except (json.JSONDecodeError, RecursionError):
+            raise ValueError(
+                "b_alternatives must be a JSON array of non-empty strings"
+            ) from None
         if not isinstance(extras, list) or any(
             not isinstance(value, str) or not value for value in extras
         ):

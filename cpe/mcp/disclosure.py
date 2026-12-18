@@ -163,7 +163,12 @@ class DisclosurePolicy:
     def search(
         self, payload: dict[str, Any], scope: str = "", *, owned_rows: bool = False
     ) -> dict[str, Any]:
-        """Project collected rows, including nested panels, without new I/O."""
+        """Project collected rows, including nested panels, without new I/O.
+
+        Unlike ``present()``, ``search(..., owned_rows=True)`` never mutates
+        input rows or nested values: allowed rows are referenced directly and
+        withheld rows are returned as fresh shallow filtered dicts.
+        """
         scope = self._scope(payload, scope)
         result: dict[str, Any] = {}
         for key, value in payload.items():

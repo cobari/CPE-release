@@ -24,6 +24,11 @@ POLL_SECONDS = 0.05
 ANCHOR_MIN_LEN = 512
 _ANCHOR_K_SIZES = (8, 6)
 _MAX_ANCHOR_DEPTH = 3
+# Half-edit-distance cap for linear-space Myers divide-and-conquer (up to
+# 2,048 single-element edits get exact LCS; more diverged anchorless intervals
+# fall back to bounded proportional SequenceMatcher windows so runtime stays
+# linear in input length).
+_MYERS_MAX_HALF_D = 1024
 
 # Maximum concurrent worker processes for multi-witness collation (up to 3
 # witnesses against one base text).
@@ -206,6 +211,211 @@ def _append_opcode(
         out.append((tag, i1, i2, j1, j2))
 
 
+def _emit_sequence_matcher(
+    base_keys: list[str],
+    witness_keys: list[str],
+    b_start: int,
+    b_end: int,
+    w_start: int,
+    w_end: int,
+    out: list[tuple[str, int, int, int, int]],
+) -> None:
+    sub_base = base_keys[b_start:b_end]
+    sub_witness = witness_keys[w_start:w_end]
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
+        None, sub_base, sub_witness, autojunk=False
+    ).get_opcodes():
+        _append_opcode(out, tag, b_start + i1, b_start + i2, w_start + j1, w_start + j2)
+
+
+def _align_chunked(
+    base_keys: list[str],
+    witness_keys: list[str],
+    b_start: int,
+    b_end: int,
+    w_start: int,
+    w_end: int,
+    out: list[tuple[str, int, int, int, int]],
+) -> None:
+    """Align a highly diverged anchorless interval in bounded proportional windows."""
+    b_len = b_end - b_start
+    w_len = w_end - w_start
+    chunks = max(
+        (b_len + ANCHOR_MIN_LEN - 1) // ANCHOR_MIN_LEN,
+        (w_len + ANCHOR_MIN_LEN - 1) // ANCHOR_MIN_LEN,
+    )
+    if chunks <= 1:
+        _emit_sequence_matcher(
+            base_keys, witness_keys, b_start, b_end, w_start, w_end, out
+        )
+        return
+    prev_b = b_start
+    prev_w = w_start
+    for step in range(1, chunks + 1):
+        next_b = b_start + (b_len * step) // chunks
+        next_w = w_start + (w_len * step) // chunks
+        _emit_sequence_matcher(
+            base_keys, witness_keys, prev_b, next_b, prev_w, next_w, out
+        )
+        prev_b = next_b
+        prev_w = next_w
+
+
+def _myers_middle_snake(
+    base_keys: list[str],
+    witness_keys: list[str],
+    b0: int,
+    b1: int,
+    w0: int,
+    w1: int,
+    max_d: int,
+) -> tuple[int, int, int, int] | None:
+    """Find the middle snake (sx, sy, ex, ey) of a shortest edit script, or None."""
+    n = b1 - b0
+    m = w1 - w0
+    delta = n - m
+    odd = (delta & 1) != 0
+    offset = max_d + 1
+    size = 2 * max_d + 3
+    vf = [0] * size
+    vb = [0] * size
+    for d in range(max_d + 1):
+        for k in range(-d, d + 1, 2):
+            if k == -d or (k != d and vf[offset + k - 1] < vf[offset + k + 1]):
+                x = vf[offset + k + 1]
+            else:
+                x = vf[offset + k - 1] + 1
+            y = x - k
+            x0 = x
+            while x < n and y < m and base_keys[b0 + x] == witness_keys[w0 + y]:
+                x += 1
+                y += 1
+            vf[offset + k] = x
+            if odd and delta - (d - 1) <= k <= delta + (d - 1):
+                if (
+                    x + vb[offset + delta - k] >= n
+                    and x0 <= n
+                    and x <= n
+                    and 0 <= x0 - k <= m
+                    and 0 <= y <= m
+                ):
+                    return (b0 + x0, w0 + (x0 - k), b0 + x, w0 + y)
+        for c in range(-d, d + 1, 2):
+            if c == -d or (c != d and vb[offset + c - 1] < vb[offset + c + 1]):
+                u = vb[offset + c + 1]
+            else:
+                u = vb[offset + c - 1] + 1
+            v = u - c
+            u0 = u
+            while u < n and v < m and base_keys[b1 - 1 - u] == witness_keys[w1 - 1 - v]:
+                u += 1
+                v += 1
+            vb[offset + c] = u
+            if not odd and -d <= delta - c <= d:
+                if (
+                    vf[offset + delta - c] + u >= n
+                    and u0 <= n
+                    and u <= n
+                    and 0 <= u0 - c <= m
+                    and 0 <= v <= m
+                ):
+                    return (b1 - u, w1 - v, b1 - u0, w1 - (u0 - c))
+    return None
+
+
+def _align_myers(
+    base_keys: list[str],
+    witness_keys: list[str],
+    b_start: int,
+    b_end: int,
+    w_start: int,
+    w_end: int,
+    out: list[tuple[str, int, int, int, int]],
+) -> None:
+    """Linear-space Myers O((N+M)D) divide-and-conquer aligner with bounded fallback."""
+    prefix = 0
+    max_prefix = min(b_end - b_start, w_end - w_start)
+    while (
+        prefix < max_prefix
+        and base_keys[b_start + prefix] == witness_keys[w_start + prefix]
+    ):
+        prefix += 1
+    if prefix:
+        _append_opcode(
+            out, "equal", b_start, b_start + prefix, w_start, w_start + prefix
+        )
+        b_start += prefix
+        w_start += prefix
+
+    suffix = 0
+    max_suffix = min(b_end - b_start, w_end - w_start)
+    while (
+        suffix < max_suffix
+        and base_keys[b_end - 1 - suffix] == witness_keys[w_end - 1 - suffix]
+    ):
+        suffix += 1
+    mid_b_end = b_end - suffix
+    mid_w_end = w_end - suffix
+
+    n = mid_b_end - b_start
+    m = mid_w_end - w_start
+    if n == 0 and m == 0:
+        pass
+    elif n == 0:
+        _append_opcode(out, "insert", b_start, mid_b_end, w_start, mid_w_end)
+    elif m == 0:
+        _append_opcode(out, "delete", b_start, mid_b_end, w_start, mid_w_end)
+    elif n == 1:
+        key = base_keys[b_start]
+        match_j = -1
+        for j in range(w_start, mid_w_end):
+            if witness_keys[j] == key:
+                match_j = j
+                break
+        if match_j >= 0:
+            _append_opcode(out, "insert", b_start, b_start, w_start, match_j)
+            _append_opcode(out, "equal", b_start, mid_b_end, match_j, match_j + 1)
+            _append_opcode(out, "insert", mid_b_end, mid_b_end, match_j + 1, mid_w_end)
+        else:
+            _append_opcode(out, "replace", b_start, mid_b_end, w_start, mid_w_end)
+    elif m == 1:
+        key = witness_keys[w_start]
+        match_i = -1
+        for i in range(b_start, mid_b_end):
+            if base_keys[i] == key:
+                match_i = i
+                break
+        if match_i >= 0:
+            _append_opcode(out, "delete", b_start, match_i, w_start, w_start)
+            _append_opcode(out, "equal", match_i, match_i + 1, w_start, mid_w_end)
+            _append_opcode(out, "delete", match_i + 1, mid_b_end, mid_w_end, mid_w_end)
+        else:
+            _append_opcode(out, "replace", b_start, mid_b_end, w_start, mid_w_end)
+    else:
+        max_d = min((n + m + 1) // 2, _MYERS_MAX_HALF_D)
+        snake = _myers_middle_snake(
+            base_keys, witness_keys, b_start, mid_b_end, w_start, mid_w_end, max_d
+        )
+        if snake is None or (
+            snake[0] == b_start
+            and snake[1] == w_start
+            and snake[2] == mid_b_end
+            and snake[3] == mid_w_end
+        ):
+            _align_chunked(
+                base_keys, witness_keys, b_start, mid_b_end, w_start, mid_w_end, out
+            )
+        else:
+            sx, sy, ex, ey = snake
+            _align_myers(base_keys, witness_keys, b_start, sx, w_start, sy, out)
+            if ex > sx:
+                _append_opcode(out, "equal", sx, ex, sy, ey)
+            _align_myers(base_keys, witness_keys, ex, mid_b_end, ey, mid_w_end, out)
+
+    if suffix:
+        _append_opcode(out, "equal", mid_b_end, b_end, mid_w_end, w_end)
+
+
 def _align_interval(
     base_keys: list[str],
     witness_keys: list[str],
@@ -244,13 +454,11 @@ def _align_interval(
                 break
 
     if not anchors:
-        sub_base = base_keys[b_start:b_end]
-        sub_witness = witness_keys[w_start:w_end]
-        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
-            None, sub_base, sub_witness, autojunk=False
-        ).get_opcodes():
-            _append_opcode(
-                out, tag, b_start + i1, b_start + i2, w_start + j1, w_start + j2
+        if b_len >= ANCHOR_MIN_LEN and w_len >= ANCHOR_MIN_LEN:
+            _align_myers(base_keys, witness_keys, b_start, b_end, w_start, w_end, out)
+        else:
+            _emit_sequence_matcher(
+                base_keys, witness_keys, b_start, b_end, w_start, w_end, out
             )
         return
 

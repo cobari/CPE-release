@@ -18,6 +18,7 @@ class ReleaseJobs:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._job: dict[str, Any] | None = None
+        self._closed = False
 
     def busy(self) -> bool:
         with self._lock:
@@ -25,6 +26,7 @@ class ReleaseJobs:
 
     def close(self) -> None:
         with self._lock:
+            self._closed = True
             job = self._job
             if job and job["result"] is None:
                 job["control"].cancel.set()
@@ -41,6 +43,8 @@ class ReleaseJobs:
         from cpe.local.releases import ReleaseControl
 
         with self._lock:
+            if self._closed:
+                return {"error": "release_cancelled"}
             if self._job and self._job["result"] is None:
                 return {"error": "release_busy"}
             job_id = "rel_" + uuid.uuid4().hex

@@ -21,7 +21,6 @@ import http.client
 import json
 import re
 import tempfile
-import threading
 import time
 import urllib.parse
 import urllib.request
@@ -30,14 +29,21 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cpe.cancellation import Checkpoint, pause
-from cpe.http import open_url, read_bounded_response
+from cpe.cancellation import Checkpoint
+from cpe.http import (
+    DEFAULT_USER_AGENT,
+    RequestBudget,
+    RequestBudgetMixin,
+    load_json_response,
+    open_url,
+    read_bounded_response,
+)
 from cpe.local.file_lock import FileBusyError, exclusive
 from cpe.local.txt import InputError, read
 
 API_URL = "https://api.ctext.org/"
 SITE_URL = "https://ctext.org/"
-AGENT = "classic-pattern-explorer (research tool; https://github.com/cobari/CPE)"
+AGENT = DEFAULT_USER_AGENT
 MAX_CALLS = 400
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 
@@ -77,7 +83,7 @@ def urllib_transport(
 
 
 @dataclass
-class CtpClient:
+class CtpClient(RequestBudgetMixin):
     apikey: str = ""
     transport: Transport = urllib_transport
     min_interval: float = 1.0
@@ -86,14 +92,7 @@ class CtpClient:
     max_response_bytes: int = MAX_RESPONSE_BYTES
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
-    calls: int = 0
-    _last: float | None = field(default=None, repr=False)
-    _lock: Any = field(default_factory=threading.Lock, repr=False)
-
-    def __post_init__(self) -> None:
-        # The 1 s spacing is a project safeguard, not a tuning knob: a smaller
-        # value would send requests to the provider faster than that spacing.
-        self.min_interval = max(1.0, self.min_interval)
+    _budget: RequestBudget = field(init=False, repr=False)
 
     def call(
         self, function: str, *, checkpoint: Checkpoint = None, **params: str
@@ -113,16 +112,10 @@ class CtpClient:
         params: dict[str, str],
         checkpoint: Checkpoint = None,
     ) -> dict[str, Any]:
-        if self.calls >= self.max_calls:
-            raise CtpError("ctp_cap")
-        if checkpoint is not None:
-            checkpoint()
-        if self._last is not None:
-            wait = self.min_interval - (self.clock() - self._last)
-            if wait > 0:
-                pause(wait, self.sleep, checkpoint)
-        self._last = self.clock()
-        self.calls += 1
+        self._budget.acquire_locked(
+            lambda: CtpError("ctp_cap"),
+            checkpoint=checkpoint,
+        )
         if self.apikey:
             params["apikey"] = self.apikey
         try:
@@ -137,7 +130,7 @@ class CtpClient:
                 checkpoint()
             if len(raw) > self.max_response_bytes:
                 raise CtpError("ctp_response_large")
-            data = json.loads(raw)
+            data = load_json_response(raw)
         except InterruptedError:
             raise
         except OverflowError:

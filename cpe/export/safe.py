@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import tempfile
@@ -19,6 +20,16 @@ def check_prefix(prefix: Path) -> None:
     """--out is a file-name prefix; a folder or drive root has no name to extend."""
     if prefix.name in {"", ".", ".."}:
         raise IsADirectoryError(f"{prefix}: --out needs a file name prefix")
+
+
+def _resolve_path(path: Path) -> Path:
+    """Resolve a path and translate symlink-loop RuntimeError to OSError."""
+    try:
+        return path.resolve()
+    except RuntimeError as error:
+        raise OSError(
+            getattr(errno, "ELOOP", errno.EINVAL), str(error), str(path)
+        ) from None
 
 
 def _file_identity(path: Path) -> tuple[int, int] | None:
@@ -61,7 +72,7 @@ def prepare_input_collisions(
         if raw in seen_inputs:
             continue
         seen_inputs.add(raw)
-        resolved = str(path.resolve())
+        resolved = str(_resolve_path(path))
         if resolved in seen_resolved:
             continue
         seen_resolved.add(resolved)
@@ -83,7 +94,7 @@ def check_input_collisions(
     if not prepared.sources and not prepared.identities:
         return
     for path in outputs:
-        if os.path.normcase(str(path.resolve())) in prepared.sources or (
+        if os.path.normcase(str(_resolve_path(path))) in prepared.sources or (
             prepared.identities and _file_identity(path) in prepared.identities
         ):
             raise OSError(f"{path}: output path overlaps an input file")
@@ -114,7 +125,7 @@ def _lock_path(path: Path) -> tuple[tuple[str, str], Path]:
     the folding only makes case-variant names exclude each other; AGENTS.md
     "Portability (Linux, macOS, Windows)" already forbids creating such names.
     """
-    directory = path.parent.resolve()
+    directory = _resolve_path(path.parent)
     name = unicodedata.normalize("NFC", path.name).casefold()
     identity = _file_identity(directory)
     place = (

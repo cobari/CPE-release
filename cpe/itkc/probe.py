@@ -202,7 +202,7 @@ def _load(path: Path) -> _Config:
     try:
         with path.open(encoding="utf-8-sig", newline="") as stream:
             data = tomllib.loads(stream.read())
-    except (tomllib.TOMLDecodeError, UnicodeError) as error:
+    except (tomllib.TOMLDecodeError, UnicodeError, RecursionError) as error:
         raise ProbeConfigError(f"invalid UTF-8 TOML config: {error}") from None
     root = _table(data, "config", {"schema_version", "safeguards", "experiments"})
     if type(root.get("schema_version")) is not int or root["schema_version"] != 1:
@@ -241,7 +241,7 @@ def _load(path: Path) -> _Config:
                 with sample.open(encoding="utf-8-sig", newline="") as stream:
                     rows = [json.loads(line) for line in stream if line.strip()]
                 targets += _targets(rows)
-            except (json.JSONDecodeError, UnicodeError) as error:
+            except (json.JSONDecodeError, UnicodeError, RecursionError) as error:
                 raise ProbeConfigError(
                     f"invalid target sample JSONL: {error}"
                 ) from None

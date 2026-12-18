@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from cpe.cancellation import Checkpoint
+from cpe.html_tree import strip_html_tag
 from cpe.itkc.client import (
     FIELD_ARTICLE,
     FIELD_BOOK,
@@ -39,11 +40,11 @@ from cpe.local.txt import LocalText
 # (Han excerpts, no Hangul/kana in the sample).
 COLLECTIONS = ("GO_AA", "MO_AA", "KP_AA")
 PAGE_ROWS = 100
+_JOIN = re.compile(r"\.{3}\s*\.{3}")
+
 # Excerpts of one record are joined by "... ..." (two runs of three dots).
-_JOIN = re.compile(r"\s*\.{3}\s*\.{3}\s*")
 # The hit highlighting arrives as escaped text, not as XML elements, so it survives
 # parsing as literal "<em class=...>" characters; it is markup, never source text.
-_HIGHLIGHT = re.compile(r"</?em\b[^>]*>")
 
 
 @dataclass(frozen=True)
@@ -62,9 +63,18 @@ def record_era(record: dict[str, str]) -> dict[str, Any] | None:
 
     def year(key: str, unknown: str) -> int | None:
         value = record.get(key, "").strip()
-        # isdecimal(), not isdigit(): superscript digits pass isdigit() but int()
-        # rejects them.
-        return int(value) if value.isdecimal() and value not in ("0", unknown) else None
+        # isascii() + isdecimal(): reject non-ASCII digits and cap length before int().
+        if (
+            not value
+            or len(value) > 1000
+            or not (value.isascii() and value.isdecimal())
+        ):
+            return None
+        try:
+            parsed = int(value)
+        except ValueError:
+            return None
+        return None if parsed == 0 or parsed == int(unknown) else parsed
 
     born, died = year("저자생년", "0"), year("저자몰년", "9999")
     if born is None and died is None:
@@ -74,7 +84,7 @@ def record_era(record: dict[str, str]) -> dict[str, Any] | None:
 
 def excerpts(record: dict[str, str]) -> list[str]:
     """The separate excerpts in a record's search field, markup already removed."""
-    body = html.unescape(_HIGHLIGHT.sub("", record.get(FIELD_SEARCH, "")))
+    body = html.unescape(strip_html_tag(record.get(FIELD_SEARCH, ""), "em"))
     return [part.strip() for part in _JOIN.split(body) if part.strip()]
 
 

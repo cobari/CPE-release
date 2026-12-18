@@ -163,7 +163,7 @@ def match_specs(
             for text in texts
         ],
     )
-    prepared = [prepare_pattern(spec, options) for spec in specs] if inputs_ else []
+    prepared = [prepare_pattern(spec, options) for spec in specs]
     results = [
         result
         for _, batch in match_batches(inputs_, specs, prepared, settings)
@@ -171,7 +171,7 @@ def match_specs(
     ]
     if on_warning is not None:
         for message in delimiter_literal_warnings(
-            specs, inputs_, settings, prepared=prepared if inputs_ else None
+            specs, inputs_, settings, prepared=prepared
         ):
             on_warning(message)
     warnings = [

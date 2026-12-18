@@ -240,7 +240,7 @@ def _align_many(
         worker_keys: list[tuple[object, object]] = []
         for cache_key in pending_keys:
             w_keys = pending_w_keys[cache_key]
-            if cancel is not None and len(base_keys) * len(w_keys) >= WORKER_MIN_CELLS:
+            if len(base_keys) * len(w_keys) >= WORKER_MIN_CELLS:
                 worker_keys.append(cache_key)
             else:
                 local_keys.append(cache_key)
@@ -286,9 +286,9 @@ def _align_many(
             computed.update(local_results)
 
         if worker_keys:
-            assert cancel is not None
+            worker_cancel = cancel if cancel is not None else threading.Event()
             worker_pairs = [(base_keys, pending_w_keys[ck]) for ck in worker_keys]
-            worker_opcodes = compare_worker.opcodes_many(worker_pairs, cancel)
+            worker_opcodes = compare_worker.opcodes_many(worker_pairs, worker_cancel)
             for ck, ops in zip(worker_keys, worker_opcodes, strict=True):
                 computed[ck] = ops
 
