@@ -129,6 +129,31 @@ function measure({ language, section, enlarged }) {
   return errors;
 }
 
+async function checkSampleButtons(page) {
+  const buttons = page.locator(".sample-controls button");
+  const count = await buttons.count();
+  if (count < 2) throw new Error("Missing sample choices at " + page.url());
+  try {
+    for (const forcedColors of ["none", "active"]) {
+      await page.emulateMedia({ forcedColors });
+      for (let selected = 0; selected < count; selected++) {
+        await buttons.nth(selected).press("Space");
+        const valid = await buttons.evaluateAll((items, index) => items.every((button, i) => {
+          const sample = document.getElementById(button.getAttribute("aria-controls"));
+          const underlined = getComputedStyle(button).textDecorationLine.includes("underline");
+          return button.getAttribute("aria-pressed") === String(i === index) &&
+            underlined === (i === index) && sample && sample.hidden === (i !== index);
+        }), selected);
+        if (!valid) {
+          throw new Error(`Sample ${selected + 1} selection mismatch (forced colors ${forcedColors}) at ${page.url()}`);
+        }
+      }
+    }
+  } finally {
+    await page.emulateMedia({ forcedColors: "none" });
+  }
+}
+
 async function checkSourceLinks(page, language) {
   const permalink = {
     en: /Permalink to/, ko: /항목 링크/, ja: /への固定リンク/,
@@ -205,6 +230,7 @@ async function main() {
             checks++;
           }
         }
+        if (section === "") await checkSampleButtons(page);
         if (section === "databases") {
           await checkSourceLinks(page, language);
           await checkFilter(page);

@@ -1340,6 +1340,10 @@ main > section {
   background: var(--primary-action-bg);
   color: var(--primary-action-text);
   border-color: var(--primary-action-bg);
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+  text-decoration-skip-ink: none;
 }
 .quick-links .card-link { margin: 0; display: inline-flex; align-items: center; min-height: 44px; }
 .source-filter {
