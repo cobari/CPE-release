@@ -3,10 +3,15 @@ name: Verify distribution
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -40,7 +45,10 @@ jobs:
 
           checkout_tag = ""
           directory = "distribution"
-          if published:
+          if os.environ.get("GITHUB_REF_TYPE") == "tag":
+              if os.environ["GITHUB_REF_NAME"] != manifest["tag"]:
+                  raise SystemExit("Pushed tag does not match release.json")
+          elif published:
               probe = subprocess.run(
                   ["git", "-C", "distribution", "ls-remote", "--exit-code", "--tags", "origin", f"refs/tags/{tag}"],
                   stdout=subprocess.DEVNULL,
@@ -77,6 +85,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: '3.12'
+      - name: Install locked runtime and MCP dependencies without the checkout
+        working-directory: distribution
+        run: uv sync --locked --no-dev --extra mcp --no-install-project
       - name: Build source and wheel distributions
         working-directory: distribution
         run: uv build --wheel --sdist
@@ -111,6 +122,19 @@ jobs:
               assert "cpe = cpe.cli:main" in entry_points
               assert "cpe-mcp = cpe.mcp.runner:main" in entry_points
           PY
+      - name: Rebuild the wheel from the source archive
+        working-directory: distribution
+        run: uv build --wheel dist/*.tar.gz --out-dir "$RUNNER_TEMP/rebuilt"
+      - name: Smoke-test both installed wheels outside the checkout
+        run: |
+          bin="$PWD/distribution/.venv/bin"
+          for wheel in "$PWD"/distribution/dist/*.whl "$RUNNER_TEMP"/rebuilt/*.whl; do
+            uv pip install --offline --no-deps --reinstall --python "$bin/python" "$wheel"
+            uv pip check --python "$bin/python"
+            "$bin/cpe" --help
+            "$bin/cpe-mcp" --version
+            "$bin/cpe-mcp" --doctor
+          done
 
   site-layout:
     runs-on: ubuntu-24.04
