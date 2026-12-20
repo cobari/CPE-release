@@ -172,6 +172,10 @@ remain open.
 - The pages and READMEs describe the tool as a research aid that collects candidates.
   They do not claim grammatical analysis, complete coverage of a corpus, or results
   online sources cannot give (online results are excerpts with per-source limits).
-- The pages quote no source text beyond pattern notation such as 以…爲.
+- The guides quote short public-domain passages with pinned chapter links.
+  The seven G1 examples remain separate from two custom searches. The latter
+  use 若…則 in 《禮記》〈內則〉 and 豈…哉 in 《孟子》〈公孫丑下〉 to illustrate
+  how punctuation and slot bounds affect character placement. They do not
+  change `patterns/mvp.toml` or establish new grammatical annotations.
 - Nothing is announced to institutions, databases, mailing lists or forums unless the
   owner asks for it.

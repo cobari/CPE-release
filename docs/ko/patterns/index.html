@@ -78,7 +78,7 @@
       <h1>한문 문형 검색 방법 <span class="pattern-group"><span class="pattern-unit">(<span class="pattern" lang="lzh">以…爲</span>·</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>)</span></span> 및 FAQ</h1>
       <p class="lead">내 컴퓨터에 저장된 텍스트와 온라인 DB 발췌문을 함께 검색해 문형 후보를 찾고, 원문 표기를 그대로 둔 채 ‘후보 검토함’에서 문맥과 출처를 정리합니다.</p>
       <p class="meta-note">패턴 DSL에서는 먼저 단어를 입력하세요. <strong>검색 조건 설정</strong>에서 찾을 범위와 제외 글자를 정하고, <strong>문형 관리</strong>에서 문형을 저장하거나 파일을 열 수 있습니다. 완성된 식은 <strong>패턴 미리보기</strong>에서 확인하세요.</p>
-      <nav class="jump-nav" aria-label="이 페이지의 목차"><a href="#search-modes">세 가지 검색 모드</a><a href="#dsl-example">문형 작성 예시 (패턴 DSL)</a><a href="#evidence">증거 확인과 원문 보존 원칙</a><a href="#attested-examples">출처가 있는 문형 예시 세 가지</a><a href="#questions">자주 묻는 질문 (FAQ)</a></nav>
+      <nav class="jump-nav" aria-label="이 페이지의 목차"><a href="#search-modes">세 가지 검색 모드</a><a href="#dsl-example">문형 작성 예시 (패턴 DSL)</a><a href="#evidence">증거 확인과 원문 보존 원칙</a><a href="#attested-examples">G1 예문 7개</a><a href="#custom-patterns">직접 만드는 검색식 2개</a><a href="#questions">자주 묻는 질문 (FAQ)</a></nav>
     </section>
     <section>
       <h2 id="search-modes">세 가지 검색 모드</h2>
@@ -170,6 +170,40 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
           <li><span class="pattern" lang="lzh">非…不</span> 한 문장 내 다중 후보 조합: <span lang="lzh">非天子不議禮，不制度，不考文。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
           <li><span class="pattern" lang="lzh">非…不</span> 병렬 필요조건 구문: <span lang="lzh">五十非帛不暖，七十非肉不飽。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E7%9B%A1%E5%BF%83%E4%B8%8A&amp;oldid=2637007" lang="lzh">《孟子》〈盡心上〉</a></li>
         </ul>
+      </div>
+    </section>
+    <section aria-labelledby="custom-patterns">
+      <h2 id="custom-patterns">직접 만드는 검색식 2개</h2>
+      <div class="prose-card">
+        <p>아래 두 검색식으로 글자가 지정한 순서대로 나타나는 곳을 찾을 수 있습니다. 실제로 어떤 뜻으로 쓰였는지는 원문의 문맥을 살펴보세요.</p>
+        <ol>
+          <li>아래 예문 두 개를 문장 부호까지 그대로 복사해 <code>.txt</code> 파일로 저장하세요. 코드는 별도 <code>.toml</code> 파일로 저장하세요. 두 파일 모두 UTF-8로 저장합니다.</li>
+          <li>내 컴퓨터에서 예문을 저장한 폴더를 선택하세요. <strong>패턴 DSL</strong>에서 <strong>문형 관리</strong> → <strong>패턴 파일 열기</strong>를 눌러 <code>.toml</code> 파일을 연 다음 기본 설정으로 검색하세요.</li>
+          <li>검색식을 수정했다면 패턴 파일을 저장하고 다시 열어야 변경 사항이 반영됩니다.</li>
+        </ol>
+        <button type="button" class="copy-code" hidden data-success="복사됨" data-fallback="직접 선택해 복사하세요">코드 복사</button>
+        <pre class="code-block" tabindex="0" role="region" aria-labelledby="custom-patterns"><code>schema = 1
+
+[[pattern]]
+id = &quot;ruo-ze&quot;
+expr = &quot;若 {A:1..20} 則 @sentence&quot;
+
+[[pattern]]
+id = &quot;qi-zai&quot;
+expr = &quot;豈 {A:1..20} 哉 @clause&quot;
+</code></pre>
+      </div>
+      <div class="method-grid">
+        <article class="method-item">
+          <h3>쉼표를 사이에 둔 <span class="pattern" lang="lzh">若…則</span></h3>
+          <p><span lang="lzh">若非所獻，則不敢以入於宗子之門，不敢以貴富加於父兄宗族。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E5%85%A7%E5%89%87&amp;oldid=11117410" lang="lzh">《禮記》〈內則〉</a></p>
+          <p><code>@sentence</code>로 검색하면 A에는 <code lang="lzh">非所獻，</code>처럼 쉼표까지 들어갑니다. 첫 번째 검색식의 범위를 <code>@clause</code>로 바꾸면 쉼표에서 검색 범위가 나뉘어 이 후보가 사라집니다.</p>
+        </article>
+        <article class="method-item">
+          <h3>한 절 안의 <span class="pattern" lang="lzh">豈…哉</span></h3>
+          <p><span lang="lzh">予雖然，豈舍王哉？</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E5%85%AC%E5%AD%AB%E4%B8%91%E4%B8%8B&amp;oldid=8750853" lang="lzh">《孟子》〈公孫丑下〉</a></p>
+          <p><code>@clause</code>로 검색하면 A에 <code lang="lzh">舍王</code> 두 글자가 들어갑니다. 두 번째 검색식에서 A를 <code>{A:1..1}</code>로 바꿔 한 글자만 허용하면 이 후보가 사라집니다.</p>
+        </article>
       </div>
     </section>
     <section id="faq">

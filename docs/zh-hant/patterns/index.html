@@ -78,7 +78,7 @@
       <h1>文言文句型（句式）與古漢語虛詞檢索 <span class="pattern-group"><span class="pattern-unit">（<span class="pattern" lang="lzh">以…爲</span>、</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>）</span></span>與 FAQ</h1>
       <p class="lead">結合本機全文檢索與線上資料庫摘錄定位文言文與古漢語虛詞句型（句式）候選用例，檢視 A/B 欄位與結構線索，並在「審閱筆記」中完成版本對校（校勘）。</p>
       <p class="meta-note">使用模式 DSL 時，請先輸入詞語。在<strong>檢索條件</strong>中設定檢索範圍及排除字，在<strong>管理句式</strong>中儲存模式或開啟檔案，在<strong>模式預覽</strong>中核對運算式。</p>
-      <nav class="jump-nav" aria-label="本頁目錄"><a href="#search-modes">三種檢索模式</a><a href="#dsl-example">模式 DSL 寫法範例（.toml 與視覺建構器）</a><a href="#evidence">證據核驗與原文保護原則</a><a href="#attested-examples">有出處的三個句型範例</a><a href="#questions">常見問題解答（FAQ）</a></nav>
+      <nav class="jump-nav" aria-label="本頁目錄"><a href="#search-modes">三種檢索模式</a><a href="#dsl-example">模式 DSL 寫法範例（.toml 與視覺建構器）</a><a href="#evidence">證據核驗與原文保護原則</a><a href="#attested-examples">G1 例句 7 則</a><a href="#custom-patterns">試用兩個自訂檢索式</a><a href="#questions">常見問題解答（FAQ）</a></nav>
     </section>
     <section>
       <h2 id="search-modes">三種檢索模式</h2>
@@ -170,6 +170,40 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
           <li><span class="pattern" lang="lzh">非…不</span> 同句多重候選組合：<span lang="lzh">非天子不議禮，不制度，不考文。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
           <li><span class="pattern" lang="lzh">非…不</span> 並列必要條件：<span lang="lzh">五十非帛不暖，七十非肉不飽。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E7%9B%A1%E5%BF%83%E4%B8%8A&amp;oldid=2637007" lang="lzh">《孟子》〈盡心上〉</a></li>
         </ul>
+      </div>
+    </section>
+    <section aria-labelledby="custom-patterns">
+      <h2 id="custom-patterns">試用兩個自訂檢索式</h2>
+      <div class="prose-card">
+        <p>這兩個檢索式可找出文字依指定順序出現的位置。實際含義請依原文的上下文判斷。</p>
+        <ol>
+          <li>將下方兩個例句連同標點儲存為 <code>.txt</code> 檔案，另將程式碼儲存為 <code>.toml</code> 檔案。兩個檔案都使用 UTF-8 編碼。</li>
+          <li>選取存放例句的本機資料夾。在<strong>模式 DSL</strong> 中依序選取<strong>管理句式</strong> → <strong>開啟模式檔案</strong>，開啟 <code>.toml</code> 檔案後以預設設定檢索。</li>
+          <li>修改檢索式後，請儲存並重新開啟模式檔案，再次檢索。</li>
+        </ol>
+        <button type="button" class="copy-code" hidden data-success="已複製" data-fallback="請手動選取並複製">複製程式碼</button>
+        <pre class="code-block" tabindex="0" role="region" aria-labelledby="custom-patterns"><code>schema = 1
+
+[[pattern]]
+id = &quot;ruo-ze&quot;
+expr = &quot;若 {A:1..20} 則 @sentence&quot;
+
+[[pattern]]
+id = &quot;qi-zai&quot;
+expr = &quot;豈 {A:1..20} 哉 @clause&quot;
+</code></pre>
+      </div>
+      <div class="method-grid">
+        <article class="method-item">
+          <h3>跨逗號檢索<span class="pattern" lang="lzh">若…則</span></h3>
+          <p><span lang="lzh">若非所獻，則不敢以入於宗子之門，不敢以貴富加於父兄宗族。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E5%85%A7%E5%89%87&amp;oldid=11117410" lang="lzh">《禮記》〈內則〉</a></p>
+          <p>使用 <code>@sentence</code> 時，詞槽 A 中的 <code lang="lzh">非所獻，</code> 包含逗號。將第一個檢索式的範圍改為 <code>@clause</code> 後，逗號會將兩個字分隔在不同的分句中，這個候選項就不會出現。</p>
+        </article>
+        <article class="method-item">
+          <h3>在同一分句中檢索<span class="pattern" lang="lzh">豈…哉</span></h3>
+          <p><span lang="lzh">予雖然，豈舍王哉？</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E5%85%AC%E5%AD%AB%E4%B8%91%E4%B8%8B&amp;oldid=8750853" lang="lzh">《孟子》〈公孫丑下〉</a></p>
+          <p>使用 <code>@clause</code> 時，詞槽 A 中有 <code lang="lzh">舍王</code> 兩個字。將第二個檢索式中的 A 改為 <code>{A:1..1}</code>，只允許一個字，這個候選項就不會出現。</p>
+        </article>
       </div>
     </section>
     <section id="faq">
