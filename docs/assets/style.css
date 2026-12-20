@@ -30,6 +30,9 @@
   --border-radius-sm: 8px;
   --border-radius-md: 8px;
   --radius-card: 12px;
+  --card-gap: 20px;
+  --heading-gap: 12px;
+  --subheading-space: 36px;
   --shadow-preview: none;
   /* Long prose keeps a readable line length on ultra-wide screens while filling
      the available card/column width on standard desktops. */
@@ -270,7 +273,7 @@ h2 {
   text-wrap: balance;
 }
 h3 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--heading-gap);
   font-size: 18px;
   line-height: 1.4;
   font-weight: 700;
@@ -437,13 +440,11 @@ p:last-child {
 .method-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-  gap: 28px clamp(24px, 3.5vw, 48px);
-  margin-top: 24px;
 }
 .method-item {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--heading-gap);
 }
 .method-item h3 {
   margin: 0;
@@ -462,7 +463,7 @@ p:last-child {
 
 /* First Search Workflow Steps */
 .section-subhead {
-  margin: 36px 0 16px;
+  margin: 40px 0 var(--card-gap);
   font-size: 20px;
   line-height: 1.35;
   font-weight: 700;
@@ -472,13 +473,12 @@ p:last-child {
 .steps-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  gap: 20px clamp(16px, 2.5vw, 32px);
   margin: 20px 0 12px;
 }
 .step-item {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--heading-gap);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -502,8 +502,6 @@ p:last-child {
 .scope-dossier {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 28px;
-  margin-top: 16px;
 }
 .scope-col {
   min-width: 0;
@@ -514,7 +512,7 @@ p:last-child {
   padding: 26px;
 }
 .scope-col h3 {
-  margin-bottom: 6px;
+  margin-bottom: var(--heading-gap);
   font-size: 18px;
   line-height: 1.4;
   font-weight: 700;
@@ -573,13 +571,11 @@ p:last-child {
 .platforms-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-  gap: 28px clamp(24px, 3.5vw, 48px);
-  margin-top: 20px;
 }
 .platform-item {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--heading-gap);
 }
 .platform-item h3 {
   margin: 0;
@@ -659,6 +655,11 @@ p:last-child {
 }
 
 @media (max-width: 640px) {
+  :root {
+    --card-gap: 18px;
+    --heading-gap: 10px;
+    --subheading-space: 30px;
+  }
   .site-head {
     flex-direction: column;
     flex-wrap: nowrap;
@@ -693,9 +694,6 @@ p:last-child {
   .actions {
     flex-direction: column;
     align-items: stretch;
-  }
-  .method-grid, .platforms-grid, .steps-grid {
-    gap: 20px;
   }
   .scope-col {
     padding: 20px;
@@ -739,7 +737,7 @@ main > section {
 .method-grid,
 .steps-grid,
 .scope-dossier {
-  gap: 16px;
+  gap: var(--card-gap);
 }
 .platforms-grid,
 .method-grid {
@@ -749,7 +747,7 @@ main > section {
   margin-top: 20px;
 }
 .guidance-section {
-  margin: 0 0 16px;
+  margin: 0 0 var(--card-gap);
   padding: 28px clamp(20px, 3vw, 32px);
 }
 .guidance-section:last-child {
@@ -758,7 +756,7 @@ main > section {
 @media (max-width: 860px) {
   .scope-dossier,
   .guidance-section {
-    gap: 16px;
+    gap: var(--card-gap);
   }
 }
 @media (max-width: 640px) {
@@ -947,13 +945,13 @@ main > section {
 .guide-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: 16px;
+  gap: var(--card-gap);
   margin-top: 20px;
 }
 .guide-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--heading-gap);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -984,7 +982,7 @@ main > section {
   padding: 28px 0;
 }
 .source-group h2 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--heading-gap);
 }
 .source-group:target > h2 {
   border-inline-start: 3px solid var(--selection-indicator);
@@ -998,12 +996,12 @@ main > section {
 .source-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
-  gap: 16px;
+  gap: var(--card-gap);
 }
 .source-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--heading-gap);
   min-width: 0;
   overflow-wrap: anywhere;
   background: var(--surface);
@@ -1073,10 +1071,10 @@ main > section {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   padding: 24px 26px;
-  margin-top: 16px;
+  margin-top: var(--card-gap);
 }
 .prose-card h3 {
-  margin: 26px 0 8px;
+  margin: var(--subheading-space) 0 var(--heading-gap);
 }
 .prose-card h3:first-child {
   margin-top: 0;
@@ -1167,8 +1165,8 @@ main > section {
 .faq-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  margin-top: 16px;
+  gap: var(--card-gap);
+  margin-top: var(--card-gap);
 }
 .faq-item {
   background: var(--surface);
@@ -1177,7 +1175,7 @@ main > section {
   padding: 20px 24px;
 }
 .faq-item h3 {
-  margin: 0 0 8px;
+  margin: 0 0 var(--heading-gap);
   font-size: 17.5px;
   line-height: 1.45;
 }
@@ -1443,7 +1441,7 @@ main > section {
   margin-top: 14px;
 }
 .advanced-panel {
-  margin-top: 16px;
+  margin-top: var(--card-gap);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -1488,7 +1486,7 @@ main > section {
   padding: 20px 24px 24px;
 }
 .advanced-panel-body h3 {
-  margin: 24px 0 8px;
+  margin: var(--subheading-space) 0 var(--heading-gap);
 }
 .advanced-panel-body h3:first-child {
   margin-top: 0;
