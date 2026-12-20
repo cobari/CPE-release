@@ -28,6 +28,35 @@ class Options:
     annotation_closing: str | None
     mapping: dict[str, str]
 
+    def __post_init__(self) -> None:
+        configured: set[str] = set()
+        for kind, opening, closing in (
+            ("note", self.opening, self.closing),
+            ("annotation", self.annotation_opening, self.annotation_closing),
+        ):
+            if opening is None and closing is None:
+                continue
+            if (
+                not isinstance(opening, str)
+                or not isinstance(closing, str)
+                or not opening
+                or not closing
+                or opening == closing
+            ):
+                raise ValueError(
+                    f"{kind} markers must be distinct nonempty strings together"
+                )
+            if opening in configured or closing in configured:
+                raise ValueError("annotation and note markers must all differ")
+            configured.update((opening, closing))
+
+    def for_text(self, item: dict[str, Any]) -> "Options":
+        """A manifest replaces the entire note pair for this text (spec 7.1)."""
+        opening, closing = item.get("note_open"), item.get("note_close")
+        if opening is None and closing is None:
+            return self
+        return replace(self, opening=opening, closing=closing)
+
     def characters(self, value: str) -> str:
         return "".join(
             self.mapping.get(char, char)
@@ -80,8 +109,18 @@ class Options:
 def options(value: Any, delimiters: str) -> Options:
     if not isinstance(value, dict):
         raise ValueError("normalization must be an object")
+    mode_keys = ("variation_selectors", "whitespace", "line_breaks", "notes")
+    if value.keys() - {
+        *mode_keys,
+        "note_open",
+        "note_close",
+        "annotation_open",
+        "annotation_close",
+        "variants",
+    }:
+        raise ValueError("unknown normalization option")
     modes = []
-    for key in ("variation_selectors", "whitespace", "line_breaks", "notes"):
+    for key in mode_keys:
         allowed = ("barrier", "join") if key == "notes" else ("keep", "delete")
         default = "delete" if key == "line_breaks" else allowed[0]
         mode = value.get(key, default)
@@ -89,30 +128,6 @@ def options(value: Any, delimiters: str) -> Options:
             raise ValueError(f"invalid normalization option {key}")
         modes.append(mode)
 
-    def markers(kind: str) -> tuple[str | None, str | None]:
-        opening, closing = value.get(kind + "_open"), value.get(kind + "_close")
-        if opening is not None or closing is not None:
-            if (
-                not isinstance(opening, str)
-                or not isinstance(closing, str)
-                or not opening
-                or not closing
-                or opening == closing
-            ):
-                raise ValueError(
-                    f"{kind} markers must be distinct nonempty strings together"
-                )
-        return opening, closing
-
-    opening, closing = markers("note")
-    annotation_opening, annotation_closing = markers("annotation")
-    configured = [
-        marker
-        for marker in (opening, closing, annotation_opening, annotation_closing)
-        if marker is not None
-    ]
-    if len(configured) != len(set(configured)):
-        raise ValueError("annotation and note markers must all differ")
     mapping: dict[str, str] = {}
     variant = value.get("variants")
     if variant is not None:
@@ -140,10 +155,10 @@ def options(value: Any, delimiters: str) -> Options:
         modes[1],
         modes[2],
         modes[3],
-        opening,
-        closing,
-        annotation_opening,
-        annotation_closing,
+        value.get("note_open"),
+        value.get("note_close"),
+        value.get("annotation_open"),
+        value.get("annotation_close"),
         mapping,
     )
 

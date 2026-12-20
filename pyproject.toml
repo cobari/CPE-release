@@ -1,12 +1,15 @@
 [build-system]
-requires = ["hatchling>=1.27"]
+# license = "MIT" with license-files (PEP 639) is written as License-Expression and
+# License-File only under core metadata 2.4, which hatchling makes the default
+# from 1.27.0 ("Update the default version of core metadata to 2.4").
+requires = ["hatchling>=1.27", "packaging>=24.2"]
 build-backend = "hatchling.build"
 
 [project]
 name = "classic-pattern-explorer"
-version = "4.1"
+version = "5.0"
 description = "Pattern search and verification for Literary Sinitic source text."
-readme = "README.md"
+readme = "docs/package-readme.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
@@ -27,23 +30,32 @@ mcp = [
     "mcp>=2.3,<3",
 ]
 
+[tool.hatch.build]
+# Only the wheel hook may add a freshly compiled host library.
+exclude = ["/cpe/_native*.pyd", "/cpe/_native*.so", "/cpe/_native*.dll", "/cpe/_native*.dylib"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["cpe"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "hatch_build.py"
 
 [tool.hatch.build.targets.sdist]
 include = [
     "/cpe",
     "/patterns",
     "/hatch_build.py",
+    "/scripts/build_native.py",
+    "/native/Cargo.toml",
+    "/native/Cargo.lock",
+    "/native/src",
     "/cpe-gui.command",
     "/cpe-gui.sh",
     "/itkc_search.py",
     "/pyproject.toml",
     "/uv.lock",
     "/LICENSE",
-    "/README*.md",
-    "/release.json",
-    "/discoverability.md",
+    "/docs/package-readme.md",
     "/CITATION.cff",
     "/docs/mcp.md",
     "/docs/mcp-parity.md",

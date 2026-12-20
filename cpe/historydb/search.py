@@ -5,9 +5,7 @@ of one item are served by the era subsites at
 ``/<site>/search/searchResultList.do``. Five of the six eras answer that page with
 "no material" unless a database item is named, so the window asks the researcher
 for era and item and this module reads that one page. The goryeo page answers with
-its own default item when none is sent, and its era page carries no item list; a
-catalog that comes back empty therefore means "search this era without an item",
-not a parse failure.
+its own default item when none is sent. Only that era can have an empty catalog.
 
 One user query reads the first result page of one era item: the returned title,
 excerpt and the level ID that the provider's ``/id/`` citation address resolves.
@@ -48,6 +46,7 @@ Transport = Callable[[urllib.request.Request, float], bytes]
 _CATALOG_LI_ID = re.compile(r"detail_search_item_li_([A-Za-z0-9_$]+)")
 _ONCLICK = re.compile(r"fnGoItemLevel\('[^']*', '([A-Za-z0-9_$]+)', '\d+'\)")
 _TOTAL_INT = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3})*|[1-9][0-9]*)")
+_EMPTY_NOTICE = "에 해당하는 자료를 찾을 수 없습니다."
 _LEVEL_ID = re.compile(r"[A-Za-z0-9_$]{2,80}")
 
 
@@ -166,6 +165,10 @@ class _SearchParser(HTMLParser):
         self._in_total_b = False
         self._total_parts: list[str] = []
         self._row_depth = 0
+        self.empty_notice = False
+        self._subject_depth = 0
+        self._subject_parts: list[str] = []
+        self._row_has_link = False
         self._level_id = ""
         self._in_title = False
         self._title_parts: list[str] = []
@@ -174,6 +177,9 @@ class _SearchParser(HTMLParser):
         self._snippet_parts: list[str] = []
 
     def _reset_row(self) -> None:
+        self._subject_depth = 0
+        self._subject_parts.clear()
+        self._row_has_link = False
         self._level_id = ""
         self._in_title = False
         self._title_parts.clear()
@@ -193,10 +199,15 @@ class _SearchParser(HTMLParser):
             if self._table_depth > 0:
                 self._table_depth += 1
                 if self._row_depth == 0 and "list-item" in classes:
+                    if self.empty_notice:
+                        raise HistoryDbError("search_result_layout")
                     self._row_depth = 1
-                    self._reset_row()
                 elif self._row_depth > 0:
                     self._row_depth += 1
+                    if self._subject_depth > 0:
+                        self._subject_depth += 1
+                    elif "subject" in classes:
+                        self._subject_depth = 1
                     if self._snippet_depth > 0:
                         self._snippet_depth += 1
                     elif not self._snippet_found and "simple" in classes:
@@ -220,6 +231,7 @@ class _SearchParser(HTMLParser):
             and self._row_depth > 0
             and not self._level_id
         ):
+            self._row_has_link = True
             match = _ONCLICK.match(attr_map.get("onclick", ""))
             if match is not None:
                 level_id = match.group(1)
@@ -248,24 +260,41 @@ class _SearchParser(HTMLParser):
                 if self._total_num_depth == 0:
                     self._in_total_b = False
             if self._table_depth > 0:
+                if self._subject_depth > 0:
+                    self._subject_depth -= 1
                 if self._snippet_depth > 0:
                     self._snippet_depth -= 1
                 if self._row_depth > 0:
                     self._row_depth -= 1
                     if self._row_depth == 0:
-                        if self._level_id and len(self.items) < PAGE_SIZE:
-                            title = (
-                                " ".join("".join(self._title_parts).split())
-                                or self._level_id
-                            )
-                            snippet = " ".join("".join(self._snippet_parts).split())
-                            self.items.append(Item(self._level_id, title, snippet))
+                        self._finish_row()
                         self._reset_row()
                 self._table_depth -= 1
                 if self._table_depth == 0:
                     self.table_closed = True
 
+    def _finish_row(self) -> None:
+        if self._level_id:
+            if len(self.items) < PAGE_SIZE:
+                title = " ".join("".join(self._title_parts).split()) or self._level_id
+                snippet = " ".join("".join(self._snippet_parts).split())
+                self.items.append(Item(self._level_id, title, snippet))
+            return
+        # The provider can omit the counter on a single, unlinked notice row.
+        # Broken result links and unfamiliar notices cannot establish zero hits.
+        subject = " ".join("".join(self._subject_parts).split())
+        if (
+            self.items
+            or self._row_has_link
+            or self._snippet_found
+            or not subject.endswith(_EMPTY_NOTICE)
+        ):
+            raise HistoryDbError("search_result_layout")
+        self.empty_notice = True
+
     def handle_data(self, data: str) -> None:
+        if self._subject_depth > 0 and not self._row_has_link:
+            self._subject_parts.append(data)
         if self._in_total_b:
             self._total_parts.append(data)
         if self._in_title:
@@ -311,13 +340,13 @@ def parse(raw: bytes) -> Fetched:
     # A page with rows but no total, a positive total with no linkable row, or
     # more rows than the reported total is a layout this module does not know;
     # reporting those would hide the change.
-    if items and total is None:
+    if total is None:
+        if not parser.empty_notice:
+            raise HistoryDbError("search_result_layout")
+        total = 0
+    if (total and not items) or len(items) > total:
         raise HistoryDbError("search_result_layout")
-    if total and not items:
-        raise HistoryDbError("search_result_layout")
-    if total is not None and len(items) > total:
-        raise HistoryDbError("search_result_layout")
-    return Fetched(total or 0, items)
+    return Fetched(total, items)
 
 
 def _site(site: str) -> str:
@@ -426,6 +455,8 @@ class HistoryDbClient(RateLimitedSearchClient):
             if checkpoint is not None:
                 checkpoint()
             found = parse_catalog(raw)
+            if not found and site != "goryeo":
+                raise HistoryDbError("catalog_layout")
             self._catalogs[site] = found
             return found
 
@@ -446,6 +477,8 @@ class HistoryDbClient(RateLimitedSearchClient):
         term = _term(term)
         site = _site(site)
         item = _item(item)
+        if not item and site != "goryeo":
+            raise HistoryDbError("search_item")
         types = _types(types)
         raw = self._send(self._request(site, term, item, types), checkpoint)
         if checkpoint is not None:

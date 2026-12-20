@@ -97,16 +97,16 @@ class Pattern:
 
 def parse(expression: str) -> Pattern:
     tokens = _tokenize(expression)
-    if len(tokens) > MAX_ELEMENTS:
-        raise DslError(
-            "syntax", f"pattern exceeds maximum element count of {MAX_ELEMENTS}"
-        )
     scopes = [index for index, token in enumerate(tokens) if token.startswith("@")]
     if len(scopes) > 1 or (scopes and scopes[0] != len(tokens) - 1):
         raise DslError("R7", "use at most one scope, as the last element")
     scope = Scope("sentence")
     if scopes:
         scope = _parse_scope(tokens.pop())
+    if len(tokens) > MAX_ELEMENTS:
+        raise DslError(
+            "syntax", f"pattern exceeds maximum element count of {MAX_ELEMENTS}"
+        )
     elements = [_parse_element(token) for token in tokens]
     if not elements or not isinstance(elements[0], Fixed):
         raise DslError("R1", "a pattern must start with a fixed element")

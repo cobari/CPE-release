@@ -7,6 +7,7 @@ import unicodedata
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from typing import Any
 
 from cpe.gui import compare_worker
@@ -54,6 +55,7 @@ def plain_source_text(marked_text: str) -> str:
     return "".join(out)
 
 
+@lru_cache(maxsize=8192)
 def is_ignored_for_diff(char: str) -> bool:
     """Whether a code point is punctuation, whitespace, or a variation selector."""
     # The ditto mark stands for a repeated character of the witness, so it is
@@ -445,14 +447,9 @@ def compare_texts(
         use_variants=use_variants,
     )
 
-    left_kinds = [
-        "ignored" if (ignore_punctuation and is_ignored_for_diff(ch)) else "equal"
-        for ch in left_text
-    ]
-    right_kinds = [
-        "ignored" if (ignore_punctuation and is_ignored_for_diff(ch)) else "equal"
-        for ch in right_text
-    ]
+    default_kind = "ignored" if ignore_punctuation else "equal"
+    left_kinds = [default_kind] * len(left_text)
+    right_kinds = [default_kind] * len(right_text)
 
     equal_count = 0
     variant_count = 0
@@ -599,10 +596,8 @@ def compare_texts_against_base(
             continue
 
         w_text, w_tokens, _w_keys = tokenized
-        w_kinds = [
-            "ignored" if (ignore_punctuation and is_ignored_for_diff(ch)) else "equal"
-            for ch in w_text
-        ]
+        default_kind = "ignored" if ignore_punctuation else "equal"
+        w_kinds = [default_kind] * len(w_text)
         equal_count = 0
         variant_count = 0
         base_only = 0
@@ -664,10 +659,7 @@ def compare_texts_against_base(
             }
         )
 
-    base_kinds = [
-        "ignored" if (ignore_punctuation and is_ignored_for_diff(ch)) else "equal"
-        for ch in base_text
-    ]
+    base_kinds = ["ignored" if ignore_punctuation else "equal"] * len(base_text)
     base_diff_chars = 0
     base_variant_chars = 0
     for (li, _), state in zip(base_tokens, base_token_states, strict=True):
@@ -677,6 +669,8 @@ def compare_texts_against_base(
         elif state == "variant":
             base_kinds[li] = "variant"
             base_variant_chars += 1
+        else:
+            base_kinds[li] = "equal"
 
     merged_spans: list[tuple[int, int]] = []
     for start, end in sorted(raw_intervals):

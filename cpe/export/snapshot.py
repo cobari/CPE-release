@@ -6,11 +6,12 @@ import csv
 import json
 import math
 import os
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import IO, Any, Literal
 
 from cpe.export.csv_out import excel_safe
+from cpe.export.deferred import DEFERRED_RECORD_TYPES
 from cpe.export.safe import (
     PreparedInputs,
     check_input_collisions,
@@ -21,7 +22,7 @@ from cpe.export.safe import (
 )
 from cpe.gui.search_session import sorted_rows
 from cpe.gui.sort_scope import SORTS
-from cpe.local.paths import is_directory_link, is_within
+from cpe.local.paths import is_directory_link, is_within, resolve_path
 
 MCP_COLUMNS = (
     "id",
@@ -81,7 +82,7 @@ def _check_paths(
     protected: Iterable[Path] | PreparedInputs,
     root: Path | None,
 ) -> PreparedInputs:
-    resolved_root = root.resolve() if root is not None else None
+    resolved_root = resolve_path(root) if root is not None else None
     checked_links: set[Path] = set()
     for path in paths:
         # Resolve only after checking lexical entries: resolving first hides a
@@ -107,7 +108,7 @@ _CSV_CACHE_MAX = 256
 
 
 def _write_csv(
-    stream: IO[str], rows: Sequence[dict[str, Any]], columns: Sequence[str]
+    stream: IO[str], rows: Iterable[dict[str, Any]], columns: Sequence[str]
 ) -> None:
     writer = csv.writer(stream, quoting=csv.QUOTE_ALL, lineterminator="\n")
     writer.writerow(columns)
@@ -137,7 +138,9 @@ def _write_csv(
                     out.append(cached[1])
                 else:
                     encoded = excel_safe(encode(value))
-                    if len(cache) < _CSV_CACHE_MAX:
+                    # A canonical record belongs to just one row and may
+                    # contain an entire expanded list of open-slot ends.
+                    if key != "record" and len(cache) < _CSV_CACHE_MAX:
                         cache[obj_id] = (value, encoded)
                     out.append(encoded)
         writer.writerow(out)
@@ -157,6 +160,18 @@ def _write_jsonl(
             record["source"] = source
         record["result"] = row
         stream.write(encode(record) + "\n")
+
+
+def _mcp_rows(
+    rows: Iterable[dict[str, Any]], stream: IO[str], source: Any
+) -> Iterator[dict[str, Any]]:
+    """Feed both staged outputs from the same single-row materialization."""
+    for row in rows:
+        record = row.get("record")
+        if isinstance(record, DEFERRED_RECORD_TYPES):
+            row = {**row, "record": record.materialize()}
+        _write_jsonl(stream, (row,), schema="cpe.mcp.snapshot-row/1", source=source)
+        yield row
 
 
 def _tagged_gui_row(
@@ -300,46 +315,34 @@ def write(
         rows = snapshot["rows"]
         metadata = {key: value for key, value in snapshot.items() if key != "rows"}
         metadata.update(schema="cpe.mcp.snapshot/1", row_count=len(rows))
-        mcp_source = snapshot["source"]
-        writers: list[tuple[str, Callable[[IO[str]], Any]]] = [
-            ("utf-8-sig", lambda stream: _write_csv(stream, rows, MCP_COLUMNS)),
-            (
-                "utf-8",
-                lambda stream: _write_jsonl(
-                    stream,
-                    rows,
-                    schema="cpe.mcp.snapshot-row/1",
-                    source=mcp_source,
-                ),
-            ),
-        ]
     else:
         rows, metadata = _gui_payload(snapshot)
-        writers = [
-            (
-                "utf-8-sig" if format == "csv" else "utf-8",
-                (lambda stream: _write_csv(stream, rows, GUI_COLUMNS))
-                if format == "csv"
-                else (
-                    lambda stream: _write_jsonl(
-                        stream, rows, schema="cpe.gui.snapshot-row/1"
-                    )
-                ),
-            )
-        ]
-    writers.append(
-        (
-            "utf-8",
-            lambda stream: stream.write(
-                json.dumps(metadata, ensure_ascii=False, indent=2) + "\n"
-            ),
-        )
-    )
     with staged(paths, force=force) as temporary:
         _check_paths(paths, prepared, root)
-        for path, (encoding, writer) in zip(temporary, writers, strict=True):
+        if profile == "mcp":
+            csv_path, jsonl_path, meta_path = temporary
+            with (
+                csv_path.open("w", encoding="utf-8-sig", newline="") as csv_stream,
+                jsonl_path.open("w", encoding="utf-8", newline="") as jsonl_stream,
+            ):
+                _write_csv(
+                    csv_stream,
+                    _mcp_rows(rows, jsonl_stream, snapshot["source"]),
+                    MCP_COLUMNS,
+                )
+        else:
+            path, meta_path = temporary
+            encoding = "utf-8-sig" if format == "csv" else "utf-8"
             with path.open("w", encoding=encoding, newline="") as stream:
-                writer(stream)
+                if format == "csv":
+                    _write_csv(stream, rows, GUI_COLUMNS)
+                else:
+                    _write_jsonl(stream, rows, schema="cpe.gui.snapshot-row/1")
+        meta_path.write_text(
+            json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="",
+        )
     return {
         "files": [str(path) for path in paths],
         "rows": len(rows),

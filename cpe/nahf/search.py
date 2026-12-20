@@ -14,12 +14,10 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
 
 from cpe.html_tree import strip_html_tags
 from cpe.http import (
     RateLimitedSearchClient,
-    UnsafeRedirectError,
     has_unsafe_query_chars,
     load_json_response,
 )
@@ -80,21 +78,11 @@ class SafeRedirectHandler(_HttpSafeRedirectHandler):
     """
 
     def __init__(self) -> None:
-        super().__init__(allowed_hosts=(_BASE_PARTS.netloc,), require_https=True)
-
-    def redirect_request(
-        self,
-        req: urllib.request.Request,
-        fp: Any,
-        code: int,
-        msg: str,
-        headers: Any,
-        newurl: str,
-    ) -> urllib.request.Request | None:
-        try:
-            return super().redirect_request(req, fp, code, msg, headers, newurl)
-        except UnsafeRedirectError:
-            return None
+        super().__init__(
+            allowed_hosts=(_BASE_PARTS.netloc,),
+            require_https=True,
+            reject_as_none=True,
+        )
 
 
 @dataclass(frozen=True)
@@ -137,13 +125,15 @@ def _text_field(row: dict[str, object], key: str) -> str:
     return value
 
 
-def parse(raw: bytes) -> Fetched:
+def parse(raw: bytes, *, expected_item: str | None = None) -> Fetched:
     try:
         payload = load_json_response(raw.decode("utf-8"))
         data = payload["data"]
         rows = data["list"]
         if not isinstance(data, dict) or not isinstance(rows, list):
             raise TypeError
+        if len(rows) > MAX_ITEMS:
+            raise ValueError
         count = data["totalCnt"]
         if isinstance(count, str):
             count = count.strip()
@@ -159,6 +149,11 @@ def parse(raw: bytes) -> Fetched:
     items: list[Item] = []
     for row in rows:
         if not isinstance(row, dict):
+            raise NahfError("search_layout")
+        # The displayed collection and its total refer to the entire page.
+        # Dropping a mismatched row would still misattribute the provider count.
+        item_id = _text_field(row, "item_id")
+        if expected_item is not None and item_id != expected_item:
             raise NahfError("search_layout")
         level_id = _text_field(row, "level_id").strip()
         if not level_id:
@@ -180,13 +175,11 @@ def parse(raw: bytes) -> Fetched:
                 title,
                 snippet,
                 article_url(level_id),
-                _text_field(row, "item_id"),
+                item_id,
                 _text_field(row, "item_name"),
                 truncated,
             )
         )
-        if len(items) >= MAX_ITEMS:
-            break
     if (total and not items) or len(items) > total:
         raise NahfError("search_layout")
     return Fetched(total, tuple(items))
@@ -260,4 +253,4 @@ class NahfClient(RateLimitedSearchClient):
             },
             method="POST",
         )
-        return parse(self._send(request, checkpoint))
+        return parse(self._send(request, checkpoint), expected_item=item_id)

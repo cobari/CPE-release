@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="以…爲・雖…而・非…不などの文型検索、パターンDSL、2〜4件の候補対照・校勘とMarkdown出力、出典付き用例とFAQを案内します。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ja.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文の文型検索手順とよくある質問","description":"以…爲・雖…而・非…不などの文型検索、パターンDSL、2〜4件の候補対照・校勘とMarkdown出力、出典付き用例とFAQを案内します。","url":"https://cobari.github.io/CPE-release/ja/patterns/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-18","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/patterns/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文の文型検索手順とよくある質問","description":"以…爲・雖…而・非…不などの文型検索、パターンDSL、2〜4件の候補対照・校勘とMarkdown出力、出典付き用例とFAQを案内します。","url":"https://cobari.github.io/CPE-release/ja/patterns/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-20","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概要","item":"https://cobari.github.io/CPE-release/ja/"},{"@type":"ListItem","position":2,"name":"文型検索・FAQ","item":"https://cobari.github.io/CPE-release/ja/patterns/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"オンライン資料源で結果が0件になる、または空白を入力できないのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"実録・韓国史DB・NAHF・NRICH・ITH・SAT・AKS・THDL・CSID・CanD・奎章閣・SHIPS・デジタル延喜式など多くの公開検索画面は、空白・引用符・演算子を含まない連続した1語句のみを受け付けます。また NDL は2文字以上が必要です。0件であってもコーパス全体に存在しないことを意味しません。"}},{"@type":"Question","name":"「可能性が高い／低い」という分類は文法的な正解を意味しますか？","acceptedAnswer":{"@type":"Answer","text":"いいえ。複合検索の分類（パターンDSLの「一致」／「要確認」）は、より近い第2要素を飛び越えているか、句読点をまたいでいるかなどの構造的な手がかりを示すだけで、文法判断を確定しません。必ず出典リンクから原文全体を確認してください。"}},{"@type":"Question","name":"表示言語を切り替えると漢文原文の文字（旧字体・簡体字など）は変換されますか？","acceptedAnswer":{"@type":"Answer","text":"変換されません。日本語・韓国語・簡体字中国語・繁体字中国語・ベトナム語・英語の切り替えはUI表示のみを対象とし、原文の文字や句読点を変更しません。"}},{"@type":"Question","name":"フォルダーに入れた .docx や .pdf ファイルが読み込まれません。","acceptedAnswer":{"@type":"Answer","text":"ローカル検索が対象とするのは UTF-8 プレーンテキスト（.txt, .md）と変換済み .texts.jsonl のみです。Word や PDF は UTF-8 の .txt 形式で保存してから追加してください。"}},{"@type":"Question","name":"検索結果やメモを引用・分析用に書き出せますか？","acceptedAnswer":{"@type":"Answer","text":"はい。GUI のエクスポート（CSV/JSONL と .meta.json 来歴ファイル）、CLI（cpe match）、候補ノートの JSONL エクスポートが利用できます。"}},{"@type":"Question","name":"一つの要素で複数の形を検索するには？","acceptedAnswer":{"@type":"Answer","text":"ローカルのパターン DSL ビルダーでは、一つの要素に指定する候補を | で区切ります。調べたい箇所に合わせてスロットの文字数と検索範囲を設定し、原文で実際に一致した形を確認してください。"}},{"@type":"Question","name":"一つの抜粋から候補が複数見つかるのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"固定文字の位置の組み合わせが複数見つかる場合があります。上の〈中庸〉の例では、最初の不と後に続く不を比べてください。前後の文脈を読み、残す候補を判断してください。"}},{"@type":"Question","name":"@sentence と @clause の使い分けと、「要確認」に表示される classification_unreviewed の意味は？","acceptedAnswer":{"@type":"Answer","text":"並列句での交差一致を抑え、読点などの節境界をまたがない範囲に絞りたい場合は @clause を、節境界をまたぐ構文も含めて一文全体から探したい場合は @sentence を使います。「要確認」に表示される classification_unreviewed は、選択（|）・非取得間隔（{..N}）・除外指定・3要素以上など単純な2要素対以外のパターンについて自動分類基準が未点検であることを示す表示であり、候補の妥当性が低いという判定ではありません。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -77,7 +77,7 @@
     <section class="sub-hero">
       <h1>漢文の文型検索手順<span class="pattern-group"><span class="pattern-unit">（<span class="pattern" lang="lzh">以…爲</span>・</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>）</span></span>と FAQ</h1>
       <p class="lead">ローカル全文検索とオンライン抜粋検索を組み合わせて文型の候補を収集し、A・B の文脈と構造的な手がかりを確認しながら原文の字体を変えずに検討できます。</p>
-      <p class="meta-note">パターンDSLの視覚ビルダー、候補ノート、候補比較機能は、単一検索・複合検索とともに v4.1 に含まれています。</p>
+      <p class="meta-note">パターンDSLでは、まず語を入力します。<strong>検索条件</strong>で検索範囲と除外文字を指定し、<strong>文型の管理</strong>でパターンを保存したりファイルを開いたりできます。式は<strong>パターンのプレビュー</strong>で確認します。</p>
       <nav class="jump-nav" aria-label="このページの目次"><a href="#search-modes">3つの検索モード</a><a href="#dsl-example">パターンDSL の記述例（.toml・ビルダー）</a><a href="#evidence">証拠の検討と原文保持の原則</a><a href="#attested-examples">出典を確認できる三つの文型例</a><a href="#questions">よくある質問（FAQ）</a></nav>
     </section>
     <section>
@@ -93,7 +93,7 @@
         </article>
         <article class="step-item">
           <h3>3. パターンDSL（ローカル専用）</h3>
-          <p>v4.1 では選択語（<code>|</code>）、文字間隔の上下限、除外文字、文／節／文字窓の境界を画面上で組み立てるほか、UTF-8 の <code>.toml</code> パターン定義を読み込めます。</p>
+          <p>v5.0 では選択語（<code>|</code>）、文字間隔の上下限、除外文字、文／節／文字窓の境界を画面上で組み立てるほか、UTF-8 の <code>.toml</code> パターン定義を読み込めます。</p>
         </article>
       </div>
     </section>
@@ -212,7 +212,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
     <aside class="cta-band">
       <div>
         <h2>実際の資料源で試す</h2>
-        <p>21の連携データベースの制約一覧や、ローカル MCP サーバーの設定手順もあわせてご確認ください。</p>
+        <p>26の連携データベースの制約一覧や、ローカル MCP サーバーの設定手順もあわせてご確認ください。</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../ja/">ダウンロード・概要</a>
@@ -222,7 +222,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
     </aside>
   </main>
   <footer class="site-foot">
-    <p>バージョン 4.1（タグ v4.1）。MIT ライセンス。連携先の機関やデータベースとは関係のない個人の独立プロジェクトです。データベースの本文コーパス、現代語訳、API の生の応答は含まれていません。</p>
+    <p>バージョン 5.0（タグ v5.0）。MIT ライセンス。連携先の機関やデータベースとは関係のない個人の独立プロジェクトです。データベースの本文コーパス、現代語訳、API の生の応答は含まれていません。</p>
     <p>GitHub のソースとリリース · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">ご意見・ご要望を送る（Google フォーム）</a></p>
   </footer>

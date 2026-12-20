@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import errno
 import hashlib
 import os
 import tempfile
@@ -14,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cpe.local.file_lock import exclusive
+from cpe.local.paths import resolve_path
 
 
 def check_prefix(prefix: Path) -> None:
@@ -24,12 +24,7 @@ def check_prefix(prefix: Path) -> None:
 
 def _resolve_path(path: Path) -> Path:
     """Resolve a path and translate symlink-loop RuntimeError to OSError."""
-    try:
-        return path.resolve()
-    except RuntimeError as error:
-        raise OSError(
-            getattr(errno, "ELOOP", errno.EINVAL), str(error), str(path)
-        ) from None
+    return resolve_path(path)
 
 
 def _file_identity(path: Path) -> tuple[int, int] | None:

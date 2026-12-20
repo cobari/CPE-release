@@ -22,13 +22,14 @@ import urllib.parse
 import uuid
 from base64 import b64encode
 from collections import OrderedDict
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
-from dataclasses import replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
+from cpe.application import library_service, review_service
+from cpe.application.library_service import LibraryService
 from cpe.docusky.adapter import (
     BY_DATABASE,
     MAX_DATABASE_NAME_CHARS,
@@ -38,24 +39,26 @@ from cpe.docusky.adapter import (
 )
 from cpe.export import collation
 from cpe.export import snapshot as snapshot_export
+from cpe.export.deferred import DEFERRED_RECORD_TYPES
 from cpe.export.run_file import (
     ENGINE_VERSION,
     inputs_section,
     normalization_section,
     settings_section,
 )
-from cpe.gui import compare, review
+from cpe.gui import compare, review, review_backup
 from cpe.gui import patterns as gui_patterns
 from cpe.gui.cand import search_cand as search_cand
 from cpe.gui.compare_worker import AlignmentWorkerError, ComparisonCancelled
 from cpe.gui.csid import search_csid as search_csid
 from cpe.gui.external import search_engishiki as search_engishiki
+from cpe.gui.external import search_jicheng as search_jicheng
 from cpe.gui.external import search_ships as search_ships
+from cpe.gui.fosizhi import search_fosizhi as search_fosizhi
 from cpe.gui.kyudb import search_kyudb as search_kyudb
 from cpe.gui.mokkanko import search_mokkanko as search_mokkanko
+from cpe.gui.nrich_epigraphy import search_nrich_epigraphy as search_nrich_epigraphy
 from cpe.gui.online import (
-    SOURCE_OPTION_KEYS,
-    SOURCE_OPTION_MAX_LENGTH,
     itkc_plan,
     merge_docusky_page_results,
     repeated_docusky_page,
@@ -80,19 +83,19 @@ from cpe.gui.result_snapshots import (
     SharedInputs,
     SnapshotError,
 )
+from cpe.gui.ryuoki import search_ryuoki as search_ryuoki
 from cpe.gui.search_session import ItkcSearchSession
 from cpe.gui.service import (
-    STAT_MISSES_RESTORED_MTIME,
     Library,
-    incremental_previous,
     search_pair,
     search_words,
-    text_from,
 )
 from cpe.gui.sort_scope import SORTS
 from cpe.gui.thdl import search_thdl as search_thdl
+from cpe.gui.uigwe import search_uigwe as search_uigwe
 from cpe.gui.woodslip import search_woodslip as search_woodslip
 from cpe.gui.work_finder import work_finder_catalog
+from cpe.local.import_providers import OFFLINE_PROVIDERS
 from cpe.local.release_jobs import ReleaseJobs, convert_release
 from cpe.local.search import SEARCH_VERSION
 from cpe.local.txt import BUNDLE_SUFFIX, InputError, manifest_path
@@ -115,6 +118,7 @@ from cpe.sources import (
     ONLINE_SOURCE_IDS,
     base_source,
     dispatch_online_search,
+    is_online_source,
     make_online_client,
     normalize_online_source,
 )
@@ -125,7 +129,7 @@ from cpe.sources import (
     historydb_catalog as shared_historydb_catalog,
 )
 from cpe.sources import (
-    is_online_source as online_source,
+    kyudb_catalog as shared_kyudb_catalog,
 )
 from cpe.sources import (
     nahf_catalog as shared_nahf_catalog,
@@ -155,7 +159,6 @@ def _safe_file_type_label(label: Any, fallback: str) -> str:
 
 MAX_PATTERN_FILE_BYTES = 1024 * 1024
 MAX_VARIANT_TABLE_BYTES = 16 * 1024 * 1024
-MAX_REVIEW_BACKUP_BYTES = 20 * 1024 * 1024
 MAX_REVIEW_SOURCE_CHARS = len(DOCUSKY_PREFIX) + MAX_DATABASE_NAME_CHARS
 MAX_PATTERN_TOKENS = 16
 MAX_EXPORT_TOKENS = 8
@@ -173,15 +176,7 @@ I18N = HERE / "i18n"
 LANGUAGES = ("ko", "ja", "zh-Hans", "zh-Hant", "vi", "en")
 LOCAL_SOURCES = LOCAL_SOURCE_IDS
 ONLINE_SOURCES = ONLINE_SOURCE_IDS
-
-
-def _same_folder(first: Path, second: Path) -> bool:
-    try:
-        if first.resolve() == second.resolve():
-            return True
-        return first.samefile(second)
-    except (OSError, RuntimeError):
-        return False
+online_source = is_online_source
 
 
 @lru_cache(maxsize=len(LANGUAGES))
@@ -198,30 +193,44 @@ def _home_icon(path: Path) -> str:
     return f"data:image/png;base64,{icon}"
 
 
-def _load_folder(
-    path: str,
-    settings: Settings,
-    *,
-    previous: Library | None = None,
-    verify_contents: bool = False,
-) -> Library:
-    """One folder as a library; a root that cannot be listed is a failed read.
+@dataclass(frozen=True)
+class _StagedDocuSkyPage:
+    source: str
+    snapshot_id: str
+    settings: Settings
+    answer: dict[str, Any]
 
-    Library.load records an unlistable subfolder in `skipped` and keeps going,
-    which suits a folder with one unreadable part. When the root itself cannot
-    be listed (`skipped` holds "."), nothing was read, and opening, loading and
-    rescanning must all report load_failed rather than an empty library.
 
-    verify_contents marks a rescan the user asked for: where stat cannot prove a
-    file unchanged (STAT_MISSES_RESTORED_MTIME), every file is hashed so that
-    the rescan reads every edit.
-    """
-    strict_verify = verify_contents and STAT_MISSES_RESTORED_MTIME
-    with incremental_previous(previous, strict_verify=strict_verify):
-        library = Library.load([Path(path)], settings)
-    if "." in library.skipped:
-        raise OSError(f"{path}: folder cannot be listed")
-    return library
+def _matcher_provenance(settings: Settings) -> dict[str, Any]:
+    return {
+        "normalization": normalization_section(settings.normalization),
+        "settings": {
+            **settings_section(settings),
+            "state_limit": settings.state_limit,
+            "result_limit": settings.result_limit,
+        },
+    }
+
+
+def _docusky_page_error(
+    previous: Mapping[str, Any], request: Mapping[str, Any], settings: Settings
+) -> str | None:
+    query = previous["query"]
+    continuation = previous.get("continuation") or {}
+    fields = ("query",) if query.get("mode") == "words" else ("first", "second")
+    if (
+        previous["source_id"] != request["source"]
+        or query.get("mode") != request.get("mode")
+        or any(query.get(field) != request.get(field) for field in fields)
+        or not continuation.get("has_more")
+        or continuation.get("page") != request["page"] - 1
+    ):
+        return "bad_request"
+    if previous["generation"] != request.get("generation") or any(
+        previous.get(k) != v for k, v in _matcher_provenance(settings).items()
+    ):
+        return "search_cancelled"
+    return None
 
 
 def _local_search_answer(
@@ -241,14 +250,8 @@ def _local_search_answer(
                 year=text.local.year,
                 year_end=text.local.year_end,
             )
-        settings = library.settings
         provenance = {
-            "normalization": normalization_section(settings.normalization),
-            "settings": {
-                **settings_section(settings),
-                "state_limit": settings.state_limit,
-                "result_limit": settings.result_limit,
-            },
+            **_matcher_provenance(library.settings),
             "inputs": SharedInputs(inputs),
         }
         library._export_provenance = provenance
@@ -289,6 +292,24 @@ def _continue_row_ids(
         record = row.get("record")
         if isinstance(record, dict) and record.get("result_id") == old:
             record["result_id"] = new
+        elif isinstance(record, DEFERRED_RECORD_TYPES) and (
+            record.current_result_id() == old
+        ):
+            row["record"] = record.with_result_id(new)
+
+
+@dataclass(frozen=True)
+class _VariantDraft:
+    token: str
+    path: Path
+    table: VariantTable
+
+
+def _read_normalization_table(path: Path) -> tuple[Path, VariantTable]:
+    resolved = path.resolve()
+    if not resolved.is_file() or resolved.stat().st_size > MAX_VARIANT_TABLE_BYTES:
+        raise NormalizationError("Invalid variant table file or size")
+    return resolved, load_variant_table(resolved)
 
 
 class Api:
@@ -300,15 +321,13 @@ class Api:
         preferences: Preferences | None = None,
         folder: str = "",
     ) -> None:
-        self._library = library
         self._preferences = preferences or Preferences()
-        self._folder = folder
-        self._local_lock = threading.RLock()
         self._client_lock = threading.RLock()
         self._itkc_session_lock = threading.RLock()
         self._itkc_start_lock = threading.Lock()
         self._itkc_session: ItkcSearchSession | None = None
         self._search_generation = 0
+        self._submitted_search: review_service.SubmittedSearch | None = None
         self._snapshot_lock = threading.RLock()
         self._result_snapshots = ResultSnapshotStore(max_snapshots=16)
         self._panel_snapshots: dict[str, str] = {}
@@ -323,16 +342,13 @@ class Api:
         # Only _begin_comparison and _end_comparison replace it.
         self._compare_lock = threading.Lock()
         self._compare_cancel: threading.Event | None = None
+        self._compare_cache: dict[str, tuple[tuple[Any, ...], Any]] = {}
+        self._compare_review_revision = 0
         self._export_lock = threading.Lock()
         self._export_tokens: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._export_overwrite_tokens: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._ctp_operation_lock = threading.Lock()
-        self._local_busy = 0
-        self._active_local = "local"
-        self._local_libraries = {"local": library}
-        self._local_paths = {"local": folder}
-        self._local_errors: dict[str, str] = {}
-        self._local_revisions: dict[str, int] = {}
+        self._norm_variant_draft: _VariantDraft | None = None
         self._norm_variants_path: Path | None = None
         self._norm_variants_missing = False
         restored_opts, v_path, v_missing = self._restore_saved_normalization(
@@ -346,26 +362,11 @@ class Api:
             try:
                 new_settings = replace(library.settings, normalization=restored_opts)
                 library = library.renormalize(new_settings)
-                self._library = library
-                self._local_libraries = {"local": library}
                 self._norm_variants_path = v_path
             except (InputError, NormalizationError):
                 pass
-        self._restore_local_libraries(library, folder)
-        saved_sources = self._preferences.load().get("sources")
-        self._selected_sources = (
-            list(dict.fromkeys(saved_sources))
-            if isinstance(saved_sources, list)
-            and 0 <= len(saved_sources) <= 4
-            and all(
-                isinstance(code, str)
-                and (self._local_configured(code) or online_source(code))
-                for code in saved_sources
-            )
-            else [self._active_local]
-            if self._active_local
-            else []
-        )
+        self._libraries = LibraryService(library, self._preferences, folder)
+        self._review_service = review_service.ReviewService(self._libraries)
         self._window: Any = None
         # Online clients live for the session, so their call caps count every search.
         for code in ONLINE_SOURCE_IDS:
@@ -388,9 +389,7 @@ class Api:
         self._external_job: dict[str, Any] | None = None
         self._external_closed = False
         self._release_jobs = ReleaseJobs()
-        self._docusky_staged: OrderedDict[str, tuple[str, dict[str, Any]]] = (
-            OrderedDict()
-        )
+        self._docusky_staged: OrderedDict[str, _StagedDocuSkyPage] = OrderedDict()
         self._rise: Any = None
         self._rise_lock = threading.Lock()
 
@@ -490,7 +489,7 @@ class Api:
                     from cpe.local.rise import preview as rise_preview
 
                     download = rise_preview(self._rise_client(), address, control)
-                elif provider in {"cbeta", "nikh-partial"}:
+                elif provider in OFFLINE_PROVIDERS:
                     from cpe.local.offline import fetch_file
 
                     download = fetch_file(provider, address, revision, control)
@@ -500,8 +499,8 @@ class Api:
                     control.checkpoint()
             except ExternalError as error:
                 return {"error": error.code}
-        with self._local_lock:
-            folder = self._folder
+        with self._libraries.lock:
+            folder = self._libraries.folder
         edition = download.edition
         if folder:
             from cpe.local.external_store import saved_edition
@@ -551,7 +550,7 @@ class Api:
         self, token: str, selected: Any, edition: str, reviewed: bool
     ) -> dict[str, Any]:
         """Save explicitly reviewed original-text units and reload the open folder."""
-        with self._local_operation():
+        with self._libraries.operation():
             from cpe.local.external import ExternalError, save
 
             # _external_lock guards only reading the pending preview here and
@@ -571,15 +570,20 @@ class Api:
                     isinstance(item, str) for item in selected
                 ):
                     return {"error": "external_selection"}
-                if not self._folder or not Path(self._folder).is_dir():
+                if (
+                    not self._libraries.folder
+                    or not Path(self._libraries.folder).is_dir()
+                ):
                     return {"error": "release_no_folder"}
-                if destination_error := self._destination_error(self._folder):
+                if destination_error := self._libraries.destination_error(
+                    self._libraries.folder
+                ):
                     return destination_error
                 try:
                     imported = save(
                         pending,
                         selected,
-                        Path(self._folder),
+                        Path(self._libraries.folder),
                         str(edition),
                         reviewed is True,
                     )
@@ -597,7 +601,7 @@ class Api:
                         self._external_token = ""
                 return {
                     "imported": imported,
-                    "library": self._reload_local_folder(self._folder),
+                    "library": self._libraries.refresh_import(self._libraries.folder),
                 }
 
     def close_external_jobs(self) -> None:
@@ -656,7 +660,7 @@ class Api:
             return {"job": job_id}
 
     def save_external_report(self, token: str) -> dict[str, Any]:
-        with self._local_operation():
+        with self._libraries.operation():
             from cpe.local.external import ExternalError
             from cpe.local.external_store import save_report
 
@@ -669,10 +673,10 @@ class Api:
                     pending = self._external_pending
                     if not token or token != self._external_token or pending is None:
                         return {"error": "external_stale"}
-                if not self._folder:
+                if not self._libraries.folder:
                     return {"error": "release_no_folder"}
                 try:
-                    report = save_report(pending, Path(self._folder))
+                    report = save_report(pending, Path(self._libraries.folder))
                     return {"report": str(report)}
                 except ExternalError as error:
                     return {"error": error.code}
@@ -703,8 +707,8 @@ class Api:
         from cpe.local.external import ExternalError
         from cpe.local.external_store import has_history
 
-        with self._local_lock:
-            folder = self._folder
+        with self._libraries.lock:
+            folder = self._libraries.folder
         try:
             return (
                 {"available": has_history(Path(folder))}
@@ -721,8 +725,8 @@ class Api:
         from cpe.local.external_store import history
 
         if folder is None:
-            with self._local_lock:
-                target_folder: str | Path = self._folder
+            with self._libraries.lock:
+                target_folder: str | Path = self._libraries.folder
         else:
             target_folder = folder
         try:
@@ -786,631 +790,32 @@ class Api:
             return False
         return True
 
-    def _restore_local_libraries(self, library: Library, folder: str) -> None:
-        # Texts or a folder given on the command line are this session's input;
-        # remembering the last session's folders must not replace them.
-        if library.texts and not folder:
-            return
-        data = self._preferences.load()
-        saved = data.get("local_folders")
-        if not isinstance(saved, dict):
-            if folder or library.texts:
-                return
-            saved = {}
-        if not saved and not folder and not library.texts:
-            # No remembered folder and no command-line texts: the window starts
-            # with no configured slot instead of an empty "local" row.
-            # Removing the last folder leaves an explicit empty state; do not
-            # revive the constructor's empty "local" slot on the next launch.
-            self._local_libraries = {}
-            self._local_paths = {}
-            self._local_errors = {}
-            self._active_local = ""
-            self._library = Library([], library.settings)
-            self._folder = ""
-            return
-        paths = {
-            code: path
-            for code, path in saved.items()
-            if code in LOCAL_SOURCES and isinstance(path, str) and path
-        }
-        active = data.get("active_local")
-        active = active if isinstance(active, str) and active in paths else "local"
-        if not folder and paths:
-            self._local_libraries = {}
-            self._local_paths = {}
-            self._active_local = (
-                active if active in paths else next(iter(paths), "local")
-            )
-        if folder:
-            target = Path(folder)
-            active_path = paths.get(active)
-            matched = (
-                active
-                if active_path
-                and (active_path == folder or _same_folder(Path(active_path), target))
-                else next(
-                    (
-                        code
-                        for code, path in paths.items()
-                        if path == folder or _same_folder(Path(path), target)
-                    ),
-                    None,
-                )
-            )
-            if matched is not None:
-                self._active_local = matched
-                self._local_libraries = {matched: library}
-                self._local_paths = {matched: folder}
-        # Saved paths are checked for existence but not read: each slot loads when
-        # it is searched, activated, or chosen for import. Only the active slot is
-        # read before the window opens; the fallback path may read further slots
-        # when the remembered active folder is unusable.
-        for code, path in paths.items():
-            # A folder given on the command line keeps its slot; the check is of
-            # the path the slot holds, not of the stale saved one it replaced.
-            held = self._local_paths.setdefault(code, path)
-            try:
-                is_directory = Path(held).is_dir()
-            except OSError:
-                is_directory = False
-            if not is_directory:
-                self._local_errors[code] = "load_failed"
-        if self._active_local not in self._local_libraries:
-            for code in (
-                self._active_local,
-                *(code for code in LOCAL_SOURCES if code != self._active_local),
-            ):
-                if code not in self._local_paths:
-                    continue
-                if self._load_local_slot(code, library.settings) is not None:
-                    self._active_local = code
-                    break
-        self._library = self._local_libraries.get(self._active_local, library)
-        self._folder = self._local_paths.get(self._active_local, "")
-        if self._active_local in self._local_errors:
-            self._folder = ""
-
-    def _local_configured(self, code: str) -> bool:
-        """A slot is configured when it is loaded or has a saved folder."""
-        return code in self._local_libraries or bool(self._local_paths.get(code))
-
-    def _load_local_slot(
-        self, code: str, settings: Settings, *, retry: bool = False
-    ) -> Library | None:
-        """Read one saved slot without holding the lock across its disk work.
-
-        A search or activation can start this while the settings screen asks
-        `local_libraries()`; holding the lock for `Library.load` would make the
-        screen look frozen. The install is conditional on the folder not having
-        been replaced and on no import having started meanwhile.
-
-        `retry` ignores the recorded error and the empty library that a failed
-        read left behind while it reads, so an explicit retry can recover a
-        folder that became readable again. Both are replaced only by a successful
-        install; a failed or stale retry leaves the failed state as it was.
-        """
-        with self._local_lock:
-            if code in self._local_errors and not retry:
-                return None
-            existing = self._local_libraries.get(code)
-            if existing is not None and not (retry and code in self._local_errors):
-                return existing
-            path = self._local_paths.get(code, "")
-            if not path or self._local_busy:
-                return None
-            # A retry may replace only the failed snapshot it started from. The
-            # identity and revision catch a concurrent retry, a reload, or a
-            # same-path replacement that installed a newer library while this
-            # read was out of the lock.
-            failed = existing
-            revision = self._local_revisions.get(code, 0)
-        try:
-            library = _load_folder(path, settings)
-        except (InputError, OSError, NormalizationError):
-            # A variant table that touches this folder's delimiters fails the read
-            # like a bad manifest (cpe.match.engine check_variants); escaping as an
-            # exception would leave the slot with no recorded error to retry from.
-            with self._local_lock:
-                if (
-                    self._local_paths.get(code) == path
-                    and not self._local_busy
-                    and self._local_libraries.get(code) is failed
-                    and self._local_revisions.get(code, 0) == revision
-                    and self._library.settings is settings
-                ):
-                    if code not in self._local_libraries:
-                        self._local_libraries[code] = Library([], settings)
-                        self._local_errors[code] = "load_failed"
-            return None
-        while True:
-            with self._local_lock:
-                if self._local_busy or self._local_paths.get(code) != path:
-                    return None
-                current = self._local_libraries.get(code)
-                if retry:
-                    if (
-                        current is not failed
-                        or self._local_revisions.get(code, 0) != revision
-                    ):
-                        return None
-                elif code in self._local_errors:
-                    return None
-                elif current is not None:
-                    return current
-                current_settings = self._library.settings
-                if current_settings is settings:
-                    self._local_libraries[code] = library
-                    self._local_errors.pop(code, None)
-                    if code == self._active_local:
-                        self._library = library
-                        self._folder = path
-                    return library
-            try:
-                library = library.renormalize(current_settings)
-            except (InputError, NormalizationError):
-                with self._local_lock:
-                    if (
-                        self._local_paths.get(code) == path
-                        and not self._local_busy
-                        and self._local_libraries.get(code) is failed
-                        and self._local_revisions.get(code, 0) == revision
-                        and self._library.settings is current_settings
-                    ):
-                        if code not in self._local_libraries:
-                            self._local_libraries[code] = Library([], current_settings)
-                            self._local_errors[code] = "load_failed"
-                return None
-            settings = current_settings
-
-    def _destination_error(self, folder: str) -> dict[str, Any] | None:
-        with self._local_lock:
-            if any(
-                code in self._local_errors and _same_folder(Path(path), Path(folder))
-                for code, path in self._local_paths.items()
-                if path
-            ):
-                return {"error": "load_failed", "path": folder}
-        return None
-
-    @staticmethod
-    def _folder_preference_values(paths: dict[str, str], active: str) -> dict[str, Any]:
-        return {
-            "local_folders": paths,
-            "active_local": active,
-            "folder": paths.get(active, ""),
-        }
-
-    def _remember_local(
-        self, paths: dict[str, str], active: str, sources: list[str] | None = None
-    ) -> bool:
-        values = self._folder_preference_values(paths, active)
-        if sources is not None:
-            values["sources"] = sources
-        try:
-            self._preferences.update(values)
-        except OSError:
-            return False
-        return True
-
     def local_libraries(self) -> dict[str, Any]:
-        """Four independent source slots; only the active one is an import target."""
-        with self._local_lock:
-            libraries = []
-            for code in LOCAL_SOURCES:
-                path = self._local_paths.get(code, "")
-                loaded = (
-                    code in self._local_libraries and code not in self._local_errors
-                )
-                summary = (
-                    self._local_libraries[code].summary()
-                    if loaded
-                    else {"text_count": 0, "skipped": [], "skipped_count": 0}
-                )
-                libraries.append(
-                    {
-                        "id": code,
-                        "folder": path,
-                        "name": Path(path).name,
-                        "configured": loaded or bool(path),
-                        "loaded": loaded,
-                        "load_error": self._local_errors.get(code, ""),
-                        **summary,
-                    }
-                )
-            return {
-                "active": self._active_local,
-                "busy": bool(self._local_busy),
-                "selected": self._selected_sources.copy(),
-                "libraries": libraries,
-            }
+        return self._libraries.local_libraries()
 
     def activate_local(self, source: str) -> dict[str, Any]:
-        with self._local_lock:
-            if self._local_busy:
-                return {"error": "local_busy"}
-            if source not in LOCAL_SOURCES or not self._local_configured(source):
-                return {"error": "bad_request"}
-            if source in self._local_errors:
-                return {"error": "load_failed", "path": self._local_paths[source]}
-            path = self._local_paths.get(source, "")
-            library = self._local_libraries.get(source)
-            settings = self._library.settings
-        if library is None:
-            library = self._load_local_slot(source, settings)
-            if library is None:
-                with self._local_lock:
-                    if source in self._local_errors:
-                        return {
-                            "error": "load_failed",
-                            "path": self._local_paths.get(source, ""),
-                        }
-                    if self._local_busy:
-                        return {"error": "local_busy"}
-                    return {"error": "bad_request"}
-        with self._local_lock:
-            if self._local_busy:
-                return {"error": "local_busy"}
-            if (
-                self._local_paths.get(source, "") != path
-                or source not in self._local_libraries
-            ):
-                return {"error": "bad_request"}
-            library = self._local_libraries[source]
-            if not self._remember_local(self._local_paths, source):
-                return {"error": "preferences_write_failed"}
-            self._active_local = source
-            self._library = library
-            self._folder = path
-            return self.library()
+        return self._libraries.activate_local(source)
 
     def load_local(self, source: str) -> dict[str, Any]:
-        """Read one saved slot without making it the active import target.
-
-        This is also the explicit retry: a slot whose earlier read failed is read
-        again, so the page's Retry button can recover from a folder that became
-        readable. The error stays recorded until a read succeeds, and the active
-        target, the selection and the saved preferences are left alone.
-        """
-        with self._local_lock:
-            if source not in LOCAL_SOURCES or not self._local_configured(source):
-                return {"error": "bad_request"}
-            if self._local_busy:
-                return {"error": "local_busy"}
-            retry = source in self._local_errors
-            settings = self._library.settings
-        library = self._load_local_slot(source, settings, retry=retry)
-        if library is None:
-            with self._local_lock:
-                if source in self._local_errors:
-                    return {
-                        "error": "load_failed",
-                        "path": self._local_paths.get(source, ""),
-                    }
-                if self._local_busy:
-                    return {"error": "local_busy"}
-                if source in self._local_libraries:
-                    # Another caller loaded or replaced the slot while the retry
-                    # read; report that state instead of a stale failure.
-                    return self.local_libraries()
-            return {"error": "bad_request"}
-        return self.local_libraries()
+        return self._libraries.load_local(source)
 
     def reload_local(self, source: str) -> dict[str, Any]:
-        """Rescan a saved folder, retaining the current snapshot on failure.
-
-        This replaces only one library. Selection, import target and preferences
-        stay unchanged, and disk work never holds the status snapshot lock.
-        """
-        with self._local_lock:
-            if source not in LOCAL_SOURCES or not self._local_paths.get(source):
-                return {"error": "bad_request"}
-            if self._local_busy:
-                return {"error": "local_busy"}
-            path = self._local_paths[source]
-            previous = self._local_libraries.get(source)
-            revision = self._local_revisions.get(source, 0)
-            settings = self._library.settings
-        try:
-            if not Path(path).is_dir():
-                return {"error": "load_failed", "path": path}
-            library = _load_folder(
-                path, settings, previous=previous, verify_contents=True
-            )
-        except (InputError, OSError, NormalizationError):
-            return {"error": "load_failed", "path": path}
-        with self._local_lock:
-            # A slow rescan must not overwrite a newer open, retry or import,
-            # including removal followed by re-adding the same folder path.
-            if (
-                self._local_busy
-                or self._local_paths.get(source) != path
-                or self._local_libraries.get(source) is not previous
-                or self._local_revisions.get(source, 0) != revision
-                or self._library.settings is not settings
-            ):
-                return {"error": "local_busy"}
-            self._local_libraries[source] = library
-            self._local_errors.pop(source, None)
-            self._local_revisions[source] = revision + 1
-            if source == self._active_local:
-                self._library = library
-                self._folder = path
-            return self.local_libraries()
+        return self._libraries.reload_local(source)
 
     def remove_local(self, source: str) -> dict[str, Any]:
-        """Remove one saved slot from search and import without touching its files."""
-        with self._local_lock:
-            if source not in LOCAL_SOURCES or not self._local_configured(source):
-                return {"error": "bad_request"}
-            if self._local_busy:
-                return {"error": "local_busy"}
-            paths = {
-                code: path for code, path in self._local_paths.items() if code != source
-            }
-            selected = [code for code in self._selected_sources if code != source]
-            active = self._active_local
-            if active == source:
-                active = next(
-                    (
-                        code
-                        for code in LOCAL_SOURCES
-                        if code in paths and code not in self._local_errors
-                    ),
-                    next((code for code in LOCAL_SOURCES if code in paths), ""),
-                )
-            settings = self._library.settings
-            active_folder = (
-                "" if active in self._local_errors else paths.get(active, "")
-            )
-            try:
-                self._preferences.update(
-                    {
-                        "local_folders": paths,
-                        "active_local": active,
-                        "folder": active_folder,
-                        "sources": selected,
-                    }
-                )
-            except OSError:
-                return {"error": "preferences_write_failed"}
-            self._local_paths = paths
-            self._local_libraries.pop(source, None)
-            self._local_errors.pop(source, None)
-            # Keep a monotonic per-slot epoch across removal so a read that
-            # started before this removal cannot install after a later re-add
-            # of the same path (the ABA case).
-            self._local_revisions[source] = self._local_revisions.get(source, 0) + 1
-            self._selected_sources = selected
-            self._active_local = active
-            self._folder = active_folder
-            self._library = self._local_libraries.get(active) or Library([], settings)
-            need_load = bool(
-                active
-                and active not in self._local_errors
-                and active not in self._local_libraries
-            )
-            if not need_load:
-                return self.local_libraries()
-        self._load_local_slot(active, settings)
-        with self._local_lock:
-            return self.local_libraries()
-
-    @staticmethod
-    def _source_preference_values(
-        sources: Any, options: Any, local_configured: Callable[[str], bool]
-    ) -> dict[str, Any] | None:
-        if (
-            not isinstance(sources, list)
-            or not 0 <= len(sources) <= 4
-            or not all(isinstance(code, str) for code in sources)
-            or len(set(sources)) != len(sources)
-            or any(
-                not local_configured(code) and not online_source(code)
-                for code in sources
-            )
-            or sum(
-                1
-                for code in sources
-                if code == "docusky" or code.startswith("docusky:")
-            )
-            > 1
-        ):
-            return None
-        values: dict[str, Any] = {"sources": sources}
-        if options is not None:
-            if not isinstance(options, dict) or set(options) - set(SOURCE_OPTION_KEYS):
-                return None
-            clean: dict[str, str] = {}
-            for key in SOURCE_OPTION_KEYS:
-                value = options.get(key, "")
-                if not isinstance(value, str) or len(value) > SOURCE_OPTION_MAX_LENGTH:
-                    return None
-                clean[key] = value
-            values["source_options"] = clean
-        return values
+        return self._libraries.remove_local(source)
 
     def set_sources(self, sources: Any, options: Any = None) -> dict[str, Any]:
-        with self._local_lock:
-            values = self._source_preference_values(
-                sources, options, self._local_configured
-            )
-            if values is None:
-                return {"error": "bad_request"}
-            try:
-                self._preferences.update(values)
-            except OSError:
-                return {"error": "preferences_write_failed"}
-            self._selected_sources = sources.copy()
-            return {"sources": sources.copy()}
+        return self._libraries.set_sources(sources, options)
 
     def source_options(self) -> dict[str, str]:
-        """The last selected history database and NAHF collection, if saved."""
-        saved = self._preferences.load().get("source_options")
-        if not isinstance(saved, dict):
-            return {}
-        return {
-            key: value
-            for key in SOURCE_OPTION_KEYS
-            if isinstance(value := saved.get(key), str)
-            and 0 < len(value) <= SOURCE_OPTION_MAX_LENGTH
-        }
-
-    @contextmanager
-    def _local_operation(self) -> Iterator[None]:
-        # Folder changes cannot redirect an import while its network/disk work runs.
-        # Searching the other immutable library snapshots remains available.
-        with self._local_lock:
-            self._local_busy += 1
-        try:
-            yield
-        finally:
-            with self._local_lock:
-                self._local_busy -= 1
+        return self._libraries.source_options()
 
     def open_folder(self, folder: str, source: str = "") -> dict[str, Any]:
-        """Replace one slot only after its folder and preferences both succeed."""
-        with self._local_lock:
-            if self._local_busy:
-                return {"error": "local_busy"}
-            chosen = source or self._active_local
-            if not chosen:
-                chosen = next(
-                    (code for code in LOCAL_SOURCES if code not in self._local_paths),
-                    "local",
-                )
-        return self._open_folder(folder, chosen)
+        return self._libraries.open_folder(folder, source)
 
-    def _open_folder(self, folder: str, source: str) -> dict[str, Any]:
-        if source not in LOCAL_SOURCES or not isinstance(folder, str) or not folder:
-            return {"error": "bad_request"}
-        stored = str(Path(folder).absolute())
-        try:
-            target = Path(stored).resolve()
-            if not target.is_dir():
-                return {"error": "load_failed", "path": folder}
-        except (OSError, RuntimeError):
-            return {"error": "load_failed", "path": folder}
-        with self._local_lock:
-            if self._local_busy:
-                return {"error": "local_busy"}
-            if any(
-                code != source and path and _same_folder(Path(path), target)
-                for code, path in self._local_paths.items()
-            ):
-                return {"error": "local_duplicate", "path": folder}
-            prior_path = self._local_paths.get(source)
-            revision = self._local_revisions.get(source, 0)
-            settings = self._library.settings
-        try:
-            # Reading a large folder must not hold the lock used by status snapshots.
-            library = _load_folder(stored, settings)
-        except (InputError, OSError, NormalizationError):
-            # The path is data, not text: the page words the error from its catalog.
-            return {"error": "load_failed", "path": folder}
-        with self._local_lock:
-            if self._local_busy:
-                return {"error": "local_busy"}
-            if (
-                self._local_paths.get(source) != prior_path
-                or self._local_revisions.get(source, 0) != revision
-                or self._library.settings is not settings
-            ):
-                # Another open changed this slot or the active library while the
-                # folder was read; do not install a stale result.
-                return {"error": "local_busy"}
-            if any(
-                code != source and path and _same_folder(Path(path), target)
-                for code, path in self._local_paths.items()
-            ):
-                return {"error": "local_duplicate", "path": folder}
-            # Re-read paths and selection at commit: another slot may have changed.
-            paths = {**self._local_paths, source: stored}
-            selected = self._selected_sources.copy()
-            if not selected:
-                selected = [source]
-            if not self._remember_local(paths, source, selected):
-                return {"error": "preferences_write_failed"}
-            self._local_libraries[source] = library
-            self._local_paths = paths
-            self._local_errors.pop(source, None)
-            self._local_revisions[source] = self._local_revisions.get(source, 0) + 1
-            self._selected_sources = selected
-            self._active_local = source
-            self._library, self._folder = library, stored
-            return self.library()
-
-    def _reload_local_folder(self, folder: str) -> dict[str, Any]:
-        """Refresh an import's destination slot without replacing another folder."""
-        try:
-            target = Path(folder).resolve()
-        except (OSError, RuntimeError):
-            return {"error": "load_failed", "path": folder}
-        with self._local_lock:
-            source = next(
-                (
-                    code
-                    for code, path in self._local_paths.items()
-                    if path and _same_folder(Path(path), target)
-                ),
-                None,
-            )
-            if source is None:
-                return {"error": "import_not_open", "path": folder}
-            previous = self._local_libraries.get(source)
-            revision = self._local_revisions.get(source, 0)
-            settings = self._library.settings
-        try:
-            library = _load_folder(folder, settings, previous=previous)
-        except (InputError, OSError, NormalizationError):
-            # The same failure set as _load_local_slot: an import's own destination
-            # that cannot be read back must answer the caller, not raise.
-            with self._local_lock:
-                if (
-                    self._local_revisions.get(source, 0) == revision
-                    and self._local_paths.get(source)
-                    and _same_folder(Path(self._local_paths[source]), target)
-                ):
-                    self._local_errors[source] = "load_failed"
-            return {"error": "load_failed", "path": folder}
-        while True:
-            with self._local_lock:
-                stored_path = self._local_paths.get(source, "")
-                if (
-                    self._local_revisions.get(source, 0) != revision
-                    or not stored_path
-                    or not _same_folder(Path(stored_path), target)
-                ):
-                    return {"error": "local_busy"}
-                current_settings = self._library.settings
-                if current_settings == settings:
-                    if not self._remember_local(self._local_paths, source):
-                        return {"error": "preferences_write_failed"}
-                    self._local_libraries[source] = library
-                    self._local_errors.pop(source, None)
-                    self._local_revisions[source] = revision + 1
-                    self._active_local = source
-                    self._library, self._folder = library, stored_path
-                    return self.library()
-            try:
-                library = Library(
-                    [
-                        text_from(text.local, current_settings, text.era)
-                        for text in library.texts
-                    ],
-                    current_settings,
-                    library.skipped,
-                )
-            except (InputError, NormalizationError):
-                with self._local_lock:
-                    if (
-                        self._local_revisions.get(source, 0) == revision
-                        and self._local_paths.get(source)
-                        and _same_folder(Path(self._local_paths[source]), target)
-                    ):
-                        self._local_errors[source] = "load_failed"
-                return {"error": "load_failed", "path": folder}
-            settings = current_settings
+    def library(self) -> dict[str, Any]:
+        return self._libraries.library()
 
     def datasets(self) -> list[dict[str, str]]:
         """The institute releases the import dialog offers (cpe.local.portal); the
@@ -1443,16 +848,16 @@ class Api:
     ) -> dict[str, Any]:
         """Download a listed release into a temporary file, convert it into folder,
         and open that folder."""
-        with self._local_operation():
+        with self._libraries.operation():
             from cpe.local.portal import PortalClient, download
             from cpe.local.releases import ReleaseError
 
             if not folder:
-                with self._local_lock:
-                    folder = self._folder
+                with self._libraries.lock:
+                    folder = self._libraries.folder
             if not folder or not Path(folder).is_dir():
                 return {"error": "release_no_folder"}
-            if destination_error := self._destination_error(folder):
+            if destination_error := self._libraries.destination_error(folder):
                 return destination_error
             with self._client_lock:
                 if self._portal is None:
@@ -1492,7 +897,7 @@ class Api:
 
     def choose_release_file(self, file_label: str) -> dict[str, Any]:
         """Ask the researcher for a local ZIP/XML release file without blocking jobs."""
-        with self._local_operation():
+        with self._libraries.operation():
             if self._window is None:
                 return {"cancelled": True}
             import webview
@@ -1507,7 +912,7 @@ class Api:
 
     def choose_release_directory(self) -> dict[str, Any]:
         """Ask the researcher for a directory of release files."""
-        with self._local_operation():
+        with self._libraries.operation():
             if self._window is None:
                 return {"cancelled": True}
             import webview
@@ -1557,7 +962,7 @@ class Api:
 
         `file_label` is the file-type name in the page's language, for the dialog.
         """
-        with self._local_operation():
+        with self._libraries.operation():
             if self._window is None:
                 return {"cancelled": True}
             import webview
@@ -1573,18 +978,18 @@ class Api:
     def _convert_release(
         self, source: str, folder: str, control: Any, *, batch: bool
     ) -> dict[str, Any]:
-        with self._local_operation():
-            folder = folder or self._folder
+        with self._libraries.operation():
+            folder = folder or self._libraries.folder
             if not folder or not Path(folder).is_dir():
                 return {"error": "release_no_folder"}
-            if destination_error := self._destination_error(folder):
+            if destination_error := self._libraries.destination_error(folder):
                 return destination_error
             return convert_release(
                 source,
                 folder,
                 batch=batch,
                 control=control,
-                reload_folder=self._reload_local_folder,
+                reload_folder=self._libraries.refresh_import,
             )
 
     def _import_release_file(
@@ -1602,7 +1007,7 @@ class Api:
 
         `file_label` is the file-type name in the page's language, for the dialog.
         """
-        with self._local_operation():
+        with self._libraries.operation():
             if self._window is None:
                 return {"cancelled": True}
             import webview
@@ -1619,7 +1024,7 @@ class Api:
 
     def import_word_files(self, paths: Any, folder: str = "") -> dict[str, Any]:
         """Convert Word files into folder (default: the open folder), then open it."""
-        with self._local_operation():
+        with self._libraries.operation():
             from cpe.local.docx_import import import_documents
             from cpe.local.releases import ReleaseError
 
@@ -1629,10 +1034,10 @@ class Api:
                 or not all(isinstance(path, str) and path for path in paths)
             ):
                 return {"error": "word_unreadable"}
-            folder = folder or self._folder
+            folder = folder or self._libraries.folder
             if not folder or not Path(folder).is_dir():
                 return {"error": "release_no_folder"}
-            if destination_error := self._destination_error(folder):
+            if destination_error := self._libraries.destination_error(folder):
                 return destination_error
             try:
                 imported = import_documents(
@@ -1642,11 +1047,11 @@ class Api:
                 return {"error": error.code}
             except OSError:
                 return {"error": "release_write_failed"}
-            return {"word": imported, "library": self._reload_local_folder(folder)}
+            return {"word": imported, "library": self._libraries.refresh_import(folder)}
 
     def import_releases(self, folder: str = "") -> dict[str, Any]:
         """Ask for the folder holding downloaded releases, then import them all."""
-        with self._local_operation():
+        with self._libraries.operation():
             if self._window is None:
                 return {"cancelled": True}
             import webview
@@ -1691,13 +1096,13 @@ class Api:
         self, address: str, folder: str = "", *, reset_cap: bool = True
     ) -> dict[str, Any]:
         """Save a CTP work into folder (default: the open text folder), then read it."""
-        with self._local_operation(), self._ctp_operation_lock:
+        with self._libraries.operation(), self._ctp_operation_lock:
             if not folder:
-                with self._local_lock:
-                    folder = self._folder
+                with self._libraries.lock:
+                    folder = self._libraries.folder
             if not folder:
                 return {"error": "ctp_no_folder"}
-            if destination_error := self._destination_error(folder):
+            if destination_error := self._libraries.destination_error(folder):
                 return destination_error
             from cpe.ctp.adapter import CtpClient, CtpError, import_work
 
@@ -1716,15 +1121,15 @@ class Api:
                 return {"error": error.code}
             except OSError:
                 return {"error": "ctp_write_failed"}
-            library = self._reload_local_folder(folder)
+            library = self._libraries.refresh_import(folder)
             return {"imported": imported, "library": library}
 
     def choose_folder(self, source: str = "") -> dict[str, Any]:
         """Ask for a folder with the system dialog, then open it."""
         if source and source not in LOCAL_SOURCES:
             return {"error": "bad_request"}
-        with self._local_lock:
-            if self._local_busy:
+        with self._libraries.lock:
+            if self._libraries.busy:
                 return {"error": "local_busy"}
         if self._window is None:
             return {"cancelled": True}
@@ -1755,10 +1160,6 @@ class Api:
             # Only the listed files: a code from the page never becomes a path.
             return {}
         return _catalog(code).copy()
-
-    def library(self) -> dict[str, Any]:
-        with self._local_lock:
-            return {**self._library.summary(), "folder": self._folder}
 
     def open_link(self, url: str) -> bool:
         """Open a result's source page in the system browser (web addresses only)."""
@@ -1814,6 +1215,9 @@ class Api:
     def nrich_client(self) -> Any:
         return self._online_client("nrich")
 
+    def nrich_epigraphy_client(self) -> Any:
+        return self._online_client("nrich_epigraphy")
+
     def sillok_client(self) -> Any:
         return self._online_client("sillok")
 
@@ -1825,6 +1229,10 @@ class Api:
 
     def nahf_client(self) -> Any:
         return self._online_client("nahf")
+
+    def kyudb_catalog(self) -> dict[str, Any]:
+        """Expose the same static collection codes as MCP. The GUI localizes by ID."""
+        return shared_kyudb_catalog(_catalog("en"))
 
     def nahf_catalog(self) -> dict[str, Any]:
         """Source-library collections for the NAHF selector; no provider request."""
@@ -1844,6 +1252,15 @@ class Api:
 
     def mokkanko_client(self) -> Any:
         return self._online_client("mokkanko")
+
+    def ryuoki_client(self) -> Any:
+        return self._online_client("ryuoki")
+
+    def uigwe_client(self) -> Any:
+        return self._online_client("uigwe")
+
+    def fosizhi_client(self) -> Any:
+        return self._online_client("fosizhi")
 
     def cand_client(self) -> Any:
         return self._online_client("cand")
@@ -1905,8 +1322,11 @@ class Api:
         with self._itkc_start_lock:
             if generation != self.search_generation():
                 return {"error": "search_cancelled"}
-            with self._local_lock:
-                settings = copy.deepcopy(self._library.settings)
+            with self._libraries.lock:
+                self._record_submission(
+                    request, "itkc", self._libraries.current.settings
+                )
+                settings = copy.deepcopy(self._libraries.current.settings)
             session = ItkcSearchSession(
                 uuid.uuid4().hex,
                 request,
@@ -1996,8 +1416,24 @@ class Api:
                     raise InterruptedError("superseded search")
 
             checkpoint()
-            with self._local_lock:
-                settings = self._library.settings
+            with self._libraries.lock:
+                settings = self._libraries.current.settings
+            snap_id = request.get("snapshot_id", "")
+            if not isinstance(snap_id, str):
+                return {"error": "bad_request"}
+            seen_ids: set[str] = set()
+            if snap_id:
+                previous = self._result_snapshots.continuation_metadata(snap_id)
+                if previous is None:
+                    return {"error": "snapshot_not_found"}
+                if error := _docusky_page_error(previous, request, settings):
+                    return {"error": error}
+                seen_ids.update(previous["continuation"]["identities"])
+                request = {**previous["query"], "page": page}
+            elif isinstance(request.get("seen_identities"), list):
+                seen_ids.update(
+                    item for item in request["seen_identities"] if isinstance(item, str)
+                )
             answer = search_docusky(
                 request,
                 self.docusky_client(),
@@ -2010,16 +1446,6 @@ class Api:
             if not isinstance(answer, dict) or "error" in answer:
                 return answer
 
-            seen_ids: set[str] = set()
-            snap_id = request.get("snapshot_id")
-            if isinstance(snap_id, str) and snap_id:
-                seen_ids.update(self._result_snapshots.continuation_identities(snap_id))
-            elif isinstance(request.get("seen_identities"), list):
-                seen_ids.update(
-                    str(item)
-                    for item in request["seen_identities"]
-                    if isinstance(item, str)
-                )
             incoming_ids = [
                 str(item)
                 for item in (answer.get("continuation") or {}).get("identities") or []
@@ -2031,10 +1457,17 @@ class Api:
                 }
 
             token = secrets.token_urlsafe(12)
-            with self._snapshot_lock:
+            with self._libraries.lock, self._snapshot_lock, self._client_lock:
+                checkpoint()
+                if self._libraries.current.settings != settings:
+                    return {"error": "search_cancelled"}
+                if snap_id and self._panel_snapshots.get(source) != snap_id:
+                    return {"error": "snapshot_not_found"}
                 while len(self._docusky_staged) >= 16:
                     self._docusky_staged.popitem(last=False)
-                self._docusky_staged[token] = (source, answer)
+                self._docusky_staged[token] = _StagedDocuSkyPage(
+                    source, snap_id, settings, answer
+                )
             presented = self._strip_records(answer)
             presented["page_token"] = token
             return presented
@@ -2057,16 +1490,35 @@ class Api:
             return {"error": "bad_request"}
         with self._snapshot_lock:
             entry = self._docusky_staged.get(page_token)
-            if entry is None:
+            if entry is None or not entry.snapshot_id:
                 return {"error": "bad_request"}
-            staged_source, staged_answer = entry
+            staged_source, staged_answer = entry.source, entry.answer
+            if not self._result_snapshots.has(snapshot_id):
+                return {"error": "snapshot_not_found"}
+            active_id = self._panel_snapshots.get(staged_source)
+            if entry.snapshot_id != snapshot_id:
+                # A second token for an already applied page still reports a
+                # repeat. It can never be used to advance another snapshot.
+                if active_id == snapshot_id and repeated_docusky_page(
+                    set(self._result_snapshots.continuation_identities(snapshot_id)),
+                    staged_answer["continuation"]["identities"],
+                ):
+                    return {"error": "page_repeated"}
+                return {"error": "bad_request"}
+            if active_id != snapshot_id:
+                return {"error": "snapshot_not_found"}
         existing = self._result_snapshots.get(snapshot_id)
         if "error" in existing:
             return existing
         generation = existing.get("generation")
         if generation is not None and generation != self.search_generation():
             return {"error": "search_cancelled"}
-        if existing.get("source_id") != staged_source:
+        current = existing.get("continuation") or {}
+        if (
+            existing.get("source_id") != staged_source
+            or not current.get("has_more")
+            or staged_answer["continuation"]["page"] != current["page"] + 1
+        ):
             return {"error": "bad_request"}
         try:
             merged = merge_docusky_page_results(existing, staged_answer)
@@ -2121,10 +1573,16 @@ class Api:
             )
         except SnapshotError as error:
             return {"error": error.code}
-        with self._snapshot_lock:
-            if self._docusky_staged.get(page_token) is None:
+        with self._libraries.lock, self._snapshot_lock, self._client_lock:
+            if self._docusky_staged.get(page_token) is not entry:
                 return {"error": "bad_request"}
-            if not self._result_snapshots.has(snapshot_id):
+            if self._libraries.current.settings != entry.settings or (
+                generation is not None and generation != self._search_generation
+            ):
+                return {"error": "search_cancelled"}
+            if self._panel_snapshots.get(
+                staged_source
+            ) != snapshot_id or not self._result_snapshots.has(snapshot_id):
                 return {"error": "snapshot_not_found"}
             try:
                 new_snapshot_id = self._result_snapshots.commit_replace(
@@ -2133,8 +1591,7 @@ class Api:
             except SnapshotError as error:
                 return {"error": error.code}
             self._docusky_staged.pop(page_token, None)
-            if self._panel_snapshots.get(staged_source) == snapshot_id:
-                self._panel_snapshots[staged_source] = new_snapshot_id
+            self._panel_snapshots[staged_source] = new_snapshot_id
         return self._present_panel(merged, prepared, paged=paged)
 
     def invalidate_searches(self, generation: int) -> bool:
@@ -2191,9 +1648,30 @@ class Api:
             return self._store_panel_snapshot(request, answer, generation, paged=paged)
         return answer
 
-    def _current_settings(self) -> Settings:
-        with self._local_lock:
-            return self._library.settings
+    def _record_submission(
+        self,
+        request: dict[str, Any],
+        source: str,
+        settings: Settings,
+        library: Library | None = None,
+    ) -> None:
+        with self._libraries.lock:
+            generation = request.get("generation")
+            if generation is not None and generation != self.search_generation():
+                return
+            if (
+                library is not None
+                and self._libraries.loaded.get(source) is not library
+            ):
+                return
+            self._submitted_search = review_service.SubmittedSearch.for_panel(
+                self._submitted_search,
+                request,
+                source,
+                settings,
+                library,
+                self._libraries.paths.get(source, ""),
+            )
 
     def _dispatch_search(
         self, request: dict[str, Any], checkpoint: Callable[[], None]
@@ -2204,52 +1682,66 @@ class Api:
         if route is not None:
             if is_pattern:
                 return {"error": "dsl_local_only"}
-            return dispatch_online_search(
+            if base_source(route) == "docusky" and request.get("page", 1) != 1:
+                return {"error": "bad_request"}
+            with self._libraries.lock:
+                settings = self._libraries.current.settings
+                self._record_submission(request, route, settings)
+            answer = dispatch_online_search(
                 route,
                 request,
                 get_client=self._client_for_route,
-                get_settings=self._current_settings,
+                get_settings=lambda: settings,
                 checkpoint=checkpoint,
                 include_records=True,
                 resolve_function=lambda item: globals().get(item.function_name),
             )
+            if base_source(route) == "docusky" and "error" not in answer:
+                answer = {**answer, "_export_provenance": _matcher_provenance(settings)}
+            return answer
         if "source" in request:
             source = request["source"]
         else:
-            with self._local_lock:
-                source = self._active_local
+            with self._libraries.lock:
+                source = self._libraries.active
         if source not in LOCAL_SOURCES:
             return {"error": "bad_request"}
-        with self._local_lock:
-            if source in self._local_errors:
-                return {"error": "load_failed", "path": self._local_paths[source]}
-            library = self._local_libraries.get(source)
+        with self._libraries.lock:
+            slot = self._libraries.snapshot(source)
+            if slot.error:
+                return {"error": "load_failed", "path": slot.path}
+            library = slot.library
             if library is None:
-                if not self._local_configured(source):
+                if not slot.configured:
                     return {"error": "local_unconfigured"}
-                if self._local_busy:
+                if self._libraries.busy:
                     return {"error": "local_busy"}
-            settings = self._library.settings
+            settings = self._libraries.current.settings
         if library is None:
-            library = self._load_local_slot(source, settings)
+            library = self._libraries.load_slot(source, settings)
             if library is None:
-                with self._local_lock:
-                    if source in self._local_errors:
+                with self._libraries.lock:
+                    if source in self._libraries.errors:
                         return {
                             "error": "load_failed",
-                            "path": self._local_paths.get(source, ""),
+                            "path": self._libraries.paths.get(source, ""),
                         }
-                    if self._local_busy:
+                    if self._libraries.busy:
                         return {"error": "local_busy"}
-                    if not self._local_configured(source):
+                    if not self._libraries.configured(source):
                         return {"error": "local_unconfigured"}
                 return {
                     "error": "load_failed",
-                    "path": self._local_paths.get(source, ""),
+                    "path": self._libraries.paths.get(source, ""),
                 }
+        self._record_submission(request, source, library.settings, library)
         if is_pattern:
             token = request.get("pattern_token", "")
             expression = request.get("expression", "")
+            pattern_params = inspect.signature(gui_patterns.search).parameters
+            pattern_extra: dict[str, Any] = (
+                {"defer_records": True} if "defer_records" in pattern_params else {}
+            )
             if token:
                 if not isinstance(token, str):
                     return {"error": "bad_request"}
@@ -2268,6 +1760,7 @@ class Api:
                         pattern_content=entry["content"],
                         checkpoint=checkpoint,
                         inline_id="gui-pattern",
+                        **pattern_extra,
                     ),
                     entry["content"],
                 )
@@ -2280,12 +1773,16 @@ class Api:
                     expression=expression,
                     checkpoint=checkpoint,
                     inline_id="gui-pattern",
+                    **pattern_extra,
                 ),
             )
         if request.get("mode") == "pair":
+            pair_params = inspect.signature(search_pair).parameters
             pair_kwargs: dict[str, Any] = {"checkpoint": checkpoint}
-            if "include_records" in inspect.signature(search_pair).parameters:
+            if "include_records" in pair_params:
                 pair_kwargs["include_records"] = True
+            if "defer_records" in pair_params:
+                pair_kwargs["defer_records"] = True
             return _local_search_answer(
                 library,
                 search_pair(
@@ -2296,9 +1793,12 @@ class Api:
                 ),
             )
         if request.get("mode") == "words":
+            words_params = inspect.signature(search_words).parameters
             words_kwargs: dict[str, Any] = {"checkpoint": checkpoint}
-            if "include_records" in inspect.signature(search_words).parameters:
+            if "include_records" in words_params:
                 words_kwargs["include_records"] = True
+            if "defer_records" in words_params:
+                words_kwargs["defer_records"] = True
             return _local_search_answer(
                 library,
                 search_words(library, str(request.get("query", "")), **words_kwargs),
@@ -2387,8 +1887,8 @@ class Api:
         with self._compare_variant_lock:
             if self._compare_variant_table is not None:
                 return self._compare_variant_table
-        with self._local_lock:
-            return self._library.settings.normalization.variants
+        with self._libraries.lock:
+            return self._libraries.current.settings.normalization.variants
 
     def _begin_comparison(self) -> threading.Event:
         """Make a new comparison the current one; an older one still running stops.
@@ -2440,6 +1940,34 @@ class Api:
         cancel.set()
         return True
 
+    def _bump_compare_review_revision(self) -> None:
+        with self._compare_lock:
+            self._compare_review_revision += 1
+            self._compare_cache.pop("candidates", None)
+
+    def _cached_comparison(self, mode: str, key: tuple[Any, ...]) -> Any:
+        with self._compare_lock:
+            entry = self._compare_cache.get(mode)
+            if entry is not None and entry[0] == key:
+                return entry[1]
+        return None
+
+    def _store_comparison(
+        self,
+        mode: str,
+        key: tuple[Any, ...],
+        value: Any,
+        *,
+        expected_revision: int | None = None,
+    ) -> None:
+        with self._compare_lock:
+            if (
+                expected_revision is not None
+                and self._compare_review_revision != expected_revision
+            ):
+                return
+            self._compare_cache[mode] = (key, value)
+
     def compare_review_candidates(
         self, ids: Any, options: Any = None
     ) -> dict[str, Any]:
@@ -2463,6 +1991,8 @@ class Api:
             if isinstance(options, dict)
             else False
         )
+        with self._compare_lock:
+            review_revision = self._compare_review_revision
         try:
             entries = self._review.items("candidate", ids)
         except (OSError, sqlite3.Error, ValueError):
@@ -2486,6 +2016,20 @@ class Api:
             return {"error": "paste_compare_failed"}
         if comparison is None:
             return {"cancelled": True}
+        if comparison.get("available"):
+            cache_key = (
+                tuple(ids),
+                ignore_punctuation,
+                group_variants,
+                variants,
+                review_revision,
+            )
+            self._store_comparison(
+                "candidates",
+                cache_key,
+                (ordered, comparison),
+                expected_revision=review_revision,
+            )
         return {"candidates": ordered, "comparison": comparison}
 
     def compare_pasted_texts(self, texts: Any, options: Any = None) -> dict[str, Any]:
@@ -2506,15 +2050,17 @@ class Api:
         ):
             return {"error": "bad_request"}
         opts = options if isinstance(options, dict) else {}
+        ignore_punctuation = bool(opts.get("ignore_punctuation", False))
+        group_variants = bool(opts.get("group_variants", False))
         variants = self._active_compare_variant_table()
         try:
             comparison = self._run_comparison(
                 lambda cancel: compare.compare_texts_against_base(
                     texts[0],
                     texts[1:],
-                    ignore_punctuation=bool(opts.get("ignore_punctuation", False)),
+                    ignore_punctuation=ignore_punctuation,
                     variants=variants,
-                    group_variants=bool(opts.get("group_variants", False)),
+                    group_variants=group_variants,
                     cancel=cancel,
                 )
             )
@@ -2522,6 +2068,14 @@ class Api:
             return {"error": "paste_compare_failed"}
         if comparison is None:
             return {"cancelled": True}
+        if comparison.get("available"):
+            cache_key = (
+                tuple(texts),
+                ignore_punctuation,
+                group_variants,
+                variants,
+            )
+            self._store_comparison("pasted", cache_key, comparison)
         return {"comparison": comparison}
 
     def _load_compare_variant_table(self, path_str: str) -> dict[str, Any]:
@@ -2613,6 +2167,7 @@ class Api:
             )
         except (OSError, sqlite3.Error, ValueError):
             return {"error": "review_storage"}
+        self._bump_compare_review_revision()
         return {"id": id_}
 
     def update_review_candidate(
@@ -2627,6 +2182,7 @@ class Api:
             return {"error": "bad_request"}
         try:
             if self._review.update(id_, status, note):
+                self._bump_compare_review_revision()
                 return {"id": id_}
         except (OSError, sqlite3.Error, ValueError):
             return {"error": "review_storage"}
@@ -2637,27 +2193,16 @@ class Api:
             return {"error": "bad_request"}
         try:
             if self._review.remove(id_):
+                self._bump_compare_review_revision()
                 return {"id": id_}
         except (OSError, sqlite3.Error, ValueError):
             return {"error": "review_storage"}
         return {"error": "review_unavailable"}
 
     def save_review_search(self, draft: Any) -> dict[str, Any]:
-        if not isinstance(draft, dict) or not isinstance(draft.get("query"), dict):
+        if not review_service.valid_draft(draft):
             return {"error": "bad_request"}
-        sources = draft.get("sources")
-        if (
-            not isinstance(sources, list)
-            or not 1 <= len(sources) <= 4
-            or not all(isinstance(code, str) for code in sources)
-            or draft.get("sort") not in SORTS
-            or draft["query"].get("mode") not in ("words", "pair", "pattern")
-            or not isinstance(draft.get("options"), dict)
-            or not isinstance(draft.get("builder"), dict)
-        ):
-            return {"error": "bad_request"}
-        query = dict(draft["query"])
-        token = query.pop("pattern_token", "")
+        token = draft["query"].get("pattern_token", "")
         pattern = None
         if token:
             if not isinstance(token, str):
@@ -2671,46 +2216,19 @@ class Api:
                 pattern = recent[1]
             else:
                 return {"error": "pattern_token_missing"}
-        with self._local_lock:
-            if any(
-                code not in self._local_libraries
-                if code in LOCAL_SOURCES
-                else not online_source(code)
-                for code in sources
-            ):
-                return {"error": "review_unavailable"}
-            bindings: dict[str, dict[str, Any]] = {}
-            for code in sources:
-                if code not in LOCAL_SOURCES:
-                    continue
-                folder = self._local_paths.get(code, "")
-                if folder:
-                    folder = str(Path(folder).absolute())
-                binding: dict[str, Any] = {
-                    "folder": folder,
-                    "sha256": review.library_fingerprint(self._local_libraries[code]),
-                }
-                if not folder:
-                    binding["files"] = list(
-                        dict.fromkeys(
-                            str(text.local.path.resolve())
-                            for text in self._local_libraries[code].texts
-                        )
-                    )
-                bindings[code] = binding
-            settings = review.capture_settings(self._library.settings)
-        payload = {
-            "sources": sources,
-            "options": draft["options"],
-            "sort": draft["sort"],
-            "query": query,
-            "builder": draft["builder"],
-            "pattern": pattern,
-            "libraries": bindings,
-            "settings": settings,
-        }
-        id_ = review.fingerprint(payload)
+        with self._libraries.lock:
+            setup = review_service.SubmittedSearch.for_draft(
+                self._submitted_search,
+                draft,
+                self._libraries.current.settings,
+                self._libraries.loaded,
+                self._libraries.paths,
+            )
+        if setup is None:
+            return {"error": "review_unavailable"}
         try:
+            payload = setup.payload(draft, pattern)
+            id_ = review.fingerprint(payload)
             self._review.put(id_, "search", payload)
         except (OSError, sqlite3.Error, ValueError):
             return {"error": "review_storage"}
@@ -2745,101 +2263,6 @@ class Api:
         ):
             return {"error": "review_unavailable"}
 
-    @staticmethod
-    def _same_file_list(first: Sequence[Path], second: Sequence[str]) -> bool:
-        try:
-            first_resolved = list(dict.fromkeys(p.resolve() for p in first))
-            second_resolved = list(dict.fromkeys(Path(p).resolve() for p in second))
-        except (OSError, RuntimeError):
-            return False
-        return first_resolved == second_resolved
-
-    @staticmethod
-    def _saved_folder_conflicts(
-        code: str,
-        folder: str,
-        folders: Mapping[str, str],
-        saved_libraries: Mapping[str, Mapping[str, Any]],
-    ) -> bool:
-        target = Path(folder)
-        if any(
-            other_code != code
-            and other_code not in saved_libraries
-            and other_path
-            and _same_folder(Path(other_path), target)
-            for other_code, other_path in folders.items()
-        ):
-            return True
-        return any(
-            other_code != code
-            and isinstance(other_binding.get("folder"), str)
-            and other_binding["folder"]
-            and _same_folder(Path(other_binding["folder"]), target)
-            for other_code, other_binding in saved_libraries.items()
-        )
-
-    @staticmethod
-    def _validate_saved_binding(
-        binding: Any,
-    ) -> tuple[str, list[str] | None, str]:
-        if not isinstance(binding, Mapping):
-            raise TypeError("invalid binding")
-        saved_folder = binding.get("folder")
-        sha256 = binding.get("sha256")
-        if not isinstance(saved_folder, str) or not isinstance(sha256, str):
-            raise TypeError("invalid binding fields")
-        raw_files = binding.get("files")
-        saved_files: list[str] | None = None
-        if raw_files is not None:
-            if not isinstance(raw_files, list) or not all(
-                isinstance(item, str) and item for item in raw_files
-            ):
-                raise TypeError("invalid binding files")
-            saved_files = raw_files
-        return saved_folder, saved_files, sha256
-
-    def _load_saved_binding(
-        self,
-        code: str,
-        saved_folder: str,
-        saved_files: list[str] | None,
-        folders: Mapping[str, str],
-        loaded: Mapping[str, Library],
-        saved_libraries: Mapping[str, Mapping[str, Any]],
-        settings: Settings,
-    ) -> tuple[Library, str] | dict[str, Any]:
-        cur_folder = folders.get(code, "")
-        cur_lib = loaded.get(code)
-        if saved_folder:
-            saved_path = Path(saved_folder)
-            if not saved_path.is_absolute():
-                return {"error": "review_unavailable"}
-            if self._saved_folder_conflicts(
-                code, saved_folder, folders, saved_libraries
-            ):
-                return {"error": "local_duplicate", "path": saved_folder}
-            if not saved_path.is_dir():
-                return {"error": "review_unavailable"}
-            previous = (
-                cur_lib
-                if cur_folder
-                and (
-                    cur_folder == saved_folder
-                    or _same_folder(Path(cur_folder), saved_path)
-                )
-                else None
-            )
-            return _load_folder(saved_folder, settings, previous=previous), saved_folder
-        if saved_files:
-            paths = dict.fromkeys(Path(item) for item in saved_files)
-            if not paths or any(
-                not path.is_absolute() or not path.exists() for path in paths
-            ):
-                return {"error": "review_unavailable"}
-            previous = cur_lib if not cur_folder else None
-            return Library.load_incremental(paths, settings, previous=previous), ""
-        return {"error": "review_unavailable"}
-
     def _restore_review_search(
         self,
         saved: dict[str, Any],
@@ -2847,158 +2270,11 @@ class Api:
         accept_changes: bool,
         mode: str = "auto",
     ) -> dict[str, Any]:
-        saved_libraries = saved.get("libraries")
-        if not isinstance(saved_libraries, Mapping) or any(
-            code not in LOCAL_SOURCES for code in saved_libraries
-        ):
-            raise TypeError("invalid saved libraries")
-        with self._local_lock:
-            if self._local_busy:
-                return {"error": "local_busy"}
-            loaded = self._local_libraries.copy()
-            folders = self._local_paths.copy()
-        fresh: dict[str, Library] = {}
-        new_paths: dict[str, str] = {}
-        changed: list[str] = []
-        different_input = False
-        all_can_reopen = True
-        all_have_current = True
-
-        for code, raw_binding in saved_libraries.items():
-            saved_folder, saved_files, expected_sha = self._validate_saved_binding(
-                raw_binding
-            )
-            previous = loaded.get(code)
-            cur_folder = folders.get(code, "")
-            cur_has_input = bool(cur_folder) or (
-                previous is not None and bool(previous.texts)
-            )
-            if saved_folder:
-                saved_path = Path(saved_folder)
-                matches_current = (
-                    saved_path.is_absolute()
-                    and bool(cur_folder)
-                    and (
-                        cur_folder == saved_folder
-                        or _same_folder(Path(cur_folder), saved_path)
-                    )
-                )
-            elif saved_files is not None:
-                matches_current = (
-                    not cur_folder
-                    and previous is not None
-                    and all(Path(item).is_absolute() for item in saved_files)
-                    and self._same_file_list(
-                        [text.local.path for text in previous.texts], saved_files
-                    )
-                )
-            else:
-                matches_current = (
-                    not cur_folder and previous is not None and bool(previous.texts)
-                )
-
-            if mode == "reopen":
-                outcome = self._load_saved_binding(
-                    code,
-                    saved_folder,
-                    saved_files,
-                    folders,
-                    loaded,
-                    saved_libraries,
-                    settings,
-                )
-                if isinstance(outcome, dict):
-                    return outcome
-                library, target_folder = outcome
-                fresh[code] = library
-                new_paths[code] = target_folder
-                if (
-                    not accept_changes
-                    and review.library_fingerprint(library) != expected_sha
-                ):
-                    changed.append(code)
-            elif mode == "current" or (mode == "auto" and accept_changes):
-                if cur_folder:
-                    fresh[code] = _load_folder(cur_folder, settings, previous=previous)
-                    new_paths[code] = cur_folder
-                elif previous is not None and previous.texts:
-                    paths = dict.fromkeys(text.local.path for text in previous.texts)
-                    fresh[code] = Library.load_incremental(
-                        paths, settings, previous=previous
-                    )
-                    new_paths[code] = ""
-                else:
-                    outcome = self._load_saved_binding(
-                        code,
-                        saved_folder,
-                        saved_files,
-                        folders,
-                        loaded,
-                        saved_libraries,
-                        settings,
-                    )
-                    if isinstance(outcome, dict):
-                        return outcome
-                    library, target_folder = outcome
-                    fresh[code] = library
-                    new_paths[code] = target_folder
-            else:
-                # mode == "auto" and not accept_changes
-                if not cur_has_input:
-                    all_have_current = False
-                    outcome = self._load_saved_binding(
-                        code,
-                        saved_folder,
-                        saved_files,
-                        folders,
-                        loaded,
-                        saved_libraries,
-                        settings,
-                    )
-                    if isinstance(outcome, dict):
-                        return outcome
-                    library, target_folder = outcome
-                    fresh[code] = library
-                    new_paths[code] = target_folder
-                    if review.library_fingerprint(library) != expected_sha:
-                        changed.append(code)
-                elif matches_current:
-                    if cur_folder:
-                        library = _load_folder(cur_folder, settings, previous=previous)
-                        new_paths[code] = cur_folder
-                    else:
-                        assert previous is not None
-                        paths = dict.fromkeys(
-                            text.local.path for text in previous.texts
-                        )
-                        library = Library.load_incremental(
-                            paths, settings, previous=previous
-                        )
-                        new_paths[code] = ""
-                    fresh[code] = library
-                    if review.library_fingerprint(library) != expected_sha:
-                        changed.append(code)
-                else:
-                    different_input = True
-                    changed.append(code)
-                    if saved_folder:
-                        saved_path = Path(saved_folder)
-                        saved_ok = (
-                            saved_path.is_absolute()
-                            and saved_path.is_dir()
-                            and not self._saved_folder_conflicts(
-                                code, saved_folder, folders, saved_libraries
-                            )
-                        )
-                    elif saved_files:
-                        saved_ok = all(
-                            Path(item).is_absolute() and Path(item).exists()
-                            for item in saved_files
-                        )
-                    else:
-                        saved_ok = False
-                    if not saved_ok:
-                        all_can_reopen = False
+        plan = self._review_service.prepare(
+            saved.get("libraries"), settings, accept_changes, mode
+        )
+        if isinstance(plan, dict):
+            return plan
 
         pattern = saved["pattern"]
         pattern_file = None
@@ -3007,148 +2283,34 @@ class Api:
                 pattern["path"], None if accept_changes else pattern["sha256"]
             )
             if pattern_file.get("error") == "review_changed":
-                changed.append("pattern")
+                plan.changed.append("pattern")
                 pattern_file = None
             elif "error" in pattern_file:
                 return pattern_file
-        if changed and not accept_changes:
-            if pattern_file is not None:
-                self.clear_pattern_file(pattern_file["token"])
-            can_reopen = (
-                bool(saved_libraries)
-                and all_can_reopen
-                and (different_input or not all_have_current)
-            )
-            return {
-                "error": "review_changed",
-                "changed": changed,
-                "different_input": different_input,
-                "can_reopen": can_reopen,
-                "has_current": all_have_current,
-            }
-        for code, library in loaded.items():
-            if code not in fresh and library.settings != settings:
-                fresh[code] = Library(
-                    [
-                        text_from(text.local, settings, text.era)
-                        for text in library.texts
-                    ],
-                    settings,
-                    library.skipped,
-                )
-        with self._local_lock:
-            if (
-                self._local_busy
-                or loaded != self._local_libraries
-                or folders != self._local_paths
-            ):
-                result: dict[str, Any] = {"error": "local_busy"}
-            else:
-                target_paths = self._local_paths.copy()
-                for code, path in new_paths.items():
-                    if path:
-                        target_paths[code] = path
-                    else:
-                        target_paths.pop(code, None)
 
-                seen_folders: list[Path] = []
-                dup_folder = ""
-                for path in target_paths.values():
-                    if not path:
-                        continue
-                    candidate_path = Path(path)
-                    if any(
-                        _same_folder(candidate_path, existing)
-                        for existing in seen_folders
-                    ):
-                        dup_folder = path
-                        break
-                    seen_folders.append(candidate_path)
-                if dup_folder:
-                    result = {"error": "local_duplicate", "path": dup_folder}
-                else:
-                    target_libraries = {**loaded, **fresh}
-                    values = self._source_preference_values(
-                        saved["sources"],
-                        saved["options"],
-                        lambda code: (
-                            code in target_libraries or bool(target_paths.get(code))
-                        ),
-                    )
-                    if values is None:
-                        result = {"error": "bad_request"}
-                    else:
-                        folders_changed = any(
-                            path != folders.get(code, "")
-                            for code, path in new_paths.items()
-                        )
-                        next_active = self._active_local
-                        if next_active not in target_libraries:
-                            next_active = next(
-                                (
-                                    code
-                                    for code in saved["sources"]
-                                    if code in target_libraries
-                                ),
-                                next(iter(target_libraries), ""),
-                            )
-                        if folders_changed and any(new_paths.values()):
-                            persisted = {
-                                code: path
-                                for code, path in target_paths.items()
-                                if path
-                            }
-                            persisted_active = (
-                                next_active
-                                if next_active in persisted
-                                else next(iter(persisted), "")
-                            )
-                            values.update(
-                                self._folder_preference_values(
-                                    persisted, persisted_active
-                                )
-                            )
-                        restored_norm = settings.normalization
-                        restored_variants_path = (
-                            self._norm_variants_path
-                            if (
-                                restored_norm.variants is not None
-                                and self._library.settings.normalization.variants
-                                == restored_norm.variants
-                            )
-                            else None
-                        )
-                        values["local_normalization"] = self._serialize_normalization(
-                            restored_norm, restored_variants_path
-                        )
-                        # One write keeps folder, source, and normalization preferences
-                        # in sync if saving fails.
-                        try:
-                            self._preferences.update(values)
-                        except OSError:
-                            result = {"error": "preferences_write_failed"}
-                        else:
-                            self._local_libraries.update(fresh)
-                            self._local_paths = target_paths
-                            for code in saved_libraries:
-                                self._local_errors.pop(code, None)
-                            self._selected_sources = saved["sources"].copy()
-                            self._active_local = next_active
-                            self._folder = target_paths.get(next_active, "")
-                            for code in fresh:
-                                self._local_revisions[code] = (
-                                    self._local_revisions.get(code, 0) + 1
-                                )
-                            self._library = self._local_libraries.get(
-                                self._active_local
-                            ) or Library([], settings)
-                            self._norm_variants_path = restored_variants_path
-                            self._norm_variants_missing = False
-                            result = {}
-        if "error" in result:
-            if pattern_file is not None:
+        def persist(values: dict[str, Any]) -> None:
+            options = settings.normalization
+            current = self._libraries.current.settings.normalization
+            path = (
+                self._norm_variants_path
+                if options.variants is not None and current.variants == options.variants
+                else None
+            )
+            values["local_normalization"] = self._serialize_normalization(options, path)
+            self._preferences.update(values)
+            self._norm_variants_path = path
+            self._norm_variants_missing = False
+            self._norm_variant_draft = None
+
+        published = False
+        try:
+            result = self._review_service.publish(plan, saved, persist)
+            if "error" in result:
+                return result
+            published = True
+        finally:
+            if not published and pattern_file is not None:
                 self.clear_pattern_file(pattern_file["token"])
-            return result
         return {
             "sources": saved["sources"],
             "options": saved["options"],
@@ -3234,6 +2396,8 @@ class Api:
 
     def clear_result_snapshots(self) -> bool:
         """Retire unpinned result snapshots when displayed results are cleared."""
+        with self._libraries.lock:
+            self._submitted_search = None
         with self._snapshot_lock:
             self._panel_snapshots.clear()
             self._snapshot_generation = None
@@ -3272,8 +2436,8 @@ class Api:
         if raw_source:
             source_id = str(raw_source)
         else:
-            with self._local_lock:
-                source_id = str(self._active_local)
+            with self._libraries.lock:
+                source_id = str(self._libraries.active)
         req_meta = {
             key: value for key, value in request.items() if key != "pattern_token"
         }
@@ -3423,14 +2587,16 @@ class Api:
         self, snapshots: Sequence[Mapping[str, Any]] = ()
     ) -> tuple[Path, ...]:
         protected: list[Path] = []
-        with self._local_lock:
-            libraries = list(self._local_libraries.values())
-            if self._library not in libraries:
-                libraries.append(self._library)
-            folders = [path for path in self._local_paths.values() if path]
-            if self._folder and self._folder not in folders:
-                folders.append(self._folder)
+        with self._libraries.lock:
+            libraries = list(self._libraries.loaded.values())
+            if self._libraries.current not in libraries:
+                libraries.append(self._libraries.current)
+            folders = [path for path in self._libraries.paths.values() if path]
+            if self._libraries.folder and self._libraries.folder not in folders:
+                folders.append(self._libraries.folder)
             normalization_path = self._norm_variants_path
+            if self._norm_variant_draft is not None:
+                protected.append(self._norm_variant_draft.path)
         for lib in libraries:
             # A bundle with many records shares one file path; deduplicate before
             # adding manifest paths so collision checks scale with files, not rows.
@@ -3514,8 +2680,10 @@ class Api:
                 if session is None or session.id != session_id:
                     self._unpin_panels(pinned)
                     return [], [], "snapshot_not_found"
-                snap = session.snapshot_for_export(revision)
-                if "error" in snap:
+                snap = session.snapshot_for_export(revision, effective_sort)
+                # A failed advance can accompany a committed snapshot. Its
+                # collection error belongs in the exported provenance.
+                if "error" in snap and ("rows" not in snap or not revision):
                     self._unpin_panels(pinned)
                     err = snap["error"]
                     return (
@@ -3525,7 +2693,7 @@ class Api:
                         if err in {"bad_request", "snapshot_not_found"}
                         else "snapshot_not_found",
                     )
-                specs.append({"kind": "itkc", "snapshot": snap, "sort": effective_sort})
+                specs.append({"kind": "itkc", "snapshot": snap})
                 continue
             self._unpin_panels(pinned)
             return [], [], "snapshot_not_found"
@@ -3689,12 +2857,8 @@ class Api:
             fmt: Literal["csv", "jsonl"] = "jsonl" if raw_fmt == "jsonl" else "csv"
             panel_snapshots: list[dict[str, Any]] = []
             for spec in specs:
-                if spec["kind"] == "review":
+                if spec["kind"] in ("review", "itkc"):
                     panel_snapshots.append(spec["snapshot"])
-                elif spec["kind"] == "itkc":
-                    panel_snapshots.append(
-                        {**spec["snapshot"], "sort": spec.get("sort", sort)}
-                    )
                 else:
                     panel_sort = spec.get("sort", sort)
                     snap = self._result_snapshots.export_view(
@@ -3794,30 +2958,49 @@ class Api:
                 or len(set(ids)) != len(ids)
             ):
                 return {"error": "bad_request"}
-            try:
-                entries = self._review.items("candidate", ids)
-            except (OSError, sqlite3.Error, ValueError):
-                return {"error": "review_storage"}
-            by_id = {entry["id"]: entry for entry in entries}
-            ordered = [by_id[id_] for id_ in ids if id_ in by_id]
-            if len(ordered) != len(ids):
-                return {"error": "review_unavailable"}
-            try:
-                comparison = self._run_comparison(
-                    lambda cancel: compare.compare_candidates_many(
-                        ordered,
-                        ignore_punctuation=ignore_punctuation,
-                        variants=variants,
-                        group_variants=group_variants,
-                        cancel=cancel,
+            with self._compare_lock:
+                review_revision = self._compare_review_revision
+            cache_key = (
+                tuple(ids),
+                ignore_punctuation,
+                group_variants,
+                variants,
+                review_revision,
+            )
+            cached = self._cached_comparison("candidates", cache_key)
+            if cached is not None:
+                ordered, comparison = cached
+            else:
+                try:
+                    entries = self._review.items("candidate", ids)
+                except (OSError, sqlite3.Error, ValueError):
+                    return {"error": "review_storage"}
+                by_id = {entry["id"]: entry for entry in entries}
+                ordered = [by_id[id_] for id_ in ids if id_ in by_id]
+                if len(ordered) != len(ids):
+                    return {"error": "review_unavailable"}
+                try:
+                    comparison = self._run_comparison(
+                        lambda cancel: compare.compare_candidates_many(
+                            ordered,
+                            ignore_punctuation=ignore_punctuation,
+                            variants=variants,
+                            group_variants=group_variants,
+                            cancel=cancel,
+                        )
                     )
+                except AlignmentWorkerError:
+                    return {"error": "paste_compare_failed"}
+                if comparison is None:
+                    return {"cancelled": True}
+                if not comparison.get("available"):
+                    return _unavailable_comparison_error(comparison)
+                self._store_comparison(
+                    "candidates",
+                    cache_key,
+                    (ordered, comparison),
+                    expected_revision=review_revision,
                 )
-            except AlignmentWorkerError:
-                return {"error": "paste_compare_failed"}
-            if comparison is None:
-                return {"cancelled": True}
-            if not comparison.get("available"):
-                return _unavailable_comparison_error(comparison)
             witnesses = collation.witnesses_from_candidates(ordered, comparison)
         else:
             texts = request.get("texts")
@@ -3830,23 +3013,34 @@ class Api:
                 or not texts[0]
             ):
                 return {"error": "bad_request"}
-            try:
-                comparison = self._run_comparison(
-                    lambda cancel: compare.compare_texts_against_base(
-                        texts[0],
-                        texts[1:],
-                        ignore_punctuation=ignore_punctuation,
-                        variants=variants,
-                        group_variants=group_variants,
-                        cancel=cancel,
+            pasted_key: tuple[Any, ...] = (
+                tuple(texts),
+                ignore_punctuation,
+                group_variants,
+                variants,
+            )
+            cached = self._cached_comparison("pasted", pasted_key)
+            if cached is not None:
+                comparison = cached
+            else:
+                try:
+                    comparison = self._run_comparison(
+                        lambda cancel: compare.compare_texts_against_base(
+                            texts[0],
+                            texts[1:],
+                            ignore_punctuation=ignore_punctuation,
+                            variants=variants,
+                            group_variants=group_variants,
+                            cancel=cancel,
+                        )
                     )
-                )
-            except AlignmentWorkerError:
-                return {"error": "paste_compare_failed"}
-            if comparison is None:
-                return {"cancelled": True}
-            if not comparison.get("available"):
-                return _unavailable_comparison_error(comparison)
+                except AlignmentWorkerError:
+                    return {"error": "paste_compare_failed"}
+                if comparison is None:
+                    return {"cancelled": True}
+                if not comparison.get("available"):
+                    return _unavailable_comparison_error(comparison)
+                self._store_comparison("pasted", pasted_key, comparison)
             witnesses = collation.witnesses_from_pasted(texts, comparison)
 
         if self._window is None:
@@ -3973,8 +3167,10 @@ class Api:
     def pick_review_backup_export_path(self, file_label: str = "") -> dict[str, Any]:
         """Prepare a full review-notebook backup JSON and open the OS Save dialog."""
         try:
-            backup = self._review.export_backup()
-        except (OSError, sqlite3.Error, ValueError):
+            backup = self._review.prepare_backup()
+        except review_backup.BackupLimit:
+            return {"error": "review_backup_limit"}
+        except (OSError, sqlite3.Error, ValueError, RecursionError):
             return {"error": "review_storage"}
         if self._window is None:
             return {"cancelled": True}
@@ -4017,7 +3213,7 @@ class Api:
             return {"error": error}
         assert entry is not None
         target: Path = entry["target"]
-        data: dict[str, Any] = entry["data"]
+        data: review_backup.Archive = entry["data"]
         protected = [
             *self._protected_paths(),
             self._review.path,
@@ -4025,10 +3221,9 @@ class Api:
         ]
         try:
             check_input_collisions([target], protected)
-            encoded = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
             with staged([target], force=force) as [temporary]:
-                with temporary.open("w", encoding="utf-8", newline="") as handle:
-                    handle.write(encoded)
+                with temporary.open("wb") as handle:
+                    data.write(handle)
         except FileExistsError:
             if force:
                 return {"error": "export_failed"}
@@ -4046,8 +3241,8 @@ class Api:
         return {
             "written": [str(target)],
             "path": str(target),
-            "candidates": len(data.get("candidates", ())),
-            "searches": len(data.get("searches", ())),
+            "candidates": data.candidates,
+            "searches": data.searches,
         }
 
     def _restore_saved_normalization(
@@ -4075,8 +3270,8 @@ class Api:
 
     def normalization_settings(self) -> dict[str, Any]:
         """Return active local normalization options and variant table status."""
-        with self._local_lock:
-            opts = self._library.settings.normalization
+        with self._libraries.lock:
+            opts = self._libraries.current.settings.normalization
             v_path = self._norm_variants_path
             v_missing = self._norm_variants_missing
         table = opts.variants
@@ -4093,6 +3288,7 @@ class Api:
                     "version": table.version,
                     "count": len(table.map),
                     "path": str(v_path) if v_path is not None else "",
+                    "name": v_path.name if v_path is not None else "",
                 }
                 if table is not None
                 else None
@@ -4101,113 +3297,59 @@ class Api:
         }
 
     def _apply_normalization(
-        self, new_options: Options, variants_path: Path | None
+        self,
+        new_options: Options,
+        variants_path: Path | None,
+        *,
+        draft: _VariantDraft | None = None,
     ) -> dict[str, Any]:
-        with self._local_lock:
-            if self._local_busy:
+        with self._libraries.normalization_change() as plan:
+            if plan is None:
                 return {"error": "local_busy"}
-            base_settings = self._library.settings
-            try:
-                new_settings = replace(base_settings, normalization=new_options)
-            except NormalizationError:
-                return {"error": "normalization_conflict"}
-            slots: list[tuple[str, str, Library, int]] = [
-                (
-                    code,
-                    self._local_paths.get(code, ""),
-                    self._local_libraries[code],
-                    self._local_revisions.get(code, 0),
-                )
-                for code in LOCAL_SOURCES
-                if code in self._local_libraries and code not in self._local_errors
-            ]
-            active_lib = self._library
-            active_code = self._active_local
-            unchanged = (
-                new_options == base_settings.normalization
-                and variants_path == self._norm_variants_path
-                and all(
-                    old_lib.settings.normalization == new_options
-                    for _code, _folder, old_lib, _rev in slots
-                )
+            changed = variants_path != self._norm_variants_path or not plan.matches(
+                new_options
             )
-            if unchanged:
+            try:
+                rebuilt = plan.rebuild(new_options) if changed else None
+            except (InputError, NormalizationError, OSError):
+                return {"error": "normalization_conflict"}
+
+            # A path is persisted for restart. Never install a different mapping
+            # from the one the researcher saw when choosing that file.
+            if draft is not None and draft.table is new_options.variants:
+                try:
+                    path, table = _read_normalization_table(draft.path)
+                except (OSError, RuntimeError, NormalizationError):
+                    return {"error": "variant_selection_changed"}
+                if path != draft.path or table != draft.table:
+                    return {"error": "variant_selection_changed"}
+
+            def persist() -> str | None:
+                if draft is not self._norm_variant_draft:
+                    return "variant_selection_changed"
                 serialized = self._serialize_normalization(new_options, variants_path)
                 if (
-                    self._norm_variants_missing
+                    changed
+                    or self._norm_variants_missing
                     or self._preferences.load().get("local_normalization") != serialized
                 ):
-                    self._local_busy += 1
                     try:
-                        try:
-                            self._preferences.update(
-                                {"local_normalization": serialized}
-                            )
-                        except OSError:
-                            return {"error": "preferences_write_failed"}
-                        self._norm_variants_path = variants_path
-                        self._norm_variants_missing = False
-                    finally:
-                        self._local_busy -= 1
-                unchanged_reply = True
-            else:
-                unchanged_reply = False
-                self._local_busy += 1
-        if unchanged_reply:
-            return {
-                "settings": self.normalization_settings(),
-                "local": self.local_libraries(),
-                "library": self.library(),
-            }
-
-        try:
-            rebuilt: dict[str, Library] = {
-                code: old_lib.renormalize(new_settings)
-                for code, _folder_path, old_lib, _rev in slots
-            }
-            rebuilt_active: Library | None = None
-            if active_code not in rebuilt:
-                rebuilt_active = active_lib.renormalize(new_settings)
-
-            with self._local_lock:
-                # An import may finish its previously authorized folder refresh
-                # during a rebuild. Validate and publish under the same lock.
-                if self._library is not active_lib or any(
-                    self._local_revisions.get(code, 0) != rev
-                    or self._local_libraries.get(code) is not old_lib
-                    or code in self._local_errors
-                    for code, _folder, old_lib, rev in slots
-                ):
-                    return {"error": "local_busy"}
-                try:
-                    self._preferences.update(
-                        {
-                            "local_normalization": self._serialize_normalization(
-                                new_options, variants_path
-                            )
-                        }
-                    )
-                except OSError:
-                    return {"error": "preferences_write_failed"}
-
-                for code, _folder, _old_lib, rev in slots:
-                    self._local_libraries[code] = rebuilt[code]
-                    self._local_revisions[code] = rev + 1
-                self._library = (
-                    rebuilt.get(active_code)
-                    or rebuilt_active
-                    or Library([], new_settings)
-                )
+                        self._preferences.update({"local_normalization": serialized})
+                    except OSError:
+                        return "preferences_write_failed"
                 self._norm_variants_path = variants_path
                 self._norm_variants_missing = False
+                self._norm_variant_draft = None
+                return None
 
-            self.invalidate_searches(self.search_generation() + 1)
-        except (InputError, NormalizationError, OSError):
-            return {"error": "normalization_conflict"}
-        finally:
-            with self._local_lock:
-                self._local_busy -= 1
+            error = self._libraries.publish_normalization(plan, rebuilt, persist)
+            if error:
+                return {"error": error}
+            if changed:
+                self.invalidate_searches(self.search_generation() + 1)
         return {
+            "changed": changed,
+            "generation": self.search_generation(),
             "settings": self.normalization_settings(),
             "local": self.local_libraries(),
             "library": self.library(),
@@ -4223,7 +3365,17 @@ class Api:
         notes = payload.get("notes", "barrier")
         raw_open = payload.get("note_open", "")
         raw_close = payload.get("note_close", "")
-        clear_variants = bool(payload.get("clear_variants", False))
+        clear_variants = payload.get("clear_variants", False)
+        token = payload.get("variant_token")
+        if (
+            not isinstance(clear_variants, bool)
+            or (
+                "variant_token" in payload
+                and (clear_variants or not isinstance(token, str) or not token)
+            )
+            or {"variants_path", "variant_table", "variants"}.intersection(payload)
+        ):
+            return {"error": "bad_request"}
         if (
             vs not in ("keep", "delete")
             or ws not in ("keep", "delete")
@@ -4237,10 +3389,16 @@ class Api:
             return {"error": "normalization_invalid"}
         note_open = raw_open or None
         note_close = raw_close or None
-        with self._local_lock:
-            current_opts = self._library.settings.normalization
+        with self._libraries.lock:
+            current_opts = self._libraries.current.settings.normalization
             current_table = None if clear_variants else current_opts.variants
             current_path = None if clear_variants else self._norm_variants_path
+            draft = self._norm_variant_draft
+            if token is not None:
+                if draft is None or token != draft.token:
+                    return {"error": "variant_selection_changed"}
+                current_table = draft.table
+                current_path = draft.path
         try:
             new_opts = Options(
                 variation_selectors=vs,
@@ -4255,10 +3413,10 @@ class Api:
             )
         except NormalizationError:
             return {"error": "normalization_invalid"}
-        return self._apply_normalization(new_opts, current_path)
+        return self._apply_normalization(new_opts, current_path, draft=draft)
 
     def pick_normalization_variants(self, file_label: str = "") -> dict[str, Any]:
-        """Choose and apply a UTF-8 TOML variant table to local normalization."""
+        """Stage a native file choice without changing searches or preferences."""
         if self._window is None:
             return {"cancelled": True}
         import webview
@@ -4272,23 +3430,29 @@ class Api:
         raw = chosen[0] if isinstance(chosen, (list, tuple)) else chosen
         if not raw:
             return {"cancelled": True}
-        path = Path(str(raw))
         try:
-            if not path.is_file() or path.stat().st_size > MAX_VARIANT_TABLE_BYTES:
-                return {"error": "bad_variant_table"}
-            table = load_variant_table(path)
-            resolved = path.resolve()
+            path, table = _read_normalization_table(Path(str(raw)))
         except (OSError, RuntimeError, NormalizationError):
             return {"error": "bad_variant_table"}
-        with self._local_lock:
-            new_opts = replace(self._library.settings.normalization, variants=table)
-        return self._apply_normalization(new_opts, resolved)
+        draft = _VariantDraft(uuid.uuid4().hex, path, table)
+        with self._libraries.lock:
+            self._norm_variant_draft = draft
+        return {
+            "variant_token": draft.token,
+            "variant_table": {
+                "name": path.name,
+                "id": table.id,
+                "version": table.version,
+                "count": len(table.map),
+            },
+        }
 
-    def clear_normalization_variants(self) -> dict[str, Any]:
-        """Remove any configured variant table from local normalization."""
-        with self._local_lock:
-            new_opts = replace(self._library.settings.normalization, variants=None)
-        return self._apply_normalization(new_opts, None)
+    def discard_normalization_variants(self, token: str) -> None:
+        """Release only the requested draft. A late cancel must keep a newer pick."""
+        with self._libraries.lock:
+            draft = self._norm_variant_draft
+            if draft is not None and draft.token == token:
+                self._norm_variant_draft = None
 
     @staticmethod
     def _sanitize_preset_builder(raw: Any) -> dict[str, Any] | None:
@@ -4480,12 +3644,12 @@ class Api:
             return {"error": "local_context_unavailable"}
         start, end = src
 
-        with self._local_lock:
-            if source_id in self._local_errors:
+        with self._libraries.lock:
+            if source_id in self._libraries.errors:
                 return {"error": "local_context_stale"}
-            lib = self._local_libraries.get(source_id)
-            if lib is None and source_id == self._active_local:
-                lib = self._library
+            lib = self._libraries.loaded.get(source_id)
+            if lib is None and source_id == self._libraries.active:
+                lib = self._libraries.current
             if lib is None:
                 return {"error": "local_context_stale"}
             text = lib.texts_by_id.get(text_id)
@@ -4547,17 +3711,14 @@ class Api:
             return {"cancelled": True}
         path = Path(str(raw_path))
         try:
-            if not path.is_file() or path.stat().st_size > MAX_REVIEW_BACKUP_BYTES:
-                return {"error": "bad_review_backup"}
-            data = json.loads(path.read_text(encoding="utf-8-sig"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError):
-            return {"error": "bad_review_backup"}
-        try:
-            counts = self._review.import_backup(data, mode=mode)
-        except ValueError:
+            counts = self._review.import_backup_file(path, mode=mode)
+        except review_backup.BackupLimit:
+            return {"error": "review_backup_limit"}
+        except (ValueError, RecursionError):
             return {"error": "bad_review_backup"}
         except (OSError, sqlite3.Error):
             return {"error": "review_storage"}
+        self._bump_compare_review_revision()
         return {"imported": counts}
 
 
@@ -4570,7 +3731,13 @@ def page() -> str:
     )
     # NavigateToString rejects oversized HTML before the page or bridge starts.
     html = html.replace('src="../assets/home-icon.png"', "")
-    for name in ("app.js", "review.js", "reading.js"):
+    for name in (
+        "search-lifecycle.js",
+        "result-state.js",
+        "app.js",
+        "review.js",
+        "reading.js",
+    ):
         script = (STATIC / name).read_text(encoding="utf-8")
         html = html.replace(
             f'<script src="{name}"></script>', f"<script>\n{script}</script>"
@@ -4671,11 +3838,11 @@ def start_library(
     folder = preferences.get("folder")
     if folder:
         try:
-            return _load_folder(folder, effective_settings), folder
+            return library_service.load_folder(folder, effective_settings), folder
         except NormalizationError:
             if effective_settings != settings:
                 try:
-                    return _load_folder(folder, settings), folder
+                    return library_service.load_folder(folder, settings), folder
                 except (InputError, NormalizationError, OSError):
                     pass
         except (InputError, OSError):

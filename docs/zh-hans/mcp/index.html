@@ -6,7 +6,7 @@
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
   <title>古汉语与文言文句型本地 MCP 服务器指南｜CPE</title>
-  <meta name="description" content="连接 Claude Desktop 或 Cursor，通过本地 stdio MCP 服务器检索古汉语与文言文句型虚词，支持本地文本及 CBETA、NDL、ITKC 等 21 个来源。">
+  <meta name="description" content="连接 Claude Desktop 或 Cursor，通过本地 stdio MCP 服务器检索古汉语与文言文句型虚词，支持本地文本及 CBETA、NDL、ITKC 等 26 个来源。">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/zh-hans/mcp/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/">
@@ -18,7 +18,7 @@
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
   <meta property="og:title" content="古汉语与文言文句型本地 MCP 服务器指南｜CPE">
-  <meta property="og:description" content="连接 Claude Desktop 或 Cursor，通过本地 stdio MCP 服务器检索古汉语与文言文句型虚词，支持本地文本及 CBETA、NDL、ITKC 等 21 个来源。">
+  <meta property="og:description" content="连接 Claude Desktop 或 Cursor，通过本地 stdio MCP 服务器检索古汉语与文言文句型虚词，支持本地文本及 CBETA、NDL、ITKC 等 26 个来源。">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/zh-hans/mcp/">
   <meta property="og:locale" content="zh_CN">
   <meta property="og:locale:alternate" content="en_US">
@@ -32,10 +32,10 @@
   <meta property="og:image:alt" content="Classic Pattern Explorer 检索界面（简体中文）。">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="古汉语与文言文句型本地 MCP 服务器指南｜CPE">
-  <meta name="twitter:description" content="连接 Claude Desktop 或 Cursor，通过本地 stdio MCP 服务器检索古汉语与文言文句型虚词，支持本地文本及 CBETA、NDL、ITKC 等 21 个来源。">
+  <meta name="twitter:description" content="连接 Claude Desktop 或 Cursor，通过本地 stdio MCP 服务器检索古汉语与文言文句型虚词，支持本地文本及 CBETA、NDL、ITKC 等 26 个来源。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hans.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 检索界面（简体中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"面向古汉语与文言文句型研究的本地 MCP 服务器","description":"连接 Claude Desktop 或 Cursor，通过本地 stdio MCP 服务器检索古汉语与文言文句型虚词，支持本地文本及 CBETA、NDL、ITKC 等 21 个来源。","url":"https://cobari.github.io/CPE-release/zh-hans/mcp/","inLanguage":"zh-Hans","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hans.png","datePublished":"2026-11-28","dateModified":"2026-12-18","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hans/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"面向古汉语与文言文句型研究的本地 MCP 服务器","description":"连接 Claude Desktop 或 Cursor，通过本地 stdio MCP 服务器检索古汉语与文言文句型虚词，支持本地文本及 CBETA、NDL、ITKC 等 26 个来源。","url":"https://cobari.github.io/CPE-release/zh-hans/mcp/","inLanguage":"zh-Hans","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hans.png","datePublished":"2026-11-28","dateModified":"2026-12-20","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hans/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概览","item":"https://cobari.github.io/CPE-release/zh-hans/"},{"@type":"ListItem","position":2,"name":"本地 MCP 服务器","item":"https://cobari.github.io/CPE-release/zh-hans/mcp/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"为什么宿主只显示出处信息，没有摘录？","acceptedAnswer":{"@type":"Answer","text":"CPE 默认只返回出处信息和元数据。用 list_sources 查看已启用的来源，用 get_source_details 查看支持的检索方式。若要获取 CBETA 摘录，使用 \"--enable-online\", \"cbeta\" 允许发起请求，再用 \"--allow-source-text\", \"cbeta\" 允许向宿主返回正文。"}},{"@type":"Question","name":"怎样核对 CBETA 或 NDL 的检索结果？","acceptedAnswer":{"@type":"Answer","text":"检索 CBETA 时，打开结果链接所指的卷，查看命中处的上下文。检索 NDL 时，请输入至少两个连续字符，并将 OCR 摘录与对应页的扫描图像核对。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -78,6 +78,7 @@
       <h1>面向古汉语与文言文句型研究的本地 MCP 服务器</h1>
       <p class="lead">面向古汉语与文言文句型（句式）、虚词检索，基于官方 Python MCP SDK v2，通过本地 <code>stdin</code>/<code>stdout</code> 暴露 20 个研究工具，并将原文文本返回严格限定在宿主显式启动授权之内。</p>
       <p class="meta-note">默认模式仅返回引用与元数据（text_withheld: true）。如需返回本地文本或在线摘录，必须在启动参数中为对应来源显式添加 --allow-source-text。</p>
+      <p class="meta-note">使用 <code>list_sources(compact=true)</code> 可精简资料来源列表。根据 <code>next_start</code> 的值继续查询后续条目。原文访问权限保持不变。</p>
       <p class="meta-note">先用 <code>list_sources</code> 和 <code>get_source_details</code> 确认检索范围。CBETA 可返回命中词附近的摘录，NDL 可返回 OCR 摘录。两个来源均须显式启用在线连接。请打开来源链接，结合上下文核查候选结果。</p>
       <nav class="jump-nav" aria-label="本页目录"><a href="#mcp-preflight">安装与启动前自检</a><a href="#mcp-config">客户端配置模板（默认仅返回引用）</a><a href="#mcp-source-faq">MCP 检索结果常见问题</a><a href="#mcp-startup-flags">启动参数与权限边界</a><a href="#tools">5 大类共 20 个结构化工具</a><a href="#publication">发布形式与生态边界</a></nav>
     </section>
@@ -116,7 +117,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   }
 }</code></pre>
         <h3 id="mcp-windows-config">Windows 独立可执行程序配置示例</h3>
-        <p>若无需配置 Python 环境，可直接下载 Windows 独立程序 <a href="https://github.com/cobari/CPE-release/releases/download/v4.1/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v4.1)</a> 并在 stdio MCP 客户端中如下配置：</p>
+        <p>若无需配置 Python 环境，可直接下载 Windows 独立程序 <a href="https://github.com/cobari/CPE-release/releases/download/v5.0/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v5.0)</a> 并在 stdio MCP 客户端中如下配置：</p>
         <button type="button" class="copy-code" hidden data-success="已复制" data-fallback="请手动选择并复制">复制代码</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
@@ -151,8 +152,8 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
         <table class="data-table" aria-labelledby="mcp-startup-flags">
           <thead><tr><th scope="col">启动参数</th><th scope="col">授予的能力</th><th scope="col">未授予的范围</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>--allow-source-text SOURCE</code></th><td>可重复传入（无 all 值）：local–local4、21 个在线 ID、docusky:DATABASE、import:PROVIDER。</td><td>不构成出版方版权许可、零留存承诺或本地模型运行证明。</td></tr>
-            <tr><th scope="row"><code>--enable-online SOURCE</code></th><td>允许请求指定在线来源（all、docusky:DATABASE 或 21 个在线 ID）。</td><td>不包含返回原文摘录的权限，仍需配对 --allow-source-text。</td></tr>
+            <tr><th scope="row"><code>--allow-source-text SOURCE</code></th><td>可重复传入（无 all 值）：local–local4、26 个在线 ID、docusky:DATABASE、import:PROVIDER。</td><td>不构成出版方版权许可、零留存承诺或本地模型运行证明。</td></tr>
+            <tr><th scope="row"><code>--enable-online SOURCE</code></th><td>允许请求指定在线来源（all、docusky:DATABASE 或 26 个在线 ID）。</td><td>不包含返回原文摘录的权限，仍需配对 --allow-source-text。</td></tr>
             <tr><th scope="row"><code>--enable-import PROVIDER</code></th><td>允许调用导入提供方并查看预览与进度元数据。</td><td>未授予 import:PROVIDER 时不返回原始单元文本。</td></tr>
             <tr><th scope="row"><code>--read-root / --write-root</code></th><td>限定工具可读写的文件系统根目录（拒绝越界符号链接与目录联接）。</td><td>路径读写权不等于原文文本披露授权。</td></tr>
           </tbody>
@@ -197,7 +198,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <aside class="cta-band">
       <div>
         <h2>继续了解数据源与句式检索</h2>
-        <p>查看 GUI 与 MCP 工具共同遵循的 21 个来源限制与模式 DSL 语法。</p>
+        <p>查看 GUI 与 MCP 工具共同遵循的 26 个来源限制与模式 DSL 语法。</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../zh-hans/">下载与概览</a>
@@ -207,7 +208,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     </aside>
   </main>
   <footer class="site-foot">
-    <p>版本 4.1（标签 v4.1）。MIT 许可证。本项目为独立个人项目，与所连接的各学术机构或数据库均无隶属关系。各数据库原文语料、现代译文及 API 原始响应均不随软件分发。</p>
+    <p>版本 5.0（标签 v5.0）。MIT 许可证。本项目为独立个人项目，与所连接的各学术机构或数据库均无隶属关系。各数据库原文语料、现代译文及 API 原始响应均不随软件分发。</p>
     <p>GitHub 上的源码与发布 · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">提交意见与建议（Google 表单）</a></p>
   </footer>

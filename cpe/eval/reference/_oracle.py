@@ -6,6 +6,7 @@ from itertools import product
 from typing import Any
 
 from ._dsl import Expression, Gap, Slot, parse
+from ._inputs import unicode_string
 from ._text import Options, Text, normalize
 from ._text import options as normalization_options
 
@@ -108,6 +109,8 @@ def _settings(raw: dict[str, Any]) -> Settings:
 
 def _pattern(raw: dict[str, Any], normalization: Options) -> Pattern:
     identifier = _string(raw["id"], "pattern id")
+    if not identifier:
+        raise ValueError("pattern id must be nonempty")
     expression = normalization.expression(parse(_string(raw["expr"], "pattern expr")))
     diagnostics: list[Diagnostic] = []
     seen: set[str] = set()
@@ -597,10 +600,13 @@ def run(wire: dict[str, Any]) -> list[Record]:
     raw_settings = _object(wire.get("settings", {}), "settings")
     cfg = _settings(raw_settings)
     texts: list[tuple[str, str, str, str, str, str, str, bool]] = []
-    for value in _array(wire["texts"], "texts"):
+    raw_texts = _array(wire["texts"], "texts")
+    for value in raw_texts:
         item = _object(value, "text")
-        identifier = _string(item["text_id"], "text_id")
-        reference = _string(item["reference"], "reference")
+        identifier = unicode_string(item["text_id"], "text_id")
+        if not identifier:
+            raise ValueError("text_id must be nonempty")
+        reference = unicode_string(item["reference"], "reference")
         extent = _string(item.get("range", "excerpt"), "range")
         if extent not in ("excerpt", "whole_work", "volume"):
             raise ValueError("range must be excerpt, whole_work, or volume")
@@ -675,7 +681,8 @@ def run(wire: dict[str, Any]) -> list[Record]:
             if halfwidth:
                 sentence = sentence.replace(".", "").replace("｡", "")
             text_cfg = replace(text_cfg, sentence=sentence)
-        normalized = normalize(reference, normalization)
+        text_options = normalization.for_text(raw_texts[input_index])
+        normalized = normalize(reference, text_options)
         for pattern_index, pattern in enumerate(patterns):
             segments = _segments(
                 normalized.value, pattern.expression, left, right, text_cfg

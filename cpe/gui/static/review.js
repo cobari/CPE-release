@@ -4,6 +4,7 @@ const reviewUI = (() => {
   const dialog = byId("review-dialog");
   const feedback = byId("review-feedback");
   const status = byId("review-status");
+  const unsaved = byId("review-unsaved");
   const saveSearch = byId("review-save-search");
   const exportButton = byId("review-export");
   const compareButton = byId("review-compare");
@@ -51,6 +52,9 @@ const reviewUI = (() => {
   const MAX_NOTE_CHARS = 20000;
   const QUERY_PAUSE_MS = 250;
   const choices = new Set();
+  // Rebuilding or closing the notebook must preserve edits without changing
+  // the saved records used for filtering, comparison, backup and export.
+  const candidateDrafts = new Map();
   const answers = new WeakMap();
   const evidenceScopes = new Set(["structural_candidate", "literal_occurrence", "provider_reference"]);
   let candidates = [];
@@ -170,7 +174,7 @@ const reviewUI = (() => {
       for (const code of [...seen].sort()) {
         const opt = document.createElement("option");
         opt.value = code;
-        opt.textContent = sourceName(code);
+        opt.textContent = candidateSourceName(code);
         opts.push(opt);
       }
       filterSourceSelect.replaceChildren(...opts);
@@ -221,16 +225,21 @@ const reviewUI = (() => {
   // null without running. A caller must not change state before run() answers.
   async function run(action, target = status, failure = "review_storage") {
     if (busy) return null;
+    // A save can finish after its results disappear. Only the originating
+    // search may report that save on the form, even for an identical query.
+    const submitted = draft;
+    const stale = () => target === feedback && submitted !== draft;
     busy = true;
     let settle;
     idle = new Promise(resolve => { settle = resolve; });
     sync();
     try {
       const answer = await action();
+      if (stale()) return null;
       if (answer?.error) message(target, () => errorText(answer.error, answer), true);
       return answer;
     } catch {
-      message(target, () => errorText(failure), true);
+      if (!stale()) message(target, () => errorText(failure), true);
       return null;
     } finally {
       busy = false;
@@ -295,7 +304,7 @@ const reviewUI = (() => {
   // After a list is rebuilt, the item now at index (or the last one) takes
   // focus; an empty list hands it to the list's heading. children is an
   // HTMLCollection in the webview, so it is only indexed here.
-  function focusListPosition(listId, headingId, index) {
+  function focusListPosition(listId, headingId, index, ...from) {
     const items = byId(listId)?.children || [];
     const item = items.length ? items[Math.max(0, Math.min(index, items.length - 1))] : null;
     let target = item?.querySelector?.("input, button") || null;
@@ -303,7 +312,7 @@ const reviewUI = (() => {
       target = byId(headingId);
       if (target) target.tabIndex = -1;
     }
-    keepFocus(target);
+    keepFocus(target, ...from);
   }
 
   // "Set as base" rebuilds the cards, removing the clicked button; the new
@@ -333,7 +342,12 @@ const reviewUI = (() => {
     return node;
   }
 
-  function capture(query, sources) {
+  function setSearchDraft(next) {
+    draft = next;
+    message(feedback, "");
+  }
+
+  function capture(query, sources, generation) {
     const builder = { steps: [], scope: "sentence", window: "" };
     if (query.mode === "pattern") {
       const exclByStepId = new Map();
@@ -357,14 +371,15 @@ const reviewUI = (() => {
       builder.scope = byId("pattern-scope").value;
       builder.window = byId("pattern-window").value;
     }
-    draft = {
-      query: { ...query }, sources: [...sources], builder,
+    setSearchDraft({
+      query: { ...query }, sources: [...sources], builder, generation,
       sort: byId("sort").value,
       options: {
         historydb_site: historydbSite, historydb_item: historydbItem,
         nahf_item: nahfItem, ships_database: shipsDatabase,
+        kyudb_collection: kyudbCollection,
       },
-    };
+    });
   }
 
   // number is the position app.js card() shows on the card. Every card has
@@ -492,6 +507,11 @@ const reviewUI = (() => {
     message(feedback, () => t("review.restored"));
   }
 
+  function syncDraftNotice() {
+    if (!unsaved || Boolean(unsaved.textContent) === Boolean(candidateDrafts.size)) return;
+    message(unsaved, candidateDrafts.size ? () => t("review.unsaved_changes") : "");
+  }
+
   function candidateItem(item) {
     const article = element("article");
     article.className = "review-item";
@@ -507,11 +527,13 @@ const reviewUI = (() => {
     });
     const name = result.title || result.text_id || item.source_id;
     label.append(check, element("strong", name));
-    article.append(label, element("p", joinText([sourceName(item.source_id), queryLabel(item.query)])));
+    const input = candidateInput(item);
+    const metadata = [candidateSourceName(item.source_id), input?.path, input?.source, queryLabel(item.query)];
+    article.append(label, element("p", joinText(metadata.filter(Boolean))));
     if (/^https?:\/\//.test(result.link || "")) {
       article.append(itemControl(button("review.source", () => openSourceLink(result.link)), name));
     }
-    if (result.segment) {
+    if (!item.reference_only && result.segment) {
       const excerpt = element("p");
       excerpt.lang = "lzh";
       excerpt.append(marked(typeof displayParts === "function" ? displayParts(result).segment : result.segment));
@@ -530,7 +552,10 @@ const reviewUI = (() => {
     }
     const field = element("label", t("review.note"));
     const note = element("textarea");
-    note.value = item.note;
+    const pending = candidateDrafts.get(item.id);
+    // A textarea uses LF even when the saved note came from a CRLF backup.
+    let savedNote = (item.note ?? "").replace(/\r\n?/g, "\n");
+    note.value = pending?.note ?? savedNote;
     note.maxLength = MAX_NOTE_CHARS;
     note.rows = 2;
     itemControl(note, name, t("review.note"));
@@ -538,26 +563,54 @@ const reviewUI = (() => {
     const state = element("select");
     itemControl(state, name, t("review.state"));
     for (const value of ["unreviewed", "keep", "exclude"]) state.add(new Option(t(`review.${value}`), value));
-    state.value = item.status;
-    article.append(field, state,
+    state.value = pending?.status ?? item.status;
+    const discard = itemControl(button("review.discard_changes", () => {
+      note.value = savedNote;
+      state.value = item.status;
+      note.focus();
+      syncDraft();
+    }), name);
+    function syncDraft() {
+      const changed = note.value !== savedNote || state.value !== item.status;
+      if (changed) candidateDrafts.set(item.id, { note: note.value, status: state.value });
+      else candidateDrafts.delete(item.id);
+      article.classList.toggle("has-draft", changed);
+      discard.classList.toggle("is-hidden", !changed);
+      if (changed && status.textContent === t("review.saved")) message(status, "");
+      syncDraftNotice();
+    }
+    note.addEventListener("input", syncDraft);
+    state.addEventListener("change", syncDraft);
+    syncDraft();
+    const actions = element("div");
+    actions.className = "review-item-actions";
+    actions.append(state,
       itemControl(button("review.save_note", async () => {
+        if (busy) return;
         const nextStatus = state.value;
         const nextNote = note.value;
+        discard.disabled = true;
         const result = await run(() => api().update_review_candidate(item.id, nextStatus, nextNote));
+        discard.disabled = false;
         if (result?.id) {
           item.status = nextStatus;
           item.note = nextNote;
-          message(status, () => t("review.saved"));
+          savedNote = nextNote;
+          // The reader may have kept typing while the submitted values saved.
+          syncDraft();
+          if (!candidateDrafts.has(item.id)) message(status, () => t("review.saved"));
         }
       }), name),
+      discard,
       itemControl(button("review.remove", () => remove(item.id, article, "review-candidates", "review-candidates-heading")), name)
     );
+    article.append(field, actions);
     return article;
   }
 
   function comparisonCard(item) {
     const result = item.result;
-    const input = item.provenance?.inputs?.find(entry => entry.text_id === result.text_id);
+    const input = candidateInput(item);
     const canonical = result.record?.schema === "cpe.result/1" || result.record?.schema === "cpe.occurrence/1";
     const record = !item.reference_only && canonical ? result.record : null;
     const span = record?.segment?.src;
@@ -603,7 +656,7 @@ const reviewUI = (() => {
     }
 
     const details = element("dl");
-    const source = item.reference_only ? sourceName(item.source_id) : input?.source || input?.path || item.source_id;
+    const source = joinText([input?.path, input?.source].filter(Boolean)) || candidateSourceName(item.source_id);
     const fields = [
       ["review.compare_source", source],
       ["review.compare_edition", input?.edition || missing],
@@ -620,6 +673,26 @@ const reviewUI = (() => {
       article.append(itemControl(button("review.source", () => openSourceLink(link)), name));
     }
     return article;
+  }
+
+  // One slot can contain candidates saved from different folders over time.
+  function candidateSourceName(code) {
+    const index = LOCAL_SOURCES.indexOf(code);
+    return index < 0 ? sourceName(code) : t("local.slot", { n: index + 1 });
+  }
+
+  function candidateInput(item) {
+    if (item.reference_only || !LOCAL_SOURCES.includes(item.source_id)) return;
+    // Pages contain a projection. Comparisons and older bridges return full records.
+    if (!item.provenance) return item.saved_input;
+    const inputs = item.provenance.inputs;
+    const id = item.result.text_id;
+    if (!Array.isArray(inputs) || typeof id !== "string" || !id.trim()) return;
+    const matches = inputs.filter(entry => entry?.text_id === id);
+    if (matches.length !== 1) return;
+    const text = value => typeof value === "string" && value.trim() ? value : "";
+    const { path, source, edition } = matches[0];
+    return { path: text(path), source: text(source), edition: text(edition) };
   }
 
   // Positions count characters from 1 for readers; the saved spans are
@@ -646,9 +719,11 @@ const reviewUI = (() => {
   function searchItem(item) {
     const article = element("article");
     article.className = "review-item";
-    const name = queryLabel(item.query);
-    article.append(element("strong", name));
-    article.append(element("p", joinText(item.sources.map(sourceName))));
+    const query = queryLabel(item.query);
+    const target = item.sources.includes("kyudb") ? kyudbTarget(item.options?.kyudb_collection) : "";
+    const name = target ? joinText([query, target]) : query;
+    article.append(element("strong", query));
+    article.append(element("p", joinText(item.sources.map(code => code === "kyudb" ? target : sourceName(code)))));
     article.append(
       itemControl(button("review.restore", () => restore(item.id)), name),
       itemControl(button("review.remove", () => remove(item.id, article, "review-searches", "review-searches-heading")), name)
@@ -1278,6 +1353,26 @@ const reviewUI = (() => {
       ...(answer.searches.length ? answer.searches.map(searchItem) : [element("p", t("review.empty_searches"))])
     );
     sync();
+    return true;
+  }
+
+  async function changePage(button, offset) {
+    // Both page buttons disable during the read. Keep the old page in place
+    // until its replacement arrives, and respect focus moved during the wait.
+    const heading = byId("review-candidates-heading");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+    const origin = document.activeElement;
+    const loaded = await render(offset);
+    if (!dialog.open || document.activeElement !== origin) return;
+    if (!loaded) {
+      button.focus();
+      return;
+    }
+    focusListPosition("review-candidates", "review-candidates-heading", 0, origin);
+    byId("review-candidates").children[0]?.scrollIntoView?.({ block: "start" });
   }
 
   function cancelFilterChange() {
@@ -1307,6 +1402,8 @@ const reviewUI = (() => {
     if (answer?.id) {
       const index = Array.from(byId(listId)?.children || []).indexOf(article);
       choices.delete(id);
+      candidateDrafts.delete(id);
+      syncDraftNotice();
       await render(pageOffset);
       focusListPosition(listId, headingId, index);
     }
@@ -1411,34 +1508,12 @@ const reviewUI = (() => {
   accept.addEventListener("click", async () => {
     if (changedSearch) await restore(changedSearch, true, "current");
   });
-  if (prevPage) {
-    prevPage.addEventListener("click", async () => {
-      if (!busy && pageOffset > 0) {
-        const hadFocus = document.activeElement === prevPage;
-        const heading = byId("review-candidates-heading");
-        await render(Math.max(0, pageOffset - PAGE_SIZE));
-        if (hadFocus) {
-          const target = (!prevPage.disabled && prevPage) || (!nextPage?.disabled && nextPage) || heading;
-          if (target === heading && heading) heading.tabIndex = -1;
-          keepFocus(target, prevPage, heading);
-        }
-      }
-    });
-  }
-  if (nextPage) {
-    nextPage.addEventListener("click", async () => {
-      if (!busy && pageOffset + candidates.length < totalCandidates) {
-        const hadFocus = document.activeElement === nextPage;
-        const heading = byId("review-candidates-heading");
-        await render(pageOffset + PAGE_SIZE);
-        if (hadFocus) {
-          const target = (!nextPage.disabled && nextPage) || (!prevPage?.disabled && prevPage) || heading;
-          if (target === heading && heading) heading.tabIndex = -1;
-          keepFocus(target, nextPage, heading);
-        }
-      }
-    });
-  }
+  prevPage?.addEventListener("click", () => {
+    if (!busy && pageOffset > 0) return changePage(prevPage, Math.max(0, pageOffset - PAGE_SIZE));
+  });
+  nextPage?.addEventListener("click", () => {
+    if (!busy && pageOffset + candidates.length < totalCandidates) return changePage(nextPage, pageOffset + PAGE_SIZE);
+  });
   compareButton.addEventListener("click", async () => {
     await loadComparison([...choices], true);
   });
@@ -1600,6 +1675,6 @@ const reviewUI = (() => {
   return {
     capture, card, sync, retranslate,
     bind: (panel, answer) => answers.set(panel, answer),
-    clear: () => { draft = null; sync(); },
+    clear: () => { setSearchDraft(null); sync(); },
   };
 })();

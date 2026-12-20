@@ -18,7 +18,7 @@ from typing import Any
 
 from cpe.cancellation import Checkpoint
 from cpe.local.file_lock import FileBusyError, exclusive
-from cpe.local.paths import is_directory_link, is_within
+from cpe.local.paths import is_directory_link, is_within, resolve_path
 from cpe.local.releases import (
     ReleaseError,
     _bundle_stamp,
@@ -594,8 +594,8 @@ def import_directory(
     if _is_link(folder) or (folder.exists() and not folder.is_dir()):
         raise ReleaseError("release_no_folder")
 
-    src_resolved = source.resolve()
-    dst_resolved = folder.resolve()
+    src_resolved = resolve_path(source)
+    dst_resolved = resolve_path(folder)
 
     if (
         src_resolved == dst_resolved

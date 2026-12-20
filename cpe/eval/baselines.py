@@ -8,6 +8,7 @@ per start and co-occurrence has no order or slot constraints.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -64,6 +65,13 @@ class Context:
 
     def crosses(self, start: int, end: int) -> bool:
         return any(start < q < end for q in self.text.barriers)
+
+    def touches_across_slot(self, spans: Sequence[Sequence[int]]) -> bool:
+        """Only a slot requires separation. A gap permits zero (spec 4.3)."""
+        return len(spans) == len(self.expression.fixed) and any(
+            isinstance(constraint, Slot) and spans[i][1] == spans[i + 1][0]
+            for i, constraint in enumerate(self.expression.between)
+        )
 
     def occurrences(self, index: int, start: int, end: int) -> list[tuple[int, int]]:
         return sorted(
@@ -155,12 +163,18 @@ def regex_candidates(ctx: Context) -> list[Candidate]:
     expr = ctx.expression
     a, b = expr.between[0], expr.tail
     assert isinstance(a, Slot) and b is not None
+    # DSL bounds can exceed the regex engine's repeat limit. No slot can
+    # consume more than the normalized input.
+    limit = len(ctx.text.value)
+    if a.minimum + b.minimum > limit:
+        return []
     fixed = [
         "(?:" + "|".join(re.escape(x) for x in f.options) + ")" for f in expr.fixed
     ]
     tail = "[^" + re.escape(ctx.clause) + "]" if ctx.clause else "[\\s\\S]"
     compiled = re.compile(
-        f"(?P<f1>{fixed[0]})(?P<a>.{{{a.minimum},{a.maximum}}}?)(?P<f2>{fixed[1]})(?P<b>{tail}{{{b.minimum},{b.maximum}}})"
+        f"(?P<f1>{fixed[0]})(?P<a>.{{{a.minimum},{min(a.maximum, limit)}}}?)"
+        f"(?P<f2>{fixed[1]})(?P<b>{tail}{{{b.minimum},{min(b.maximum, limit)}}})"
     )
     found: dict[tuple[tuple[int, int], ...], Candidate] = {}
     for start, end in ctx.segments:
@@ -250,9 +264,7 @@ def error_type(
         c in ctx.delimiters for c in ctx.text.value[positions[0][0] : positions[-1][1]]
     ):
         return "boundary"
-    if any(
-        a[1] == b[0] for a, b in zip(positions, positions[1:], strict=False)
-    ) and all(
+    if ctx.touches_across_slot(positions) and all(
         ctx.text.value[s:e] in element.options
         for (s, e), element in zip(positions, ctx.expression.fixed, strict=True)
     ):

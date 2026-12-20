@@ -181,10 +181,10 @@ def main(
         parser.error(str(error))
     _log(f"parsed query: {tree}")
 
-    log_path = args.log or default_log_path()
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    client = client_factory(args, log_path)
     try:
+        log_path = args.log or default_log_path()
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        client = client_factory(args, log_path)
         return _run(args, tree, client, parser)
     except (ApiError, CallCapReached, LocalStorageError, QueryError, OSError) as error:
         _log(f"error: {error}")
@@ -204,11 +204,13 @@ def _run(
             "add at least one plain word"
         )
     _log("API keywords:")
-    for keyword in keywords:
-        count = client.count(keyword)
-        note = f"  (only the first {args.max_docs:,})" if count > args.max_docs else ""
-        _log(f"  {keyword!r}: {count:,}{note}")
     if args.dry_run:
+        for keyword in keywords:
+            count = client.count(keyword)
+            note = (
+                f"  (only the first {args.max_docs:,})" if count > args.max_docs else ""
+            )
+            _log(f"  {keyword!r}: {count:,}{note}")
         return 0
 
     leaves = positive_leaves(tree)
@@ -217,7 +219,14 @@ def _run(
     hit_docs: set[str] = set()
     checked = 0
     for keyword in keywords:
-        for doc in client.iter_docs(keyword, args.max_docs):
+
+        def _log_total(count: int, kw: str = keyword) -> None:
+            note = (
+                f"  (only the first {args.max_docs:,})" if count > args.max_docs else ""
+            )
+            _log(f"  {kw!r}: {count:,}{note}")
+
+        for doc in client.iter_docs(keyword, args.max_docs, on_total=_log_total):
             key = (
                 doc.get(FIELD_DATA_ID)
                 or doc.get(FIELD_DCI)

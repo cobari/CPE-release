@@ -11,6 +11,7 @@ from cpe.match.result import (
     Boundary,
     BoundaryRange,
     FixedHit,
+    MappedBoundaries,
     OpenSlotHit,
     Result,
     SlotHit,
@@ -104,6 +105,16 @@ def _open(hit: OpenSlotHit) -> dict[str, Any]:
             {"norm": position, "src": position + offset, "exact": True}
             for position in ends.positions
         ]
+    elif isinstance(ends, MappedBoundaries):
+        serialized_ends = []
+        # Keep transient columns bounded even for a multi-million-end export.
+        for first in range(ends.positions.start, ends.positions.stop, 2048):
+            batch = range(first, min(first + 2048, ends.positions.stop))
+            sources, flags = ends.mapping.columns(first, batch[-1])
+            for position, source, exact in zip(batch, sources, flags, strict=True):
+                serialized_ends.append(
+                    {"norm": position, "src": source, "exact": exact}
+                )
     else:
         serialized_ends = [_boundary(end) for end in ends]
     return {

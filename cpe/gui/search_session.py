@@ -174,6 +174,25 @@ class ItkcSearchSession:
         with self._snapshot_lock:
             return self._metadata_for(self._current_snapshot(), current=True)
 
+    def _read_metadata(self, snapshot: Snapshot) -> dict[str, Any]:
+        # A failed advance leaves the published revision readable. Top-level
+        # errors make page and candidate readers reject valid rows.
+        answer = self._metadata_for(
+            snapshot, current=snapshot.revision == self._revision
+        )
+        if snapshot.revision and "error" in answer:
+            answer["advance_error"] = answer.pop("error")
+        return answer
+
+    def revision_metadata(self, revision: int) -> dict[str, Any]:
+        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
+            return {"error": "bad_request"}
+        with self._snapshot_lock:
+            snapshot = self._snapshots.get(revision)
+            if snapshot is None:
+                return {"error": "bad_request"}
+            return self._read_metadata(snapshot)
+
     def _cancel_metadata_locked(self) -> dict[str, Any]:
         with self._snapshot_lock:
             self._cancelled.set()
@@ -315,35 +334,53 @@ class ItkcSearchSession:
             self._state = previous.state
             self._error = ""
 
-    def snapshot_for_export(self, revision: int) -> dict[str, Any]:
+    def _ordered_rows_locked(
+        self, snapshot: Snapshot, group: str, sort: str
+    ) -> list[dict[str, Any]]:
+        key = (snapshot.revision, group, sort)
+        ordered = self._sorted_cache.get(key)
+        if ordered is None:
+            source = snapshot.likely if group == "likely" else snapshot.less
+            ordered = sorted_rows(source, sort)
+            self._sorted_cache[key] = ordered
+        return ordered
+
+    def snapshot_for_export(
+        self, revision: int, sort: str = "source"
+    ) -> dict[str, Any]:
         """Copy the displayed revision without advancing or asking the provider."""
         from cpe.export.run_file import normalization_section, settings_section
 
-        if type(revision) is not int or revision < 0:
+        if type(revision) is not int or revision < 0 or sort not in SORTS:
             return {"error": "bad_request"}
         with self._snapshot_lock:
             snapshot = self._snapshots.get(revision)
             if snapshot is None:
                 return {"error": "snapshot_not_found"}
+            # The exported provenance keeps the session's status and error
+            # fields even when another collection could not be fetched.
             answer = self._metadata_for(snapshot, current=revision == self._revision)
-            rows = [
+            groups = {
+                group: self._ordered_rows_locked(snapshot, group, sort)
+                for group in GROUPS
+            }
+        # The exporter trusts a panel's sort field. Use the same immutable
+        # order as page() before attaching it, including ties and unknown years.
+        answer.update(
+            mode=self._request.get("mode", ""),
+            query=copy.deepcopy(self._request),
+            source_id="itkc",
+            snapshot_id=f"{self.id}:{revision}",
+            normalization=normalization_section(self._settings.normalization),
+            settings=settings_section(self._settings),
+            sort=sort,
+            rows=[
                 {**copy.deepcopy(row), "group": group}
-                for group, items in (
-                    ("likely", snapshot.likely),
-                    ("less", snapshot.less),
-                )
+                for group, items in groups.items()
                 for row in items
-            ]
-            answer.update(
-                mode=self._request.get("mode", ""),
-                query=copy.deepcopy(self._request),
-                source_id="itkc",
-                snapshot_id=f"{self.id}:{revision}",
-                normalization=normalization_section(self._settings.normalization),
-                settings=settings_section(self._settings),
-                rows=rows,
-            )
-            return answer
+            ],
+        )
+        return answer
 
     def select_row(self, revision: int, row_id: str) -> dict[str, Any]:
         """Copy only one displayed row and its shared provenance for saving a note."""
@@ -373,7 +410,7 @@ class ItkcSearchSession:
                     break
             if matched is None:
                 return {"error": "snapshot_not_found"}
-            answer = self._metadata_for(snapshot, current=revision == self._revision)
+            answer = self._read_metadata(snapshot)
             answer.update(
                 mode=self._request.get("mode", ""),
                 query=copy.deepcopy(self._request),
@@ -393,6 +430,7 @@ class ItkcSearchSession:
         sort: str = "source",
         *,
         include_records: bool = False,
+        limit: int = PAGE_ROWS,
     ) -> dict[str, Any]:
         if (
             isinstance(revision, bool)
@@ -403,23 +441,28 @@ class ItkcSearchSession:
             or not isinstance(start, int)
             or start < 0
             or sort not in SORTS
+            or isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= PAGE_ROWS
         ):
             return {"error": "bad_request"}
         with self._snapshot_lock:
             snapshot = self._snapshots.get(revision)
             if snapshot is None:
                 return {"error": "bad_request"}
-            current = snapshot.revision == self._revision
-            cache_key = (revision, group, sort)
-            ordered = self._sorted_cache.get(cache_key)
-            if ordered is None:
-                source = snapshot.likely if group == "likely" else snapshot.less
-                ordered = sorted_rows(source, sort)
-                self._sorted_cache[cache_key] = ordered
-            answer = self._metadata_for(snapshot, current=current)
-        rows = copy.deepcopy(ordered[start : start + PAGE_ROWS])
-        if not include_records:
-            for row in rows:
-                row.pop("record", None)
+            ordered = self._ordered_rows_locked(snapshot, group, sort)
+            answer = self._read_metadata(snapshot)
+        page_slice = ordered[start : start + limit]
+        if include_records:
+            rows = copy.deepcopy(page_slice)
+        else:
+            rows = [
+                {
+                    key: copy.deepcopy(value)
+                    for key, value in row.items()
+                    if key != "record"
+                }
+                for row in page_slice
+            ]
         answer.update({"group": group, "start": start, "rows": rows})
         return answer

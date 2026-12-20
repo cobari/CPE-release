@@ -35,11 +35,10 @@ from cpe.http import (
     RequestBudget,
     RequestBudgetMixin,
     UnsafeRedirectError,
+    fetch_bounded_get,
     has_unsafe_query_chars,
     has_xml_dtd_or_entity,
-    open_url,
     parse_xml_bounded,
-    read_bounded_response,
 )
 from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
 
@@ -178,23 +177,19 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
         raise CyberseodangError(
             "HTTPS to db.cyberseodang.or.kr is required for Cyber Seodang API"
         )
-    query_string = urllib.parse.urlencode(params)
-    request = urllib.request.Request(
-        f"{url}?{query_string}", headers={"User-Agent": AGENT}
-    )
-    with open_url(
-        request,
-        timeout=timeout,
+    return fetch_bounded_get(
+        url,
+        params,
+        timeout,
         allowed_hosts=("db.cyberseodang.or.kr",),
+        max_bytes=MAX_RESPONSE_BYTES,
         require_https=True,
+        headers={"User-Agent": AGENT},
         redirect_handler=SafeRedirectHandler,
-    ) as response:
-        try:
-            return read_bounded_response(response, MAX_RESPONSE_BYTES)
-        except OverflowError:
-            raise CyberseodangError("response exceeded size limit") from None
-        except (http.client.HTTPException, ValueError) as error:
-            raise CyberseodangError(str(error)) from None
+        on_overflow=lambda _: CyberseodangError("response exceeded size limit"),
+        on_http_error=lambda error: CyberseodangError(str(error)),
+        on_value_error=lambda error: CyberseodangError(str(error)),
+    )
 
 
 def parse_response(raw: bytes, page: int = 1) -> dict[str, Any]:

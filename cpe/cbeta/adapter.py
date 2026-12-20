@@ -22,8 +22,6 @@ import http.client
 import re
 import ssl
 import time
-import urllib.parse
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,10 +34,9 @@ from cpe.http import (
     PUBLIC_REPOSITORY_URL,
     RequestBudget,
     RequestBudgetMixin,
+    fetch_bounded_get,
     has_unsafe_query_chars,
     load_json_response,
-    open_url,
-    read_bounded_response,
     relaxed_tls_context,
 )
 from cpe.local.txt import LocalText
@@ -76,22 +73,18 @@ def _context() -> ssl.SSLContext:
 
 
 def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
-    request = urllib.request.Request(
-        f"{url}?{urllib.parse.urlencode(params)}",
+    return fetch_bounded_get(
+        url,
+        params,
+        timeout,
+        allowed_hosts=("cbdata.dila.edu.tw",),
+        max_bytes=MAX_RESPONSE_BYTES,
+        require_https=True,
         # CBData asks callers to send a Referer so it can see who uses the API.
         headers={"User-Agent": AGENT, "Referer": PROJECT_URL},
-    )
-    with open_url(
-        request,
-        timeout=timeout,
-        allowed_hosts=("cbdata.dila.edu.tw",),
-        require_https=True,
         context=_context(),
-    ) as reply:
-        try:
-            return read_bounded_response(reply, MAX_RESPONSE_BYTES)
-        except OverflowError:
-            raise ValueError("response too large") from None
+        on_overflow=lambda _: ValueError("response too large"),
+    )
 
 
 @dataclass

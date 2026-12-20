@@ -3,7 +3,7 @@
 Classic Pattern Explorer exposes its research corpus search, library management,
 import pipelines and export engines to AI clients through a local stdio MCP
 (Model Context Protocol) server. The GUI, CLI and MCP server share the same CPE
-core version (`4.1`). MCP is an
+core version (`5.0`). MCP is an
 additional headless interface, not a second matcher or a public web service.
 This implementation uses the official
 [Python SDK v2](https://py.sdk.modelcontextprotocol.io/).
@@ -36,11 +36,11 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local
 ```
 
 Use `local2`, `local3` or `local4` when the folder belongs to one of those slots.
-`--allow-source-text` is repeatable and has no `all` value. It accepts the 25
-local/online source identifiers (4 local slots and 21 online sources),
+`--allow-source-text` is repeatable and has no `all` value. It accepts
+local and online source identifiers (4 local slots and 26 online sources),
 `docusky:DATABASE` (the catalogue's exact
 `source` value; internal profile codes are not identifiers), and
-`import:gutenberg|ndl|rise|cbeta|nikh-partial`. Online access and import access
+`import:gutenberg|ndl|rise|cbeta|nikh-partial|dunhuang`. Online access and import access
 are separate decisions; see the examples below.
 
 `cpe-mcp` (when installed or packaged) and `python -m cpe.mcp` accept the same
@@ -157,10 +157,10 @@ startup:
 | `--library SLOT FOLDER` | None | Assigns specific folders to slots (`local`, `local2`, `local3`, `local4`). |
 | `--read-root PATH` | None | Authorizes tool reads under `PATH`. Can be repeated. This is a path capability, not source-text disclosure. |
 | `--write-root PATH` | None | Authorizes tool writes/reads under an existing folder `PATH`. Tool writes are disabled unless granted; explicitly configured state and ITKC log files are separate host destinations. This is a path capability, not source-text disclosure. |
-| `--enable-online SOURCE` | None | Allows access to an online repository (`all`, `docusky:DATABASE` with the catalogue's exact `source` value, or any of the 21 online source identifiers: `itkc`, `ndl`, `cbeta`, `cyberseodang`, `docusky`, `historydb`, `sillok`, `nrich`, `ith`, `nahf`, `vietdien`, `sat`, `aksarchive`, `ships`, `engishiki`, `thdl`, `csid`, `cand`, `kyudb`, `woodslip`, `mokkanko`). Repeat as needed. Bare `docusky` enables all `docusky:DATABASE` targets; `docusky:DATABASE` enables only that database. Access does not return source text; add a separate `--allow-source-text` grant. |
-| `--allow-source-text SOURCE` | None (references only) | Host permission to return display text, provider excerpts and canonical records for one source or import. Repeat; no `all`. Accepts `local`–`local4`, the online source IDs listed above, `docusky:DATABASE` with the catalogue's exact `source` value, or `import:gutenberg|ndl|rise|cbeta|nikh-partial`. Internal profile codes are not database identifiers. This is not a provider licence. |
+| `--enable-online SOURCE` | None | Allows access to an online repository (`all`, `docusky:DATABASE` with the catalogue's exact `source` value, or any of the 26 online source identifiers: `itkc`, `ndl`, `cbeta`, `cyberseodang`, `docusky`, `historydb`, `sillok`, `nrich`, `ith`, `nahf`, `vietdien`, `sat`, `aksarchive`, `ships`, `engishiki`, `thdl`, `csid`, `cand`, `kyudb`, `woodslip`, `mokkanko`, `ryuoki`, `fosizhi`, `uigwe`, `nrich_epigraphy`, `jicheng`). Repeat as needed. Bare `docusky` enables all `docusky:DATABASE` targets; `docusky:DATABASE` enables only that database. Access does not return source text; add a separate `--allow-source-text` grant. |
+| `--allow-source-text SOURCE` | None (references only) | Host permission to return display text, provider excerpts and canonical records for one source or import. Repeat; no `all`. Accepts `local`–`local4`, the online source IDs listed above, `docusky:DATABASE` with the catalogue's exact `source` value, or an import scope (`import:gutenberg`, `import:ndl`, `import:rise`, `import:cbeta`, `import:nikh-partial` or `import:dunhuang`). Internal profile codes are not database identifiers. This is not a provider licence. |
 | `--itkc-log PATH` | None | Required local request log path whenever `itkc` is enabled. |
-| `--enable-import PROVIDER`| None | Allows import providers (`portal`, `ctp`, `gutenberg`, `ndl`, `rise`, `cbeta`, `nikh-partial`, or `all`); network ones need Internet access, while CBETA and NIKH need host-readable XML files. Previews and progress metadata do not require a source-text grant; direct unit text does. |
+| `--enable-import PROVIDER`| None | Allows import providers (`portal`, `ctp`, `gutenberg`, `ndl`, `rise`, `cbeta`, `nikh-partial`, `dunhuang`, or `all`). CBETA, NIKH and Dunhuang previews need host-readable XML files. The other providers require Internet access. Direct unit text requires a separate grant. |
 | `--workspace-state PATH` | Memory | Dedicated, locked MCP JSON state file outside corpus folders and source sidecars. Desktop GUI preferences are never used automatically. |
 | `--ctp-key-env VAR` | `CPE_CTP_API_KEY` | Environment variable name holding the CTP API key. Keys are never passed via tool parameters. |
 | `--language CODE` | System | Saved interface language setting; MCP descriptions and error codes remain English (`ko`, `ja`, `zh-Hans`, `zh-Hant`, `vi`, `en`). |
@@ -172,6 +172,29 @@ startup:
 | `--notes CHOICE` | `barrier` | Interlinear note treatment during pattern matching (`barrier` or `join`). |
 | `--note-markers OPEN CLOSE` | None | Interlinear note delimiter pair. |
 | `--annotation-markers OPEN CLOSE` | None | Attached annotation delimiter pair. |
+
+Normalization settings control how CPE matches local files and checks text
+returned by ITKC, NDL, CBETA, DocuSky and Cyber Seodang. They do not expand the
+provider's search or change the original characters displayed in results. After
+changing these settings, start a new search. Existing snapshots keep their
+original matches. Online panels in one search use the settings captured at
+its start, including when client initialization overlaps a settings update.
+
+### DILA Buddhist Temple Gazetteers
+
+Use `--enable-online fosizhi` to search the
+[official full-text index](https://buddhistinformatics.dila.edu.tw/fosizhi/search/)
+with one keyword of up to 20 letters or digits, including Han characters.
+The search keeps up to 20 page references from one grouped response.
+`occurrences` is the provider's count, `books` counts groups,
+`response_items` counts returned page references and `items` counts
+retained references. Cursor reads stay within those references.
+CPE makes no requests for additional pages, viewer contents or scans.
+
+Check attribution, share-alike conditions and item rights before adding
+`--allow-source-text fosizhi`. This separate grant permits display of
+available inline excerpts with an exact highlight. Check the linked edition
+and context before citing. Neither switch grants third-party processing rights.
 
 ### Source-text disclosure grant
 
@@ -196,8 +219,8 @@ authorization.
   `docusky:DATABASE` grant covers that catalogue database. Internal profile
   codes are not database identifiers.
 - Direct import-unit text from `manage_import(action="unit")` needs
-  `import:gutenberg`, `import:ndl`, `import:rise`, `import:cbeta` or
-  `import:nikh-partial`. Previews, progress, history and other metadata remain
+  `import:gutenberg`, `import:ndl`, `import:rise`, `import:cbeta`,
+  `import:nikh-partial` or `import:dunhuang`. Previews, progress, history and other metadata remain
   available without that grant.
 - A grant is fixed for the process lifetime. No tool parameter or successful
   search can add a source or widen the grant.
@@ -225,7 +248,7 @@ capability is not a source-text disclosure grant; the two controls are separate.
 
 ## 3. Tool Registry (20 Tools)
 
-The MCP server registers 20 structured tools mapped to CPE 4.1 research workflows.
+The MCP server registers 20 structured tools mapped to CPE 5.0 research workflows.
 Registration is not payload parity: unless the host grants source text, searches
 return reference rows, imports return metadata, and canonical records are
 withheld. Missing grants do not remove a tool or turn a provider failure into an
@@ -250,25 +273,65 @@ results, not a request to discard them.
 | Tool | Mode | Description |
 |---|---|---|
 | `get_workspace()` | Read | Returns the running server's embedded build information, current library slots (`local`–`local4`), folder paths, text counts, source selections, sort orders, normalization settings, and host capabilities (`read_roots`, `write_roots`, the `--enable-online` allowlist as `enabled_online` and the `--enable-import` allowlist as `enabled_imports`, source-text grants). |
-| `list_sources()` | Read | Lists 25 source entries (4 local slots + 21 online), plus explicitly enabled DocuSky catalogue databases, with availability, authorization and disclosure status. Use get_source_details for scope and limits. |
-| `get_source_details(source_id)` | Read | Detailed English scope, query limitations and source-text policy. ITKC details also list the original-text collections queried by CPE. |
-| `get_source_catalog(source_id, ...)` | Network / Read | Pages DocuSky databases, HistoryDB items, NAHF categories and SHIPS database choices (queries network endpoints for DocuSky and HistoryDB; local metadata for NAHF and SHIPS). |
-| `configure_workspace(...)` | Mutate | Updates selected search sources (at most one DocuSky `docusky:DATABASE`), HistoryDB/NAHF/SHIPS provider filters, result sort order, catalog language, or text normalization. `source_options` accepts only `historydb_site`, `historydb_item`, `nahf_item` and `ships_database`; it does not select a DocuSky database. |
-| `manage_library(action, ...)` | Mutate | Manages the 4 local library slots: `list`, `open`, `load`, `reload` (rescan folder changes), `activate`, or `remove`. |
+| `list_sources(compact, start, page_size)` | Read | Lists 30 source entries (4 local slots + 26 online), plus explicitly enabled DocuSky catalogue databases, with availability, authorization and disclosure status. All arguments are optional. Follow `next_start` until absent or null. Use `get_source_details` for scope and limits. |
+| `get_source_details(source_id)` | Read | Detailed English scope, query limitations and source-text policy. ITKC lists the original-text collections queried by CPE. DocuSky reports the selected database, body review status, profile corpora and provider page size. MCP requests only page 1. Only the default temple-stories database carries its project credits. |
+| `get_source_catalog(source_id, ...)` | Network / Read | Pages DocuSky databases, HistoryDB items, NAHF categories, Kyujanggak collections and SHIPS databases. Only DocuSky and HistoryDB catalogues need network access. |
+| `configure_workspace(...)` | Mutate | Updates selected search sources (at most one DocuSky `docusky:DATABASE`), HistoryDB, NAHF, Kyujanggak and SHIPS provider filters, result sort order, catalog language, or text normalization. `source_options` accepts only `historydb_site`, `historydb_item`, `nahf_item`, `kyudb_collection` and `ships_database`. Select DocuSky by source ID. |
+| `manage_library(action, ...)` | Mutate | Manages the 4 local library slots with `list`, `open`, `load`, `reload` (rescan folder changes), `activate`, or `remove`. After a folder read fails, `get_source_details` reports the error and searches return no snapshot. Fix the folder and use `load` to retry before searching again. |
+
+Supplying `source_options` to `configure_workspace` replaces the saved filter
+set. Include any other filters you want to keep. Omit `source_options` to
+leave the set unchanged.
+
+For Kyujanggak, `get_source_catalog(source_id="kyudb")` lists four local choices.
+Save `GMS`, `GDS`, `GAE` or `MGO` as `kyudb_collection`, or save an empty
+string to clear the filter. An unknown code returns `bad_request` and leaves
+the workspace unchanged. Both clients ignore a stale code in stored preferences
+while retaining other valid filters. An explicit search override must use a
+listed code. An empty or unknown code within the length limit returns
+`kyudb_collection` before any provider request.
+
+Use one keyword in words mode and pass, for example,
+`options={"kyudb_collection":"GAE"}` for royal protocols. The default is
+historical documents (GMS). GDS covers old books. MGO includes diplomatic
+documents and mixed-script gazettes. Only the first 20 references can be
+returned. The selected collection and the series codes on that page are
+recorded in `source`. See [Kyujanggak search help](https://kyudb.snu.ac.kr/brd/dbHelp.do).
 
 For SHIPS, call `get_source_catalog(source_id="ships")` to list all seven
 database choices. Pass an item's `id` as `options.ships_database` in a word
 search, for example `{"ships_database": "dai_nihon"}`. The catalogue is local
-metadata. SHIPS and Digital Engishiki require source opt-in to prepare a search
-link. Their search results provide an official URL with no collected rows
-or hit count.
+metadata. SHIPS, Digital Engishiki and Jicheng require source opt-in to prepare
+a link. They return an official URL with no collected rows or hit count.
+
+For [Jicheng medical texts](https://jicheng.tw/tcm/book/search.html), enable
+`jicheng` and use `search_pattern(source_id="jicheng", mode="words", query=...)`
+with one keyword of up to 80 letters or numbers, including Han characters.
+The URL fills in only the keyword. A reader chooses the books and starts
+the search in a browser, which downloads those books in full. Use this
+community-edited material for discovery only. Verify the edition separately.
 
 ### B. Core Search Tools
 
+For [Rekidai Hoan](https://ryuoki-archive.jp/ryu-search/), enable `ryuoki` and
+call `search_pattern(source_id="ryuoki", mode="words", query=...)` with one
+keyword of up to 50 characters. The archive searches the critical edition
+and its annotations. Both interfaces return up to 10 first-page references.
+A source-text grant can include additional citation fields. It never fetches
+a passage, PDF or image from this source.
+
+For [NRICH Korean inscriptions](https://portal.nrich.go.kr/kor/ksmUsrList.do?menuIdx=584),
+enable `nrich_epigraphy` and use `mode="words"` with one keyword of up to
+50 characters. The public all-fields form returns at most ten first-page
+references in CPE. A listed transcription may be unrelated to the query.
+Open the official record to check the relevant text and KOGL conditions.
+The separate `nrich` source covers wooden tablets. Each source needs its
+own access grant when enabling individual sources.
+
 | Tool | Mode | Description |
 |---|---|---|
-| `search_pattern(source_id, ...)` | Search | Searches a single source in compound two-box (`mode="pair"`) or single-box (`mode="words"`) mode and saves a query snapshot. `options` accepts only the `configure_workspace` `source_options` keys (`historydb_site`, `historydb_item`, `nahf_item`, `ships_database`), each at most 64 characters as in the GUI, and overrides the saved value per key; any other key returns `bad_options`. `sort` (default: the workspace sort) and `sort_received` follow [Result order and sort scope](#result-order-and-sort-scope). |
-| `search_sources(source_ids, ...)` | Search | Runs multi-panel search across up to 4 selected sources (at most one DocuSky database) as separate, sequentially collected panels (local slots and enabled online repositories). Each panel reports its own `sort_scope`. If the combined result does not fit the response budget after source-text projection, each panel drops `rows`, `omitted` and `warnings` and sets `first_page_omitted`; if that still does not fit, each panel keeps only `source_id` and `search_id` (or `error`) and the result sets `panel_metadata_omitted`. Every successful panel's `search_id` is always returned; `get_search_results(search_id, cursor="")` reads its first page. |
+| `search_pattern(source_id, ...)` | Search | Searches a single source in compound two-box (`mode="pair"`) or single-box (`mode="words"`) mode and saves a query snapshot. `options` overrides each supplied key in the saved filters for this search. The allowed keys are `historydb_site`, `historydb_item`, `nahf_item`, `kyudb_collection` and `ships_database`. Any other key or a value longer than 64 characters returns `bad_options`. `sort` defaults to the workspace sort. Both `sort` and `sort_received` follow [Result order and sort scope](#result-order-and-sort-scope). |
+| `search_sources(source_ids, ...)` | Search | Runs multi-panel search across up to 4 selected sources (at most one DocuSky database) as separate panels. CPE collects the panels concurrently and reserves storage in request order. A panel that cannot fit alongside earlier panels returns `storage_limit` without a search ID. The successful panels become available together. Each panel reports its own `sort_scope`. If the combined result does not fit the response budget after source-text projection, each panel drops `rows`, `omitted` and `warnings` and sets `first_page_omitted`; if that still does not fit, each panel keeps only `source_id` and `search_id` (or `error`) and the result sets `panel_metadata_omitted`. Every successful panel's `search_id` is always returned; `get_search_results(search_id, cursor="")` reads its first page. |
 | `search_dsl(source_id, ...)` | Search | Executes full Literary Sinitic pattern DSL queries on local libraries using an inline `expression` or a multi-pattern TOML `pattern_file`. `source_id` accepts only `local`–`local4`; an online source ID fails argument validation without a provider request (there is no `dsl_local_only` answer as in the GUI). Non-pair pattern shapes are conservatively placed in `less` with `classification_unreviewed` pending researcher review ([rationale](mcp-dsl-classification.md)). `sort` defaults to the workspace sort and reorders the complete local result. |
 | `itkc_search(action, ...)` | Search | Stepped multi-collection ITKC session: `start`, `advance` (steps `GO_AA` → `MO_AA` → `KP_AA` on demand), `page`, `status`, `cancel`, or `clear`. `page` keeps the collected rows in provider order unless `sort_received=true`; each page reports `sort_scope`. |
 
@@ -276,7 +339,7 @@ or hit count.
 
 | Tool | Mode | Description |
 |---|---|---|
-| `get_search_results(search_id, cursor)` | Read | Reads subsequent result pages from an existing query snapshot using an opaque cursor without re-querying providers. |
+| `get_search_results(search_id, cursor, compact)` | Read | Reads an existing query snapshot without re-querying providers. The cursor defaults to the first page. The optional `compact` flag shares repeated descriptions within the page. |
 | `reorder_search(search_id, sort, ...)` | Snapshot | Publishes an existing snapshot in memory in `source`, `era` (oldest first), or `era-desc` (newest first) order without searching again. Local snapshots are re-sorted fully; online snapshots follow the same `sort_received` rule as `search_pattern`, and a CBETA/Sillok server order is never reversed locally. |
 | `manage_searches(action, ...)` | Mutate | Manages active snapshot sessions: `list`, `cancel` (stops running workers), `clear`, or `clear_all`. |
 
@@ -287,7 +350,7 @@ or hit count.
 | `get_import_catalog(provider, ...)` | Network / Read | Lists available public datasets (local curated metadata for `portal` releases; queries remote pages for MPIWG `rise` catalogs and section trees). |
 | `import_local_release(path, batch, background)` | Import | Imports a local `.zip`/`.xml` release or runs batch ZIP staging with cycle and collision protection. With `background=True`, returns a job ID and releases the workspace lock during conversion so `manage_import(progress/cancel)` can poll or stop it. |
 | `import_remote_release(provider, identifier, background)` | Download | Downloads and imports pre-packaged corpus releases (`portal` dataset packages or CTP chapters/works). With `background=True` (`portal` only), returns a job ID for non-blocking `manage_import(progress/cancel)`. |
-| `preview_import(provider, address)` | Download | Starts background retrieval for Gutenberg, NDL, RISE, CBETA, or NIKH volume previews without committing a text bundle. CBETA/NIKH use previously downloaded host-readable XML rather than fetching a new remote file. |
+| `preview_import(provider, address, revision)` | Download | Starts a preview without committing a bundle. Gutenberg, NDL and RISE use provider addresses. CBETA, NIKH and Dunhuang read local XML. CBETA also requires a revision. |
 | `manage_import(action, ...)` | Mutate | Controls preview and background release lifecycles: `progress`, `cancel`, inspect `unit`, `discard`, `history`, export verification `report`, or `commit` reviewed text to library folder (requires `researcher_confirmed=True`). `kind="auto"` resolves tracked release job IDs automatically. `unit` returns raw text only with `import:PROVIDER`; previews, progress and history remain metadata without it. |
 
 ### E. Research Data Export Tools
@@ -300,6 +363,25 @@ or hit count.
 ---
 
 ## 4. Result Interpretation, Evidence & Invariants
+
+### Compact responses
+
+Use `list_sources(compact=true)` for discovery. By default the list keeps the
+full disclosure on every source. To request a window, set a zero-based `start`
+and a `page_size` of 1–100. Long lists also page automatically to respect the
+wire budget. Pass `next_start` as the next `start`, keep the same format and
+check `omitted` for oversized entries. In compact mode merge the per-source
+`disclosure` over `disclosure_defaults`, merging `rights_review` the same way.
+Each entry keeps its own mode, scope and policy reference.
+
+`search_pattern`, `search_sources`, `search_dsl`, `itkc_search`,
+`get_search_results` and `reorder_search` accept `compact=true` independently
+on each call. A page or panel may carry `row_defaults`. For each missing
+`text_views`, use `row_defaults.text_views`. For missing `group_semantics`,
+look up the row's `group` in `row_defaults.group_semantics_by_group`.
+Rows retain evidence scopes and withholding flags. The flag changes only
+the response layout. Snapshot rows, cursor boundaries, source-text grants
+and exports stay the same.
 
 ### Structured Result Rows
 
@@ -315,8 +397,8 @@ not mean the source had no record.
 With the matching grant, matcher-backed rows preserve the existing display fields
 and core evidence listed below. Reference-only adapters return their existing
 provider fields and limits; they do not acquire invented core records or source
-positions. SHIPS and Digital Engishiki are navigation-only: their URLs are
-returned with counts=null, not a claimed zero-hit search.
+positions. SHIPS, Digital Engishiki and Jicheng return `navigation_only=true`
+with an `external_search_url`, `counts=null` and an empty `rows` list.
 
 - `id` and `core_result_id`: The display identity and, when retained, the core
   record identity. They can differ for staged ITKC rows; neither is a new grade.
@@ -332,6 +414,11 @@ returned with counts=null, not a claimed zero-hit search.
   normalized rendering or a complete article.
 - `a`: String content of the first internal slot.
 - `b`: Array of candidate string representations for open slots.
+- For a multi-pattern TOML file, `pattern_number` identifies the matching
+  `[[pattern]]` entry, counting from 1 in file order including patterns
+  with no results. It survives grouping, paging, reordering and JSONL export
+  even with text withheld. Use the query's `pattern_sha256` to identify
+  the exact file. The 22-column snapshot CSV omits this field.
 - `slots`: Ordered array of `{name, value}` objects for captured internal and open slots returned by `search_dsl` (omitted from the 22-column snapshot CSV schema; preserved in snapshot JSONL).
 - `reasons`: Diagnostic signals explaining why a candidate is placed in `less`
   (e.g. `skips_nearer`, `crosses_clause`, `adjacent`, `indeterminate`, or
@@ -427,6 +514,16 @@ serialized catalog budget. `refresh=True` without a catalog ID fetches anew.
 Preview/history metadata is paged separately from raw unit text; text chunks
 report code-point offsets, not inferred sentence boundaries.
 
+For a Dunhuang preview, grant `--enable-import dunhuang` and a read root for
+the extracted XML. Use `preview_import(provider="dunhuang", address=...)`
+with the unchanged path of one [Zenodo 1133490](https://zenodo.org/records/1133490)
+manuscript XML. Inspect `manage_import(action="progress", job_id=...)` for
+the review token, document label, fragment IDs and exclusions. The Zenodo
+record lists CC BY 4.0 and the README lists CC BY-SA 4.0. Check both notices
+before granting `--allow-source-text import:dunhuang` for direct unit text.
+A saved fragment remains a truncated excerpt. Local searches require the
+corresponding local slot grant to disclose its text.
+
 `export_search_snapshot` writes `cpe.mcp.snapshot-row/1` JSONL and a
 `cpe.mcp.snapshot/1` metadata sidecar. It preserves provider-only references and
 navigation limitations; these files are not canonical matcher JSONL. The
@@ -435,7 +532,9 @@ only references and metadata. Its CSV includes the metadata columns
 `core_result_id`, `matched_field`, `positions`, `citation`, `evidence_scope`,
 `group_semantics`, `text_views`, `text_withheld` and `record_withheld`; structured
 values are JSON text in CSV. Snapshot JSONL is the better machine-fidelity form
-for nested values.
+for nested values. The exporter checks the destination and applies disclosure
+before expanding deferred records. It writes each allowed record to both
+staged files in one pass, including retained rows too large for a wire page.
 
 `run_cli_export` is different: it runs the existing local CLI pipeline and writes
 canonical CSV, JSONL and `.run.json` under `--write-root`. It returns the

@@ -20,6 +20,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, cast
 
+from cpe.docusky import adapter as docusky
 from cpe.gui import external as gui_external
 from cpe.itkc.client import ITKCClient
 from cpe.match.engine import Settings
@@ -45,6 +46,9 @@ from cpe.sources import (
     historydb_catalog as shared_historydb_catalog,
 )
 from cpe.sources import (
+    kyudb_catalog as shared_kyudb_catalog,
+)
+from cpe.sources import (
     nahf_catalog as shared_nahf_catalog,
 )
 
@@ -59,6 +63,50 @@ def english_catalog() -> dict[str, str]:
     """Read the UI source labels without importing the window bridge."""
     path = Path(__file__).resolve().parents[1] / "gui" / "i18n" / "en.json"
     return cast(dict[str, str], json.loads(path.read_text(encoding="utf-8")))
+
+
+def docusky_details(source_id: str) -> dict[str, Any]:
+    """Describe the selected adapter profile and the MCP retrieval boundary.
+
+    The temple project's credits apply only to that database. See
+    docs/research/docusky-connection.md, Scope and authority.
+    """
+    profile = docusky.profile_for_source(source_id)
+    scope = f"DocuSky database {profile.database}."
+    usage = (
+        "Personal, non-commercial research under the provider's terms. "
+        "Check the selected corpus rights."
+    )
+    if profile == docusky.TEMPLE:
+        scope += (
+            " Selected stories from 普陀洛迦新志 and 清涼山志. Coverage is partial."
+        )
+        usage += (
+            " Compiled by 曹德啓 with data from 中華佛學研究所."
+            " Platform provided by 臺灣大學數位人文研究中心."
+        )
+    provided = (
+        "CPE checks the supported body layers of this reviewed profile."
+        if profile.reviewed
+        else "Unreviewed body layers. Text may include unmarked editorial material."
+    )
+    limits = (
+        f"MCP requests page 1 only, up to {profile.page_size} records. "
+        "One positive literal is sent. Cursors page the collected candidates."
+    )
+    return {
+        "database": profile.database,
+        "reviewed": profile.reviewed,
+        "corpora": sorted(profile.corpora),
+        "project_url": profile.project_url,
+        "provider_page_size": profile.page_size,
+        "provider_max_pages": 1,
+        "scope": scope,
+        "provided": provided,
+        "limits": limits,
+        "usage": usage,
+        "note": " ".join((scope, provided, limits, usage)),
+    }
 
 
 def _validate_enabled(entries: Iterable[str]) -> tuple[str, ...]:
@@ -142,10 +190,9 @@ class SourceRegistry:
     def client(self, source_id: str) -> Any:
         """Return the persistent client for one source, creating it once.
 
-        ``ships`` and ``engishiki`` are external-only and return ``None``. A
-        disabled source, an unknown source and an ITKC request without a log or
-        injected client raise ``ValueError``; this method never starts a provider
-        request.
+        External-only sources return ``None``. A disabled or unknown source
+        and an ITKC request without a log or injected client raise ``ValueError``.
+        This method never starts a provider request.
         """
         source = source_code(source_id)
         if source is None:
@@ -186,6 +233,8 @@ class SourceRegistry:
         request: dict[str, Any],
         checkpoint: Callable[[], None] | None = None,
         include_records: bool = True,
+        *,
+        settings: Settings | None = None,
     ) -> dict[str, Any]:
         """Run the GUI-equivalent search for one enabled source.
 
@@ -213,11 +262,14 @@ class SourceRegistry:
         if source == "itkc" and not self._has_itkc():
             return {"error": "itkc_log_required"}
 
+        # Client acquisition can outlive a settings change. Preserve the
+        # operation's normalization for both matching and its recorded query.
+        captured = self._settings if settings is None else settings
         return dispatch_online_search(
             source,
             request,
             get_client=self.client,
-            get_settings=lambda: self._settings,
+            get_settings=lambda: captured,
             checkpoint=checkpoint,
             include_records=include_records,
         )
@@ -227,7 +279,7 @@ class SourceRegistry:
         """Return the source's selector catalog with the GUI's existing mapping.
 
         DocuSky and HistoryDB catalogs use the same client methods (and therefore
-        the same network caps) as the window. NAHF and SHIPS use static choices.
+        the same caps) as the window. NAHF, SHIPS and Kyujanggak are static.
         An unenabled network catalog is refused before client creation.
         """
         source = source_code(source_id)
@@ -238,6 +290,8 @@ class SourceRegistry:
         base = base_source(source)
         if base == "nahf":
             return shared_nahf_catalog()
+        if base == "kyudb":
+            return shared_kyudb_catalog(english_catalog())
         if base == "ships":
             labels = english_catalog()
             return {

@@ -6,6 +6,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Sequence
 
+from cpe.backend import native
 from cpe.cancellation import Checkpoint
 
 _MAX_TERMS = 128
@@ -21,6 +22,7 @@ class LiteralIndex:
         self._lock = threading.Lock()
         self._entries: OrderedDict[str, tuple[int, ...] | None] = OrderedDict()
         self._positions = 0
+        self._documents: tuple[str, ...] | None = None
 
     def candidates(
         self,
@@ -119,22 +121,32 @@ class LiteralIndex:
             if term in self._entries:
                 self._entries.move_to_end(term)
                 return self._entries[term]
+            documents = self._documents
 
         # Scan outside the lock. Cancellation must never publish a partial list.
-        matches = []
+        # Retain at most one bounded array of references to the library's strings.
         limit = min(count // 2, _MAX_POSITIONS)
-        result = None
-        for index in range(count):
-            if checkpoint and index % 128 == 0:
-                checkpoint()
-            if term in normalized(index):
-                matches.append(index)
-                if len(matches) > limit:
-                    break
+        result: tuple[int, ...] | None = None
+        captured: tuple[str, ...] | None = None
+        if native is not None and count <= _MAX_POSITIONS:
+            result, captured = native.document_postings(
+                documents, normalized, count, term, limit, checkpoint
+            )
         else:
-            result = tuple(matches)
+            matches = []
+            for index in range(count):
+                if checkpoint and index % 128 == 0:
+                    checkpoint()
+                if term in normalized(index):
+                    matches.append(index)
+                    if len(matches) > limit:
+                        break
+            else:
+                result = tuple(matches)
 
         with self._lock:
+            if self._documents is None:
+                self._documents = captured
             if term in self._entries:
                 return self._entries[term]
             self._entries[term] = result

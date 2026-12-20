@@ -14,17 +14,23 @@ import threading
 import time
 from collections import deque
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import Any
 
+from cpe.application.library_service import LibrarySlot
 from cpe.gui.app import LANGUAGES, LOCAL_SOURCES, MAX_PATTERN_FILE_BYTES, Api
 from cpe.gui.preferences import Preferences
 from cpe.gui.search_session import ItkcSearchSession
-from cpe.gui.service import Library, is_library_input, text_from
+from cpe.gui.service import Library, is_library_input
 from cpe.gui.sort_scope import SORTS, sort_scope
+from cpe.local.import_providers import (
+    IMPORT_PROVIDERS,
+    OFFLINE_PROVIDERS,
+    PREVIEW_PROVIDERS,
+)
 from cpe.local.paths import is_directory_link, is_within
 from cpe.local.search import SearchOutputs
 from cpe.local.txt import InputError
@@ -33,18 +39,18 @@ from cpe.match.run import Outputs
 from cpe.mcp.identity import staged_rows
 from cpe.mcp.policy import PathPolicy, PolicyError, host_path
 from cpe.mcp.response import RESPONSE_LIMIT, response_limit_error, wire_size
-from cpe.mcp.service import format_limit
-from cpe.normalize.options import NormalizationError, options_from_mapping
-
-IMPORT_PROVIDERS = (
-    "portal",
-    "ctp",
-    "gutenberg",
-    "ndl",
-    "rise",
-    "cbeta",
-    "nikh-partial",
+from cpe.mcp.service import SearchService
+from cpe.mcp.snapshots import (
+    DEFAULT_PAGE_SIZE,
+    DEFAULT_RETENTION_BYTES,
+    format_limit,
+    json_size,
+    present_sort_scope,
+    valid_page_size,
+    with_sort_warning,
 )
+from cpe.normalize.options import NormalizationError, options_from_mapping
+from cpe.sources import EXTERNAL_ONLY_SOURCES
 
 
 def _file_sha256(path: Path) -> str:
@@ -281,11 +287,7 @@ class Workspace:
             settings = replace(
                 library.settings, normalization=options_from_mapping(normalization)
             )
-            library = Library(
-                [text_from(text.local, settings, text.era) for text in library.texts],
-                settings,
-                library.skipped,
-            )
+            library = library.renormalize(settings)
         # A single startup directory is a writable-import target only when the
         # separate write policy permits it; explicit file inputs remain a library.
         folder = (
@@ -294,12 +296,13 @@ class Workspace:
         if ctp_key:
             self.preferences._data["ctp_key"] = ctp_key
         self.api = Api(library, self.preferences, folder)
+        self.libraries = self.api._libraries
         for code, (blocked_path, error_code) in self._blocked_local.items():
-            if code in self.api._local_libraries:
+            if code in self.libraries.loaded:
                 continue
-            with self.api._local_lock:
-                self.api._local_paths.setdefault(code, blocked_path)
-                self.api._local_errors[code] = error_code
+            with self.libraries.lock:
+                self.libraries.paths.setdefault(code, blocked_path)
+                self.libraries.errors[code] = error_code
         for name, client in (clients or {}).items():
             if name in {"portal", "ctp", "rise"}:
                 setattr(self.api, "_" + name, client)
@@ -352,8 +355,6 @@ class Workspace:
         catalog_id: str = "",
         refresh: bool = False,
     ) -> dict[str, Any]:
-        from cpe.mcp.service import _json_size
-
         key = json.dumps(
             [kind, source, site, provider_page, resource_id], ensure_ascii=False
         )
@@ -382,7 +383,7 @@ class Workspace:
         )
         if "error" in data:
             return data
-        size = _json_size(data)
+        size = json_size(data)
         if size > 8 * 1024 * 1024:
             return {"error": "catalog_storage_limit"}
         detached = copy.deepcopy(data)
@@ -416,7 +417,7 @@ class Workspace:
 
         self.registry = registry
         for source in SOURCE_IDS:
-            if source not in ("ships", "engishiki") and registry.enabled(source):
+            if source not in EXTERNAL_ONLY_SOURCES and registry.enabled(source):
                 name = "sillok" if source == "sillok" else source
                 if hasattr(self.api, name + "_client"):
                     setattr(
@@ -425,115 +426,71 @@ class Workspace:
 
     @property
     def settings(self) -> Settings:
-        return self.api._library.settings
+        return self.libraries.current.settings
 
     def search_defaults(self) -> tuple[list[str], dict[str, str], str]:
         """Snapshot selected sources, provider options, and saved sort order."""
-        with self.api._local_lock:
-            sources = self.api._selected_sources.copy()
-        return sources, self.api.source_options(), self.api.saved_sort()
+        with self.libraries.lock:
+            sources = self.libraries.selected.copy()
+        return sources, self.libraries.source_options(), self.api.saved_sort()
+
+    def _authorized_slot(self, source_id: str) -> LibrarySlot:
+        slot = self.libraries.snapshot(source_id)
+        if slot.path:
+            try:
+                self.policy.check(slot.path)
+            except PolicyError as error:
+                return slot.failed(error.code)
+        return slot
 
     def library_status(self, source_id: str) -> dict[str, Any]:
-        with self.api._local_lock:
-            status = {
-                "configured": self.api._local_configured(source_id),
-                "load_error": self.api._local_errors.get(source_id, ""),
-            }
-            path = self.api._local_paths.get(source_id)
-            if path:
-                try:
-                    self.policy.check(path)
-                except PolicyError as error:
-                    status["load_error"] = error.code
-            return status
+        slot = self._authorized_slot(source_id)
+        return {"configured": slot.configured, "load_error": slot.error}
 
     def _clear_startup_verified_slots(self) -> None:
         with self._lock:
             self._startup_verified_slots.clear()
 
-    def _reconcile_loaded_library_locked(
-        self, source_id: str, loaded: Library | None
-    ) -> Library | None:
-        """Ensure a library loaded outside ``_lock`` matches current normalization."""
-        if loaded is None:
-            return None
-        with self.api._local_lock:
-            current_settings = self.api._library.settings
-            current = self.api._local_libraries.get(source_id)
-            if current is not loaded or loaded.settings is current_settings:
-                return current
-        try:
-            rebuilt = Library(
-                [
-                    text_from(text.local, current_settings, text.era)
-                    for text in loaded.texts
-                ],
-                current_settings,
-                loaded.skipped,
-            )
-        except (InputError, NormalizationError):
-            with self.api._local_lock:
-                if (
-                    self.api._local_libraries.get(source_id) is loaded
-                    and self.api._library.settings is current_settings
-                ):
-                    self.api._local_libraries[source_id] = Library([], current_settings)
-                    self.api._local_errors[source_id] = "load_failed"
-            return None
-        with self.api._local_lock:
-            if (
-                self.api._local_libraries.get(source_id) is loaded
-                and self.api._library.settings is current_settings
-            ):
-                self.api._local_libraries[source_id] = rebuilt
-                if source_id == self.api._active_local:
-                    self.api._library = rebuilt
-                return rebuilt
-            return self.api._local_libraries.get(source_id)
-
     def library(self, source_id: str) -> Library | None:
+        return self.library_slot(source_id).library
+
+    def library_slot(self, source_id: str) -> LibrarySlot:
+        """Load once for search. Only an explicit library action retries a failure."""
         if source_id not in LOCAL_SOURCES:
-            return None
+            return LibrarySlot()
         with self._lock:
-            with self.api._local_lock:
-                path = self.api._local_paths.get(source_id)
-                library = self.api._local_libraries.get(source_id)
-        if path:
-            try:
-                # A cached immutable library is safe, but the root itself
-                # must still be authorized. A real load also scans its tree.
-                self.policy.check(path)
-            except PolicyError:
-                return None
-        if library is not None:
-            return library
-        if path:
-            try:
-                self.policy.check_library(path)
-            except PolicyError:
-                return None
-        self.api.load_local(source_id)
+            slot = self._authorized_slot(source_id)
+        if slot.error or slot.library is not None or not slot.path:
+            return slot
+        try:
+            self.policy.check_library(slot.path)
+        except PolicyError as error:
+            return slot.failed(error.code)
+        result = self.libraries.load_local(source_id)
         with self._lock:
-            with self.api._local_lock:
-                current_path = self.api._local_paths.get(source_id)
-                loaded = self.api._local_libraries.get(source_id)
-            if current_path and current_path != path:
-                try:
-                    self.policy.check(current_path)
-                except PolicyError:
-                    return None
-            return self._reconcile_loaded_library_locked(source_id, loaded)
+            current = self._authorized_slot(source_id)
+        if current.error or not current.configured:
+            return current
+        if "error" in result:
+            return current.failed(result["error"])
+        loaded = self.libraries.reconcile(source_id, current.library)
+        # Normalization or an import can publish a new revision during the read.
+        # Check its error and path together before exposing any cached data.
+        final = self._authorized_slot(source_id)
+        if loaded is None and not final.error and final.configured:
+            return final.failed("load_failed")
+        return final
 
     def describe(self) -> dict[str, Any]:
         from cpe.mcp.build_info import embedded_build_info
 
         registry = getattr(self, "registry", None)
         return {
-            **self.api.local_libraries(),
+            **self.libraries.local_libraries(),
             "build": embedded_build_info(),
             "language": self.api.saved_language(),
             "sort": self.api.saved_sort(),
-            "source_options": self.api.source_options(),
+            "source_options": self.libraries.source_options(),
             "normalization": self.normalization(),
             "epoch": self._epoch,
             "capabilities": {
@@ -561,7 +518,7 @@ class Workspace:
         self, action: str, source_id: str = "local", path: str = ""
     ) -> dict[str, Any]:
         if action == "list":
-            return self.api.local_libraries()
+            return self.libraries.local_libraries()
         if source_id not in LOCAL_SOURCES:
             return {"error": "bad_request"}
         if action == "open":
@@ -575,7 +532,7 @@ class Workspace:
                     target = self.policy.check_library(path)
             except PolicyError as error:
                 return {"error": error.code}
-            answer = self.api.open_folder(str(target), source_id)
+            answer = self.libraries.open_folder(str(target), source_id)
             if "error" not in answer:
                 with self._lock:
                     self._changed()
@@ -583,23 +540,76 @@ class Workspace:
         if action not in {"load", "reload", "activate", "remove"}:
             return {"error": "bad_request"}
         with self._lock:
-            with self.api._local_lock:
-                stored = self.api._local_paths.get(source_id)
+            with self.libraries.lock:
+                stored = self.libraries.paths.get(source_id)
         if stored and action != "remove":
             try:
                 self.policy.check_library(stored)
             except PolicyError as error:
                 return {"error": error.code}
-        result: dict[str, Any] = getattr(self.api, action + "_local")(source_id)
+        result: dict[str, Any] = getattr(self.libraries, action + "_local")(source_id)
         if "error" not in result:
-            with self._lock:
-                if action in {"load", "activate"}:
-                    with self.api._local_lock:
-                        loaded = self.api._local_libraries.get(source_id)
-                    self._reconcile_loaded_library_locked(source_id, loaded)
-                if action in {"reload", "remove"}:
+            if action in {"load", "activate"}:
+                with self.libraries.lock:
+                    loaded = self.libraries.loaded.get(source_id)
+                self.libraries.reconcile(source_id, loaded)
+            if action in {"reload", "remove"}:
+                with self._lock:
                     self._changed()
         return result
+
+    def _configuration_error(
+        self,
+        sources: list[str] | None,
+        *,
+        normalizing: bool,
+        language: str | None = None,
+        sort: str | None = None,
+    ) -> str | None:
+        if normalizing:
+            if self._search_service is not None and (
+                self._search_service.manage_searches("list")["active_operation"]
+                is not None
+            ):
+                return "search_busy"
+            if self._any_release_active():
+                return "release_busy"
+        if language is not None and language not in LANGUAGES:
+            return "bad_language"
+        if sort is not None and sort not in SORTS:
+            return "bad_sort"
+        if sources is not None and any(
+            code not in LOCAL_SOURCES and not self.registry.enabled(code)
+            for code in sources
+        ):
+            return "source_disabled"
+        return None
+
+    def _save_configuration(
+        self,
+        sources: list[str] | None,
+        source_options: dict[str, str] | None,
+        values: dict[str, Any],
+    ) -> str | None:
+        # The caller holds the workspace and library locks in that order.
+        # A failed write rolls back selected sources as well as preferences.
+        prior = self.libraries.selected.copy()
+        try:
+            with self.preferences.transaction():
+                if sources is not None or source_options is not None:
+                    answer = self.libraries.set_sources(
+                        sources if sources is not None else prior, source_options
+                    )
+                    if "error" in answer:
+                        raise PolicyError(str(answer["error"]))
+                self.preferences.update(values)
+        except PolicyError as error:
+            self.libraries.selected = prior
+            return error.code
+        except OSError:
+            self.libraries.selected = prior
+            return "preferences_write_failed"
+        return None
 
     def configure(
         self,
@@ -610,130 +620,52 @@ class Workspace:
         language: str | None = None,
         normalization: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        with self._lock:
-            if normalization is not None:
-                if self._search_service is not None and (
-                    self._search_service.manage_searches("list")["active_operation"]
-                    is not None
-                ):
-                    return {"error": "search_busy"}
-                if self._any_release_active():
-                    return {"error": "release_busy"}
-            if language is not None and language not in LANGUAGES:
-                return {"error": "bad_language"}
-            if sort is not None and sort not in SORTS:
-                return {"error": "bad_sort"}
-            if sources is not None and any(
-                code not in LOCAL_SOURCES and not self.registry.enabled(code)
-                for code in sources
-            ):
-                return {"error": "source_disabled"}
-            if normalization is None:
-                # Acquire _local_lock before preferences._state_lock, matching Api.
-                with self.api._local_lock:
-                    prior_sources = self.api._selected_sources.copy()
-                    try:
-                        with self.preferences.transaction():
-                            if sources is not None or source_options is not None:
-                                answer = self.api.set_sources(
-                                    sources if sources is not None else prior_sources,
-                                    source_options,
-                                )
-                                if "error" in answer:
-                                    raise PolicyError(str(answer["error"]))
-                            values: dict[str, Any] = {}
-                            if sort is not None:
-                                values["result_sort"] = sort
-                            if language is not None:
-                                values["language"] = language
-                            self.preferences.update(values)
-                    except PolicyError as error:
-                        self.api._selected_sources = prior_sources
-                        return {"error": error.code}
-                    except OSError:
-                        self.api._selected_sources = prior_sources
-                        return {"error": "preferences_write_failed"}
-                return self.describe()
-
-            with self.api._local_lock:
-                if self.api._local_busy:
+        with ExitStack() as guards:
+            with self._lock:
+                error = self._configuration_error(
+                    sources,
+                    normalizing=normalization is not None,
+                    language=language,
+                    sort=sort,
+                )
+                if error:
+                    return {"error": error}
+                values: dict[str, Any] = {}
+                if language is not None:
+                    values["language"] = language
+                if sort is not None:
+                    values["result_sort"] = sort
+                if normalization is not None:
+                    values["normalization"] = normalization
+                persist = partial(
+                    self._save_configuration, sources, source_options, values
+                )
+                if normalization is None:
+                    with self.libraries.lock:
+                        error = persist()
+                    return {"error": error} if error else self.describe()
+                plan = guards.enter_context(self.libraries.normalization_change())
+                if plan is None:
                     return {"error": "local_busy"}
-                base_settings = self.api._library.settings
-                active_lib = self.api._library
-                active_code = self.api._active_local
-                slots: list[tuple[str, Library, int]] = [
-                    (
-                        code,
-                        self.api._local_libraries[code],
-                        self.api._local_revisions.get(code, 0),
-                    )
-                    for code in LOCAL_SOURCES
-                    if code in self.api._local_libraries
-                    and code not in self.api._local_errors
-                ]
-                self.api._local_busy += 1
 
             try:
-                try:
-                    settings = replace(
-                        base_settings, normalization=options_from_mapping(normalization)
-                    )
-                    rebuilt: dict[str, Library] = {
-                        code: old_lib.renormalize(settings)
-                        for code, old_lib, _rev in slots
-                    }
-                    rebuilt_active: Library | None = None
-                    if active_code not in rebuilt:
-                        rebuilt_active = active_lib.renormalize(settings)
-                except (NormalizationError, InputError):
-                    return {"error": "bad_normalization"}
+                rebuilt = plan.rebuild(options_from_mapping(normalization))
+            except (NormalizationError, InputError):
+                return {"error": "bad_normalization"}
 
-                # Acquire _local_lock before preferences._state_lock, matching Api.
-                with self.api._local_lock:
-                    if self.api._library is not active_lib or any(
-                        self.api._local_revisions.get(code, 0) != rev
-                        or self.api._local_libraries.get(code) is not old_lib
-                        or code in self.api._local_errors
-                        for code, old_lib, rev in slots
-                    ):
-                        return {"error": "local_busy"}
-                    prior_sources = self.api._selected_sources.copy()
-                    try:
-                        with self.preferences.transaction():
-                            if sources is not None or source_options is not None:
-                                answer = self.api.set_sources(
-                                    sources if sources is not None else prior_sources,
-                                    source_options,
-                                )
-                                if "error" in answer:
-                                    raise PolicyError(str(answer["error"]))
-                            values = {"normalization": normalization}
-                            if sort is not None:
-                                values["result_sort"] = sort
-                            if language is not None:
-                                values["language"] = language
-                            self.preferences.update(values)
-                    except PolicyError as error:
-                        self.api._selected_sources = prior_sources
-                        return {"error": error.code}
-                    except OSError:
-                        self.api._selected_sources = prior_sources
-                        return {"error": "preferences_write_failed"}
-
-                    for code, _old_lib, rev in slots:
-                        self.api._local_libraries[code] = rebuilt[code]
-                        self.api._local_revisions[code] = rev + 1
-                    self.api._library = (
-                        rebuilt.get(active_code)
-                        or rebuilt_active
-                        or Library([], settings)
-                    )
-                    self.registry.settings = settings
+            # The rebuild runs without the workspace lock. An operation may
+            # have started or a source may have been disabled in the meantime.
+            with self._lock:
+                error = self._configuration_error(sources, normalizing=True)
+                if error:
+                    return {"error": error}
+                with self.libraries.lock:
+                    error = self.libraries.publish_normalization(plan, rebuilt, persist)
+                    if error:
+                        return {"error": error}
+                    self.registry.settings = rebuilt.current.settings
                 self._changed()
-            finally:
-                with self.api._local_lock:
-                    self.api._local_busy -= 1
-            return self.describe()
+        return self.describe()
 
     def _check_destination(self, folder: str, *, write: bool = True) -> Path:
         if not folder:
@@ -747,8 +679,8 @@ class Workspace:
         return resolved
 
     def _destination(self, *, write: bool = True) -> Path:
-        with self.api._local_lock:
-            folder = self.api._folder
+        with self.libraries.lock:
+            folder = self.libraries.folder
         return self._check_destination(folder, write=write)
 
     def _protected_inputs(self, outputs: Sequence[Path] = ()) -> list[Path]:
@@ -763,13 +695,13 @@ class Workspace:
         ``.txt``, ``.md`` or ``.texts.jsonl`` output there would be read the same
         way on the next load and mix exported results into the corpus.
         """
-        with self.api._local_lock:
+        with self.libraries.lock:
             paths = [
                 text.local.path
-                for library in self.api._local_libraries.values()
+                for library in self.libraries.loaded.values()
                 for text in library.texts
             ]
-            folders = [Path(path) for path in self.api._local_paths.values() if path]
+            folders = [Path(path) for path in self.libraries.paths.values() if path]
         for path in self._input_paths:
             (folders if path.is_dir() else paths).append(path)
         roots = []
@@ -997,11 +929,11 @@ class Workspace:
     def preview_import(
         self, provider: str, address: str, revision: str = ""
     ) -> dict[str, Any]:
-        if provider not in {"gutenberg", "ndl", "rise", "cbeta", "nikh-partial"}:
+        if provider not in PREVIEW_PROVIDERS:
             return {"error": "bad_request"}
         if provider not in self._enabled_imports:
             return {"error": "import_disabled"}
-        if provider in {"cbeta", "nikh-partial"}:
+        if provider in OFFLINE_PROVIDERS:
             try:
                 address = str(self.policy.check_library(address))
             except PolicyError as error:
@@ -1013,8 +945,8 @@ class Workspace:
     def _history_view(self) -> dict[str, Any]:
         """Capture an immutable-by-convention view for projection after unlocking."""
         with self._lock:
-            with self.api._local_lock:
-                folder = self.api._folder
+            with self.libraries.lock:
+                folder = self.libraries.folder
             history_fn = self.api.external_history
         if folder:
             try:
@@ -1057,8 +989,8 @@ class Workspace:
                                 detached,
                             )
                         else:
-                            with self.api._local_lock:
-                                current_folder = self.api._folder
+                            with self.libraries.lock:
+                                current_folder = self.libraries.folder
                             if current_folder == folder:
                                 self._external_history_cache = (
                                     (resolved, signature, history_fn),
@@ -1143,14 +1075,14 @@ class Workspace:
                 else copy.deepcopy(answer)
             )
         if action == "report":
-            with self.api._local_operation():
+            with self.libraries.operation():
                 try:
                     self._destination()
                 except PolicyError as error:
                     return {"error": error.code}
                 return self.api.save_external_report(token)
         if action == "commit":
-            with self.api._local_operation():
+            with self.libraries.operation():
                 try:
                     self._destination()
                 except PolicyError as error:
@@ -1282,23 +1214,24 @@ class Workspace:
         from cpe.export.snapshot import write
         from cpe.match.run import outputs_for
 
-        view = getattr(service, "snapshot_view", None)
-        snapshot: dict[str, Any] = (
-            view(search_id) if callable(view) else service.snapshot(search_id)
-        )
-        if "error" in snapshot:
-            return snapshot
-        if self.disclosure is not None:
-            # DisclosurePolicy.search(..., owned_rows=True) never mutates input
-            # rows or nested values (and snapshot.write is read-only), so
-            # snapshot_view avoids deep-copying retained immutable rows.
-            snapshot = self.disclosure.search(snapshot, owned_rows=True)
         try:
             prefix = self.policy.check(output_prefix, write=True)
             outputs = outputs_for(prefix)
             written = (outputs.csv, outputs.jsonl, outputs.run)
             for path in written:
                 self.policy.check(path, write=True)
+            view = getattr(service, "snapshot_view", None)
+            snapshot: dict[str, Any] = (
+                view(search_id, defer_records=True)
+                if callable(view)
+                else service.snapshot(search_id)
+            )
+            if "error" in snapshot:
+                return snapshot
+            if self.disclosure is not None:
+                # Filter before rendering any records. Projection and export
+                # both leave retained rows and their nested values untouched.
+                snapshot = self.disclosure.search(snapshot, owned_rows=True)
             protected = self._protected_inputs(written)
             pattern_file = snapshot["query"].get("pattern_file")
             if pattern_file:
@@ -1314,12 +1247,12 @@ class Workspace:
     def search_dsl(
         self,
         *,
-        service: Any,
+        service: SearchService,
         source_id: str = "local",
         expression: str = "",
         pattern_file: str = "",
         sort: str = "source",
-        page_size: int = 20,
+        page_size: int = DEFAULT_PAGE_SIZE,
         checkpoint: Any = None,
     ) -> dict[str, Any]:
         from cpe.export.run_file import normalization_section
@@ -1329,11 +1262,7 @@ class Workspace:
             return {"error": "bad_request"}
         if sort not in SORTS:
             return {"error": "bad_sort"}
-        if (
-            isinstance(page_size, bool)
-            or not isinstance(page_size, int)
-            or not 1 <= page_size <= 100
-        ):
+        if not valid_page_size(page_size):
             return {"error": "bad_page_size"}
         check = checkpoint or (lambda: None)
         operation = service.begin_operation(check, source_id, "dsl")
@@ -1342,12 +1271,10 @@ class Workspace:
         check = operation.check
         try:
             check()
-            library = self.library(source_id)
+            slot = self.library_slot(source_id)
+            library = slot.library
             if library is None:
-                return {
-                    "error": self.library_status(source_id).get("load_error")
-                    or "local_unconfigured"
-                }
+                return {"error": slot.error or "local_unconfigured"}
             norm = normalization_section(library.settings.normalization)
             pattern_path = self.policy.check(pattern_file) if pattern_file else None
             content: bytes | None = None
@@ -1361,12 +1288,15 @@ class Workspace:
                 if len(content) > MAX_PATTERN_FILE_BYTES:
                     return {"error": "pattern_file_large"}
             matcher_scope = service.withheld_matcher_scope(source_id, "dsl")
+            include_records = not matcher_scope
             answer = search(
                 library,
                 expression=expression,
                 pattern_content=content,
                 checkpoint=check,
-                include_records=not matcher_scope,
+                include_records=include_records,
+                defer_records=include_records,
+                references_only=bool(matcher_scope),
             )
             if "error" in answer:
                 return answer
@@ -1386,16 +1316,9 @@ class Workspace:
                 "sort": sort,
             }
             check()
-            result: dict[str, Any] = service._publish(
-                source_id,
-                "dsl",
-                query,
-                page_size,
-                answer,
-                check,
-                matcher_scope=matcher_scope,
+            return service.publish_results(
+                operation, source_id, query, page_size, answer
             )
-            return result
         except PolicyError as error:
             return {"error": error.code}
         except InterruptedError:
@@ -1415,13 +1338,12 @@ class Workspace:
         group: str = "likely",
         start: int = 0,
         sort: str = "source",
-        page_size: int = 20,
+        page_size: int = DEFAULT_PAGE_SIZE,
         checkpoint: Any = None,
-        service: Any = None,
+        service: SearchService | None = None,
         sort_received: bool = False,
     ) -> dict[str, Any]:
         from cpe.gui import online
-        from cpe.mcp.service import _json_size, present_sort_scope, with_sort_warning
 
         if not self.registry.enabled("itkc"):
             return {"error": "source_disabled"}
@@ -1455,37 +1377,33 @@ class Workspace:
                 session.cancel()
             if action in {"cancel", "status"}:
                 return session.metadata()
-            if (
-                isinstance(page_size, bool)
-                or not isinstance(page_size, int)
-                or not 1 <= page_size <= 100
-            ):
+            if not valid_page_size(page_size):
                 return {"error": "bad_page_size"}
             if sort not in SORTS or not isinstance(sort_received, bool):
                 return {"error": "bad_request"}
             # The staged collections are bounded first pages, so the GUI keeps
-            # them in provider order unless the researcher opts in to sorting the
-            # collected rows. The source-order read supplies the revision's date
-            # coverage; a second read applies the opted-in order.
+            # them in provider order unless the researcher opts in to sorting
+            # the collected rows. Inspect revision metadata first so only the
+            # chosen order and bounded page_size slice are copied once.
+            meta = session.revision_metadata(revision)
+            if "counts" not in meta:
+                return meta
+            scope = sort_scope(
+                sort,
+                local=False,
+                received=sum(meta["counts"].values()),
+                coverage=meta,
+                received_opt_in=sort_received,
+            )
             answer = session.page(
-                revision, group, start, "source", include_records=include_records
+                revision,
+                group,
+                start,
+                scope["applied"],
+                include_records=include_records,
+                limit=page_size,
             )
             if "rows" in answer:
-                scope = sort_scope(
-                    sort,
-                    local=False,
-                    received=sum(answer["counts"].values()),
-                    coverage=answer,
-                    received_opt_in=sort_received,
-                )
-                if scope["applied"] != "source":
-                    answer = session.page(
-                        revision,
-                        group,
-                        start,
-                        scope["applied"],
-                        include_records=include_records,
-                    )
                 answer["sort_scope"], sort_warning = present_sort_scope(scope)
                 answer["warnings"] = with_sort_warning(
                     answer.get("warnings", []), sort_warning
@@ -1493,7 +1411,7 @@ class Workspace:
             if "rows" in answer:
                 from cpe.mcp.evidence import annotate_row
 
-                rows = staged_rows(answer["rows"][:page_size])
+                rows = staged_rows(answer["rows"], in_place=True)
                 if include_records:
                     rows = [annotate_row(row, group) for row in rows]
                 if policy is not None:
@@ -1505,7 +1423,7 @@ class Workspace:
                     else None
                 )
                 limit = (
-                    min(service._response_budget, RESPONSE_LIMIT)
+                    min(service.response_byte_budget, RESPONSE_LIMIT)
                     if service is not None
                     else RESPONSE_LIMIT
                 )
@@ -1578,10 +1496,12 @@ class Workspace:
                     return {"error": error}
                 settings_data = self.settings.to_mapping()
                 limit = (
-                    service._max_retained if service is not None else 64 * 1024 * 1024
+                    service.max_retained_bytes
+                    if service is not None
+                    else DEFAULT_RETENTION_BYTES
                 )
                 pre_bytes = (
-                    _json_size({"request": query, "settings": settings_data}) + 512
+                    json_size({"request": query, "settings": settings_data}) + 512
                 )
                 if pre_bytes > limit:
                     return {
@@ -1617,7 +1537,7 @@ class Workspace:
                         value == self._itkc_generation and epoch == self._epoch
                     ),
                     analyzer=analyze,
-                    sizer=_json_size,
+                    sizer=json_size,
                 )
                 self._itkc = session
             else:
@@ -1681,13 +1601,13 @@ class Workspace:
                     "coverage": latest_snap.coverage,
                 }
                 snap_bytes = (
-                    _json_size(snap_shell)
+                    json_size(snap_shell)
                     + latest_snap.likely_bytes
                     + latest_snap.less_bytes
                     + latest_snap.source_bytes
                 )
             retained = (
-                _json_size(
+                json_size(
                     {
                         "request": self._itkc._request,
                         "settings": settings_data,
@@ -1700,7 +1620,11 @@ class Workspace:
                 + 512
                 + snap_bytes
             )
-            limit = service._max_retained if service is not None else 64 * 1024 * 1024
+            limit = (
+                service.max_retained_bytes
+                if service is not None
+                else DEFAULT_RETENTION_BYTES
+            )
             if retained > limit:
                 self._rollback_itkc_locked(
                     session,
@@ -1725,17 +1649,7 @@ class Workspace:
                 prior_session.cancel()
             self._itkc_bytes = retained
             if service is not None:
-                with service._lock:
-                    while (
-                        service._sessions
-                        and service._retained_locked() + retained > limit
-                    ):
-                        oldest = min(
-                            service._sessions,
-                            key=lambda key: service._sessions[key].last_access,
-                        )
-                        del service._sessions[oldest]
-                        service._retire_locked(oldest)
+                service.reserve_external(retained)
             return answer
         except InterruptedError:
             return {"error": "search_cancelled"}

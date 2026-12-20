@@ -26,6 +26,9 @@ _TEXT_EDGES_SET = frozenset(_TEXT_EDGES)
 _PUNCTUATIONS_SET = frozenset(_PUNCTUATIONS)
 _FULL_STOPS_SET = frozenset(_FULL_STOPS)
 _BOM = "\ufeff"
+# JavaScript receives these years as numbers. Rounding a year silently changes
+# its displayed value and can collapse distinct dates into the same sort key.
+_MAX_SAFE_YEAR = 2**53 - 1
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -229,8 +232,21 @@ def iter_bundle_ids(
             yield _validate_manifest_id(entry, where)
 
 
+def _manifest_year(value: object, key: str, label: Path | str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise InputError(f"{label}: manifest {key} must be an integer year: {value!r}")
+    if not -_MAX_SAFE_YEAR <= value <= _MAX_SAFE_YEAR:
+        raise InputError(
+            f"{label}: manifest {key} must be between "
+            f"{-_MAX_SAFE_YEAR} and {_MAX_SAFE_YEAR}"
+        )
+    return value
+
+
 def _validate_manifest_id(manifest: Mapping[str, object], label: Path | str) -> str:
-    """Validate all 16 manifest fields inline and return text_id without allocations."""
+    """Validate a bundle record and return text_id without building a LocalText."""
     get = manifest.get
     range_ = get("range", "excerpt")
     if not isinstance(range_, str) or range_ not in _RANGES_SET:
@@ -278,16 +294,8 @@ def _validate_manifest_id(manifest: Mapping[str, object], label: Path | str) -> 
     era = get("era", "")
     if not isinstance(era, str):
         raise InputError(f"{label}: manifest era must be a string: {era!r}")
-    year = get("year")
-    if year is not None and (not isinstance(year, int) or isinstance(year, bool)):
-        raise InputError(f"{label}: manifest year must be an integer year: {year!r}")
-    year_end = get("year_end")
-    if year_end is not None and (
-        not isinstance(year_end, int) or isinstance(year_end, bool)
-    ):
-        raise InputError(
-            f"{label}: manifest year_end must be an integer year: {year_end!r}"
-        )
+    _manifest_year(get("year"), "year", label)
+    _manifest_year(get("year_end"), "year_end", label)
     note_open = get("note_open")
     if note_open is not None and (not isinstance(note_open, str) or not note_open):
         raise InputError(
@@ -373,16 +381,8 @@ def _local_text(
     era = get("era", "")
     if not isinstance(era, str):
         raise InputError(f"{label}: manifest era must be a string: {era!r}")
-    year = get("year")
-    if year is not None and (not isinstance(year, int) or isinstance(year, bool)):
-        raise InputError(f"{label}: manifest year must be an integer year: {year!r}")
-    year_end = get("year_end")
-    if year_end is not None and (
-        not isinstance(year_end, int) or isinstance(year_end, bool)
-    ):
-        raise InputError(
-            f"{label}: manifest year_end must be an integer year: {year_end!r}"
-        )
+    year = _manifest_year(get("year"), "year", label)
+    year_end = _manifest_year(get("year_end"), "year_end", label)
     note_open = get("note_open")
     if note_open is not None and (not isinstance(note_open, str) or not note_open):
         raise InputError(
@@ -453,7 +453,8 @@ def parse_manifest_bytes(sidecar: Path, data: bytes | None) -> dict[str, object]
     try:
         # utf-8-sig accepts a manifest saved as "UTF-8 with BOM", like .txt inputs.
         return tomllib.loads(data.decode("utf-8-sig"))
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError, RecursionError) as error:
+    # Integer conversion can raise a plain ValueError before TOML parsing ends.
+    except (ValueError, RecursionError) as error:
         raise InputError(f"{sidecar}: not a valid TOML manifest ({error})") from None
 
 

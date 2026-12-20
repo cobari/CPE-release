@@ -16,7 +16,13 @@ from cpe.cbeta import adapter as cbeta
 from cpe.cyberseodang import adapter as cyberseodang
 from cpe.docusky import adapter as docusky
 from cpe.export import csv_out
-from cpe.gui.search_support import recorded_year, single_term
+from cpe.gui.search_support import (
+    recorded_year,
+    reference_row,
+    run_single_term_search,
+    single_term,
+    single_term_response,
+)
 from cpe.gui.service import (
     Library,
     search_pair,
@@ -59,7 +65,13 @@ from cpe.vietdien import adapter as vietdien
 # search_pattern options accept exactly these keys and value lengths. A key or
 # length accepted on one side only lets an MCP search use a filter the window
 # can neither save nor show.
-SOURCE_OPTION_KEYS = ("historydb_site", "historydb_item", "nahf_item", "ships_database")
+SOURCE_OPTION_KEYS = (
+    "historydb_site",
+    "historydb_item",
+    "nahf_item",
+    "ships_database",
+    "kyudb_collection",
+)
 SOURCE_OPTION_MAX_LENGTH = 64
 
 
@@ -878,18 +890,51 @@ def search_nrich(
     }
 
 
-def _reference_evidence(term: str, title: str, snippet: str) -> tuple[str, str]:
+def _reference_evidence(term: str, title: str, *snippet_parts: str) -> tuple[str, str]:
     """Whether the provider's returned fields actually contain the query term.
 
     A search-window result is a candidate reference unless the returned text
     verifies the condition. The excerpt may be truncated or use a different
     spacing, so an absent term must not be promoted to found_in_text.
     """
-    if term and term in snippet:
+    if term and any(term in part for part in snippet_parts):
         return "body", "found_in_text"
     if term and term in title:
         return "title", "found_in_text"
     return "body", "candidate_reference"
+
+
+def _snippet_fields(
+    term: str,
+    snippet: str,
+    truncated: bool,
+    *,
+    verify: bool,
+    title: str = "",
+    glyph_offsets: tuple[int, ...] = (),
+) -> dict[str, Any]:
+    """Mark and verify only uninterrupted runs of returned characters."""
+    # The window needs the final ellipsis outside the highlight to label a cut.
+    # Removing an image outright would also join text from opposite sides of it.
+    end = len(snippet) - 1 if truncated else len(snippet)
+    parts = []
+    start = 0
+    for offset in glyph_offsets:
+        parts.append(snippet[start:offset])
+        start = offset + 1
+    parts.append(snippet[start:end])
+    segment = "□".join(cyberseodang.mark_occurrences(part, [term]) for part in parts)
+    field, reason = (
+        _reference_evidence(term, title, *parts)
+        if verify
+        else ("body", "candidate_reference")
+    )
+    return {
+        "segment": segment + snippet[end:],
+        "edges": snippet_edges(truncated, marked=True),
+        "matched_field": field,
+        "reasons": [reason],
+    }
 
 
 def search_sillok(
@@ -906,52 +951,43 @@ def search_sillok(
     crawl is performed.
     """
     del settings
-    term, error = single_term(request, "sillok_query", "|{}()@?*")
-    if error:
-        return {"error": error}
-    try:
-        fetched = client.search(term, checkpoint)
-    except sillok_search.SillokCapReached:
-        return {"error": "source_cap"}
-    except sillok_search.SillokError as error:
-        if str(error) == "search_query":
-            return {"error": "sillok_query"}
-        return {"error": "source_failed"}
-    if checkpoint:
-        checkpoint()
+    term, fetched, failure = run_single_term_search(
+        request,
+        "sillok_query",
+        lambda q: client.search(q, checkpoint),
+        cap_error=sillok_search.SillokCapReached,
+        source_error=sillok_search.SillokError,
+        checkpoint=checkpoint,
+        forbidden="|{}()@?*",
+    )
+    if failure is not None:
+        return failure
+    assert fetched is not None
 
     likely: list[dict[str, Any]] = []
     for idx, item in enumerate(fetched.items, start=1):
         matched_field, reason = _reference_evidence(term, item.title, item.snippet)
         likely.append(
-            {
-                "id": f"sillok:{item.article_id}#{idx}",
-                "text_id": f"sillok:{item.article_id}",
-                "title": item.title or item.article_id,
-                "link": sillok_search.article_url(item.article_id),
-                "era": None,
-                "kind": "occurrence",
-                "before": "",
-                "segment": cyberseodang.mark_occurrences(item.snippet, [term]),
-                "after": "",
-                "a": "",
-                "b": [],
-                "reasons": [reason],
-                "matched_field": matched_field,
-            }
+            reference_row(
+                row_id=f"sillok:{item.article_id}#{idx}",
+                text_id=f"sillok:{item.article_id}",
+                title=item.title or item.article_id,
+                link=sillok_search.article_url(item.article_id),
+                segment=cyberseodang.mark_occurrences(item.snippet, [term]),
+                reasons=[reason],
+                matched_field=matched_field,
+            )
         )
-    return {
-        "mode": "words",
-        "likely": likely,
-        "less": [],
-        "source": {
+    return single_term_response(
+        likely,
+        {
             "name": "sillok",
             "phrase": term,
             "total": fetched.total,
             "items": len(fetched.items),
         },
-        "server_sort": server_sort_metadata("sillok", "era"),
-    }
+        extra={"server_sort": server_sort_metadata("sillok", "era")},
+    )
 
 
 def search_ith(
@@ -967,50 +1003,37 @@ def search_ith(
     paginate, fetch article pages or store source text.
     """
     del settings
-    term, error = single_term(request, "ith_query", "|{}()@?*")
-    if error:
-        return {"error": error}
-    try:
-        fetched = client.search(term, checkpoint)
-    except ith_search.IthCapReached:
-        return {"error": "source_cap"}
-    except ith_search.IthError as error:
-        if str(error) == "search_query":
-            return {"error": "ith_query"}
-        return {"error": "source_failed"}
-    if checkpoint:
-        checkpoint()
+    term, fetched, failure = run_single_term_search(
+        request,
+        "ith_query",
+        lambda q: client.search(q, checkpoint),
+        cap_error=ith_search.IthCapReached,
+        source_error=ith_search.IthError,
+        checkpoint=checkpoint,
+        forbidden="|{}()@?*",
+    )
+    if failure is not None:
+        return failure
+    assert fetched is not None
 
-    likely: list[dict[str, Any]] = []
-    for idx, item in enumerate(fetched.items, start=1):
-        likely.append(
-            {
-                "id": f"ith:{item.url}#{idx}",
-                "text_id": f"ith:{item.url}",
-                "title": item.title or item.url,
-                "link": item.url,
-                "era": None,
-                "kind": "occurrence",
-                "before": "",
-                "segment": cyberseodang.mark_occurrences(item.snippet, [term]),
-                **snippet_edges(item.truncated, marked=True),
-                "after": "",
-                "a": "",
-                "b": [],
-                "reasons": ["candidate_reference"],
-                "matched_field": "body",
-            }
+    likely = [
+        reference_row(
+            row_id=f"ith:{item.url}#{idx}",
+            text_id=f"ith:{item.url}",
+            title=item.title or item.url,
+            link=item.url,
+            **_snippet_fields(term, item.snippet, item.truncated, verify=False),
         )
-    return {
-        "mode": "words",
-        "likely": likely,
-        "less": [],
-        "source": {
+        for idx, item in enumerate(fetched.items, start=1)
+    ]
+    return single_term_response(
+        likely,
+        {
             "name": "ith",
             "phrase": term,
             "items": len(fetched.items),
         },
-    }
+    )
 
 
 def search_nahf(
@@ -1027,64 +1050,51 @@ def search_nahf(
     It does not paginate, fetch article pages or store source text.
     """
     del settings
-    term, error = single_term(request, "nahf_query", "|{}()@?*")
-    if error:
-        return {"error": error}
-    item = request.get("item")
-    if not isinstance(item, str) or item not in nahf_search.ITEM_IDS:
-        return {"error": "nahf_item"}
-    try:
-        fetched = client.search(item, term, checkpoint)
-    except nahf_search.NahfCapReached:
-        return {"error": "source_cap"}
-    except nahf_search.NahfError as error:
-        code = str(error)
-        if code == "search_layout":
-            return {"error": "nahf_layout"}
-        if code == "search_query":
-            return {"error": "nahf_query"}
-        if code == "search_item":
-            return {"error": "nahf_item"}
-        return {"error": "source_failed"}
-    if checkpoint:
-        checkpoint()
+    raw_item = request.get("item")
+    item_code = raw_item if isinstance(raw_item, str) else ""
+    term, fetched, failure = run_single_term_search(
+        request,
+        "nahf_query",
+        lambda q: client.search(item_code, q, checkpoint),
+        cap_error=nahf_search.NahfCapReached,
+        source_error=nahf_search.NahfError,
+        checkpoint=checkpoint,
+        forbidden="|{}()@?*",
+        validate=lambda _: (
+            None
+            if isinstance(raw_item, str) and raw_item in nahf_search.ITEM_IDS
+            else "nahf_item"
+        ),
+        error_map={"search_layout": "nahf_layout", "search_item": "nahf_item"},
+    )
+    if failure is not None:
+        return failure
+    assert fetched is not None
 
-    likely: list[dict[str, Any]] = []
-    for idx, item_row in enumerate(fetched.items, start=1):
-        likely.append(
-            {
-                "id": f"nahf:{item_row.level_id}#{idx}",
-                "text_id": f"nahf:{item_row.level_id}",
-                "title": item_row.title or item_row.level_id,
-                "link": item_row.url,
-                "era": None,
-                "kind": "occurrence",
-                "before": "",
-                "segment": cyberseodang.mark_occurrences(item_row.snippet, [term]),
-                **snippet_edges(item_row.truncated, marked=True),
-                "after": "",
-                "a": "",
-                "b": [],
-                "reasons": ["candidate_reference"],
-                "matched_field": "body",
-            }
+    likely = [
+        reference_row(
+            row_id=f"nahf:{item_row.level_id}#{idx}",
+            text_id=f"nahf:{item_row.level_id}",
+            title=item_row.title or item_row.level_id,
+            link=item_row.url,
+            **_snippet_fields(term, item_row.snippet, item_row.truncated, verify=False),
         )
-    item_name = dict(nahf_search.ITEMS).get(item, "")
-    return {
-        "mode": "words",
-        "likely": likely,
-        "less": [],
-        "source": {
+        for idx, item_row in enumerate(fetched.items, start=1)
+    ]
+    item_name = dict(nahf_search.ITEMS).get(item_code, "")
+    return single_term_response(
+        likely,
+        {
             "name": "nahf",
             "phrase": term,
             "total": fetched.total,
             "items": len(fetched.items),
-            "item": item,
+            "item": item_code,
             "item_name": item_name,
             "types": "d",
             "first_page_only": True,
         },
-    }
+    )
 
 
 def search_aksarchive(
@@ -1101,52 +1111,37 @@ def search_aksarchive(
     when it contains the exact characters sent.
     """
     del settings
-    term, error = single_term(request, "aksarchive_query", '|{}()@"?*†$')
-    if error:
-        return {"error": error}
-    try:
-        fetched = client.search(term, checkpoint)
-    except aks_archive.AksArchiveCapReached:
-        return {"error": "source_cap"}
-    except aks_archive.AksArchiveError as error:
-        if str(error) == "search_query":
-            return {"error": "aksarchive_query"}
-        return {"error": "source_failed"}
-    if checkpoint:
-        checkpoint()
+    term, fetched, failure = run_single_term_search(
+        request,
+        "aksarchive_query",
+        lambda q: client.search(q, checkpoint),
+        cap_error=aks_archive.AksArchiveCapReached,
+        source_error=aks_archive.AksArchiveError,
+        checkpoint=checkpoint,
+        forbidden='|{}()@"?*†$',
+    )
+    if failure is not None:
+        return failure
+    assert fetched is not None
 
     likely: list[dict[str, Any]] = []
     for index, item in enumerate(fetched.items, start=1):
-        if term in item.snippet:
-            matched_field, reason = "body", "found_in_text"
-        elif term in item.title:
-            matched_field, reason = "title", "found_in_text"
-        else:
-            matched_field, reason = "body", "candidate_reference"
         likely.append(
-            {
-                "id": f"aksarchive:{item.uci}#{index}",
-                "text_id": f"aksarchive:{item.uci}",
-                "title": item.title,
-                "link": item.url,
-                "era": recorded_year(item.date),
-                "kind": "occurrence",
-                "before": "",
-                "segment": cyberseodang.mark_occurrences(item.snippet, [term]),
-                **snippet_edges(item.truncated, marked=True),
-                "after": "",
-                "a": "",
-                "b": [],
-                "reasons": [reason],
-                "matched_field": matched_field,
-                "citation": {"uci": item.uci, "date": item.date},
-            }
+            reference_row(
+                row_id=f"aksarchive:{item.uci}#{index}",
+                text_id=f"aksarchive:{item.uci}",
+                title=item.title,
+                link=item.url,
+                era=recorded_year(item.date),
+                citation={"uci": item.uci, "date": item.date},
+                **_snippet_fields(
+                    term, item.snippet, item.truncated, verify=True, title=item.title
+                ),
+            )
         )
-    return {
-        "mode": "words",
-        "likely": likely,
-        "less": [],
-        "source": {
+    return single_term_response(
+        likely,
+        {
             "name": "aksarchive",
             "phrase": term,
             "total": fetched.total,
@@ -1154,7 +1149,7 @@ def search_aksarchive(
             "first_page_only": True,
             "page_items": aks_archive.PAGE_ITEMS,
         },
-    }
+    )
 
 
 def search_sat(
@@ -1172,51 +1167,43 @@ def search_sat(
     canon, so this route adds line references, not a new holding.
     """
     del settings
-    term, error = single_term(request, "sat_query", '|{}()@"?*')
-    if error:
-        return {"error": error}
-    try:
-        fetched = client.search(term, checkpoint)
-    except sat_search.SatCapReached:
-        return {"error": "source_cap"}
-    except sat_search.SatError as error:
-        if str(error) == "search_query":
-            return {"error": "sat_query"}
-        return {"error": "source_failed"}
-    if checkpoint:
-        checkpoint()
+    term, fetched, failure = run_single_term_search(
+        request,
+        "sat_query",
+        lambda q: client.search(q, checkpoint),
+        cap_error=sat_search.SatCapReached,
+        source_error=sat_search.SatError,
+        checkpoint=checkpoint,
+        forbidden='|{}()@"?*',
+    )
+    if failure is not None:
+        return failure
+    assert fetched is not None
 
-    likely: list[dict[str, Any]] = []
-    for item in fetched.items:
-        reason = "found_in_text" if term in item.snippet else "candidate_reference"
-        likely.append(
-            {
-                "id": f"sat:{item.url}",
-                "text_id": f"sat:{item.number}:{item.pages}",
-                "title": f"{item.work} (No. {item.number})",
-                "link": item.url,
-                "era": None,
-                "kind": "occurrence",
-                "before": "",
-                "segment": cyberseodang.mark_occurrences(item.snippet, [term]),
-                **snippet_edges(item.truncated, marked=True),
-                "after": "",
-                "a": "",
-                "b": [],
-                "reasons": [reason],
-                "matched_field": "body",
-                "citation": {
-                    "number": item.number,
-                    "pages": item.pages,
-                    "hits": str(item.hits),
-                },
-            }
+    likely = [
+        reference_row(
+            row_id=f"sat:{item.url}",
+            text_id=f"sat:{item.number}:{item.pages}",
+            title=f"{item.work} (No. {item.number})",
+            link=item.url,
+            **_snippet_fields(
+                term,
+                item.snippet,
+                item.truncated,
+                verify=True,
+                glyph_offsets=item.glyph_offsets,
+            ),
+            citation={
+                "number": item.number,
+                "pages": item.pages,
+                "hits": str(item.hits),
+            },
         )
-    return {
-        "mode": "words",
-        "likely": likely,
-        "less": [],
-        "source": {
+        for item in fetched.items
+    ]
+    return single_term_response(
+        likely,
+        {
             "name": "sat",
             "phrase": term,
             "total": fetched.total,
@@ -1225,7 +1212,7 @@ def search_sat(
             "page_items": sat_search.PAGE_ITEMS,
             "glyphs": sum(item.glyphs for item in fetched.items),
         },
-    }
+    )
 
 
 def search_vietdien(
@@ -1243,55 +1230,40 @@ def search_vietdien(
     literal candidate only when the snippet contains the sent characters.
     """
     del settings
-    term, error = single_term(request, "vietdien_query", '|{}()@"?*')
-    if error:
-        return {"error": error}
-    try:
-        fetched = client.search(term, checkpoint)
-    except vietdien.VietDienCapReached:
-        return {"error": "source_cap"}
-    except vietdien.VietDienError as error:
-        if str(error) == "search_query":
-            return {"error": "vietdien_query"}
-        return {"error": "source_failed"}
-    if checkpoint:
-        checkpoint()
+    term, fetched, failure = run_single_term_search(
+        request,
+        "vietdien_query",
+        lambda q: client.search(q, checkpoint),
+        cap_error=vietdien.VietDienCapReached,
+        source_error=vietdien.VietDienError,
+        checkpoint=checkpoint,
+        forbidden='|{}()@"?*',
+    )
+    if failure is not None:
+        return failure
+    assert fetched is not None
 
-    likely: list[dict[str, Any]] = []
-    for item in fetched.items:
-        reason = "found_in_text" if term in item.snippet else "candidate_reference"
-        title = (
-            " · ".join(part for part in (item.title_han, item.title) if part)
-            or item.item_id
+    likely = [
+        reference_row(
+            row_id=f"vietdien:{item.text_id}:{item.page_number}",
+            text_id=f"vietdien:{item.text_id}",
+            title=(
+                " · ".join(part for part in (item.title_han, item.title) if part)
+                or item.item_id
+            ),
+            link=item.url,
+            **_snippet_fields(term, item.snippet, item.truncated, verify=True),
+            citation={
+                "item_id": item.item_id,
+                "title_han": item.title_han,
+                "page": str(item.page_number),
+            },
         )
-        likely.append(
-            {
-                "id": f"vietdien:{item.text_id}:{item.page_number}",
-                "text_id": f"vietdien:{item.text_id}",
-                "title": title,
-                "link": item.url,
-                "era": None,
-                "kind": "occurrence",
-                "before": "",
-                "segment": cyberseodang.mark_occurrences(item.snippet, [term]),
-                **snippet_edges(item.truncated, marked=True),
-                "after": "",
-                "a": "",
-                "b": [],
-                "reasons": [reason],
-                "matched_field": "body",
-                "citation": {
-                    "item_id": item.item_id,
-                    "title_han": item.title_han,
-                    "page": str(item.page_number),
-                },
-            }
-        )
-    return {
-        "mode": "words",
-        "likely": likely,
-        "less": [],
-        "source": {
+        for item in fetched.items
+    ]
+    return single_term_response(
+        likely,
+        {
             "name": "vietdien",
             "phrase": term,
             "returned": fetched.count,
@@ -1299,7 +1271,7 @@ def search_vietdien(
             "first_page_only": True,
             "ocr": True,
         },
-    }
+    )
 
 
 def search_historydb(

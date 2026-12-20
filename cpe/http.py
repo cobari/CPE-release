@@ -16,7 +16,7 @@ import urllib.request
 import weakref
 import xml.etree.ElementTree as ET
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from functools import lru_cache
 from typing import Any
 
@@ -124,10 +124,12 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         allowed_hosts: Iterable[str],
         require_https: bool = True,
         max_redirects: int = 5,
+        reject_as_none: bool = False,
     ) -> None:
         self._allowed_hosts = frozenset(host.lower() for host in allowed_hosts)
         self._require_https = require_https
         self._max_redirects = max_redirects
+        self._reject_as_none = reject_as_none
         # Override HTTPRedirectHandler's class-level cap on this instance.
         self.max_redirections = max_redirects  # type: ignore[misc]
         self._hops: weakref.WeakKeyDictionary[urllib.request.Request, int] = (
@@ -153,6 +155,8 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
             parts = urllib.parse.urlsplit(newurl)
             port = parts.port
         except ValueError:
+            if self._reject_as_none:
+                return None
             raise UnsafeRedirectError(f"malformed redirect URL: {newurl}") from None
         scheme = parts.scheme.lower()
         allowed_schemes = (
@@ -169,6 +173,8 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
             or parts.password is not None
             or port not in allowed_port
         ):
+            if self._reject_as_none:
+                return None
             raise UnsafeRedirectError(f"disallowed redirect: {newurl}")
         redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
         if redirected is not None:
@@ -466,6 +472,59 @@ def open_url(
         ):
             redirect._hops.pop(request, None)
     return opener.open(request, timeout=timeout)
+
+
+def fetch_bounded_get(
+    url: str,
+    params: Mapping[str, Any],
+    timeout: float,
+    *,
+    allowed_hosts: Iterable[str],
+    max_bytes: int,
+    require_https: bool = True,
+    headers: Mapping[str, str] | None = None,
+    context: ssl.SSLContext | None = None,
+    redirect_handler: type[urllib.request.HTTPRedirectHandler] | None = None,
+    on_overflow: Callable[[OverflowError], Exception] | None = None,
+    on_http_error: Callable[[http.client.HTTPException], Exception] | None = None,
+    on_value_error: Callable[[ValueError], Exception] | None = None,
+    on_os_error: Callable[[OSError], Exception] | None = None,
+) -> bytes:
+    """Issue one bounded GET request through open_url with optional error mapping."""
+    target = f"{url}?{urllib.parse.urlencode(params)}"
+    request: str | urllib.request.Request = (
+        urllib.request.Request(target, headers=dict(headers))
+        if headers is not None
+        else target
+    )
+    try:
+        with open_url(
+            request,
+            timeout=timeout,
+            allowed_hosts=allowed_hosts,
+            require_https=require_https,
+            context=context,
+            redirect_handler=redirect_handler,
+        ) as response:
+            return read_bounded_response(response, max_bytes)
+    except InterruptedError:
+        raise
+    except OverflowError as error:
+        if on_overflow is not None:
+            raise on_overflow(error) from None
+        raise
+    except http.client.HTTPException as error:
+        if on_http_error is not None:
+            raise on_http_error(error) from None
+        raise
+    except ValueError as error:
+        if on_value_error is not None:
+            raise on_value_error(error) from None
+        raise
+    except OSError as error:
+        if on_os_error is not None:
+            raise on_os_error(error) from None
+        raise
 
 
 class RequestBudget:

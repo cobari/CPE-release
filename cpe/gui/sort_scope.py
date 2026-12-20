@@ -6,11 +6,10 @@ only the received rows, never the provider's whole result set. Only providers
 whose own pre-pagination chronological order was verified (see
 docs/research/online-server-sort-audit.md) can return a date-sorted first page.
 
-The GUI panel logic in ``cpe/gui/static/app.js`` (``effectivePanelSort`` and
-``renderPanelSortScope``) makes the same decisions for display. The two must
-agree: if one side re-sorts a received sample that the other keeps in provider
-order, an export or an MCP answer presents a bounded page as the corpus's
-oldest or newest attestations.
+The GUI uses ``cpe/gui/static/result-state.js`` (``effectivePanelSort``) to order
+rows and ``app.js`` (``renderPanelSortScope``) to explain that order. Keep them
+in sync with this module so exports and MCP answers never present a bounded
+page as the corpus's oldest or newest attestations.
 """
 
 from __future__ import annotations
@@ -52,7 +51,11 @@ def era_year(row: Mapping[str, Any]) -> int | float | None:
     year = era.get("year")
     if isinstance(year, bool) or not isinstance(year, (int, float)):
         return None
-    return year if math.isfinite(year) else None
+    try:
+        return year if math.isfinite(year) else None
+    except OverflowError:
+        # A provider can supply an integer too large for the UI's numeric type.
+        return None
 
 
 def date_coverage(

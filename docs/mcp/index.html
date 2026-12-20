@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="Connect Claude Desktop or Cursor to CPE’s local stdio MCP server for Literary Sinitic search across local texts, CBETA, NDL and ITKC.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-en.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer search screen in English.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Local MCP Server for Classical Chinese Research","description":"Connect Claude Desktop or Cursor to CPE’s local stdio MCP server for Literary Sinitic search across local texts, CBETA, NDL and ITKC.","url":"https://cobari.github.io/CPE-release/mcp/","inLanguage":"en","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-18","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Local MCP Server for Classical Chinese Research","description":"Connect Claude Desktop or Cursor to CPE’s local stdio MCP server for Literary Sinitic search across local texts, CBETA, NDL and ITKC.","url":"https://cobari.github.io/CPE-release/mcp/","inLanguage":"en","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-20","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Overview","item":"https://cobari.github.io/CPE-release/"},{"@type":"ListItem","position":2,"name":"Local MCP server","item":"https://cobari.github.io/CPE-release/mcp/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Why does my host show a reference without an excerpt?","acceptedAnswer":{"@type":"Answer","text":"CPE returns references and metadata by default. Use list_sources to see which sources are enabled and get_source_details to check their search modes. For CBETA excerpts, \"--enable-online\", \"cbeta\" allows requests and \"--allow-source-text\", \"cbeta\" allows the host to receive text."}},{"@type":"Question","name":"How do I verify a result from CBETA or NDL?","acceptedAnswer":{"@type":"Answer","text":"For CBETA, open the linked juan to read the context around the hit. For NDL, enter at least two consecutive characters and compare any OCR excerpt with the scanned page."}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../assets/icon-32.png">
@@ -78,6 +78,7 @@
       <h1>Local MCP server for Classical Chinese research</h1>
       <p class="lead">Classic Pattern Explorer exposes 20 structured MCP tools over local <code>stdin</code>/<code>stdout</code> using the official Python MCP SDK v2—keeping source-text disclosure gated behind explicit startup grants.</p>
       <p class="meta-note">By default, all search and import responses return references and metadata only (text_withheld: true). Source text requires a matching --allow-source-text grant.</p>
+      <p class="meta-note">To shorten the source list, use <code>list_sources(compact=true)</code>. Follow <code>next_start</code> for more entries. This option keeps the same access rules.</p>
       <p class="meta-note">Start with <code>list_sources</code> and <code>get_source_details</code>. CBETA can return excerpts around search hits, and NDL returns OCR snippets. Both require explicit online opt-in. Open each source link to confirm the candidate in context.</p>
       <nav class="jump-nav" aria-label="On this page"><a href="#mcp-preflight">Installation &amp; preflight checks</a><a href="#mcp-config">Client configuration template (references-only default)</a><a href="#mcp-source-faq">Questions about MCP search results</a><a href="#mcp-startup-flags">Startup flags &amp; permission boundaries</a><a href="#tools">20 structured tools across 5 groups</a><a href="#publication">Publication &amp; ecosystem boundaries</a></nav>
     </section>
@@ -116,7 +117,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   }
 }</code></pre>
         <h3 id="mcp-windows-config">Windows standalone executable template</h3>
-        <p>Windows users without Python can download standalone <a href="https://github.com/cobari/CPE-release/releases/download/v4.1/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v4.1)</a> and configure it directly in a stdio MCP host:</p>
+        <p>Windows users without Python can download standalone <a href="https://github.com/cobari/CPE-release/releases/download/v5.0/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v5.0)</a> and configure it directly in a stdio MCP host:</p>
         <button type="button" class="copy-code" hidden data-success="Copied" data-fallback="Select and copy manually">Copy code</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
@@ -151,9 +152,9 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
         <table class="data-table" aria-labelledby="mcp-startup-flags">
           <thead><tr><th scope="col">Flag</th><th scope="col">What it authorizes</th><th scope="col">What it does not authorize</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><code>--allow-source-text SOURCE</code></th><td>Repeatable host grant (no &#x27;all&#x27;): local–local4, 21 online IDs, docusky:DATABASE, or import:PROVIDER.</td><td>Not a provider licence, zero-retention guarantee, or proof of local model execution.</td></tr>
-            <tr><th scope="row"><code>--enable-online SOURCE</code></th><td>Allows contacting an online source (all, docusky:DATABASE, or any of the 21 online IDs).</td><td>Does not disclose returned excerpts; add a matching --allow-source-text grant.</td></tr>
-            <tr><th scope="row"><code>--enable-import PROVIDER</code></th><td>Allows import workflows (portal, ctp, gutenberg, ndl, rise, cbeta, nikh-partial, or all).</td><td>Does not disclose raw unit text without import:PROVIDER.</td></tr>
+            <tr><th scope="row"><code>--allow-source-text SOURCE</code></th><td>Repeatable host grant (no &#x27;all&#x27;): local–local4, 26 online IDs, docusky:DATABASE, or import:PROVIDER.</td><td>Not a provider licence, zero-retention guarantee, or proof of local model execution.</td></tr>
+            <tr><th scope="row"><code>--enable-online SOURCE</code></th><td>Allows contacting an online source (all, docusky:DATABASE, or any of the 26 online IDs).</td><td>Does not disclose returned excerpts; add a matching --allow-source-text grant.</td></tr>
+            <tr><th scope="row"><code>--enable-import PROVIDER</code></th><td>Allows import workflows (portal, ctp, gutenberg, ndl, rise, cbeta, nikh-partial, dunhuang, or all).</td><td>Does not disclose raw unit text without import:PROVIDER.</td></tr>
             <tr><th scope="row"><code>--read-root / --write-root</code></th><td>Sandboxed filesystem roots for reading/exporting; symlinks and junctions outside roots are rejected.</td><td>Path access alone never grants source-text disclosure.</td></tr>
           </tbody>
         </table>
@@ -197,7 +198,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <aside class="cta-band">
       <div>
         <h2>Explore the full CPE ecosystem</h2>
-        <p>Review the 21 supported sources and pattern matching rules used by both the GUI and MCP tools.</p>
+        <p>Review the 26 supported sources and pattern matching rules used by both the GUI and MCP tools.</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../">Download &amp; overview</a>
@@ -207,7 +208,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     </aside>
   </main>
   <footer class="site-foot">
-    <p>Version 4.1 (tag v4.1). MIT License. An independent personal project, not affiliated with any of the institutions or databases it connects to. No database corpus, modern translation or raw API response is bundled.</p>
+    <p>Version 5.0 (tag v5.0). MIT License. An independent personal project, not affiliated with any of the institutions or databases it connects to. No database corpus, modern translation or raw API response is bundled.</p>
     <p>Source and releases on GitHub · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">Feedback and requests (Google Forms)</a></p>
   </footer>

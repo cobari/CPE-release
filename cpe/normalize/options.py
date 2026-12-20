@@ -12,6 +12,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
 
+from cpe.backend import native
 from cpe.normalize.text import (
     NormalizedText,
     _IdentitySpans,
@@ -34,7 +35,7 @@ class NormalizationError(ValueError):
 
 def is_selector(char: str) -> bool:
     code = ord(char)
-    return any(low <= code <= high for low, high in _SELECTOR_RANGES)
+    return 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF
 
 
 def deletable(char: str) -> bool:
@@ -245,7 +246,83 @@ def options_from_mapping(raw: dict[str, Any]) -> Options:
     )
 
 
+@lru_cache(maxsize=64)
+def _native_normalizer(options: Options) -> Any:
+    # Keep native plans out of the immutable, pickleable settings themselves.
+    assert native is not None
+    return native.Normalizer(
+        (
+            options.line_breaks == "delete",
+            options.whitespace == "delete",
+            options.variation_selectors == "delete",
+        ),
+        options.variants._items if options.variants is not None else (),
+        (options.note_open, options.note_close) if options.note_open else None,
+        (options.annotation_open, options.annotation_close)
+        if options.annotation_open
+        else None,
+    )
+
+
+def _has_markup(reference: str, options: Options) -> bool:
+    if options.note_open is None and options.annotation_open is None:
+        return False
+    # Closing markers alone still require validation (spec 2.8).
+    return any(
+        marker in reference
+        for marker in (
+            options.note_open,
+            options.annotation_open,
+            options.note_close,
+            options.annotation_close,
+        )
+        if marker is not None
+    )
+
+
+def _dense_edits(
+    reference: str, options: Options, *, markup_only: bool = False
+) -> bool:
+    """Estimate whether the edits justify transcoding the whole input."""
+    size = min(len(reference), 8192)
+    if size < 256:
+        return True
+    # A sparse edit lets Python copy large unchanged slices directly. A
+    # bounded prefix keeps this decision cheap even for book-length inputs.
+    markers = sum(
+        reference.count(opener, 0, size)
+        for opener in (options.note_open, options.annotation_open)
+        if opener is not None
+    )
+    if markup_only or markers * 128 >= size:
+        return markers * 128 >= size
+    deletions = 0
+    if options.line_breaks == "delete":
+        deletions += reference.count("\n", 0, size) + reference.count("\r", 0, size)
+    if options.whitespace == "delete":
+        deletions += sum(reference.count(c, 0, size) for c in WHITESPACE)
+    return markers * 128 + deletions * 32 >= size
+
+
 def note_spans(reference: str, options: Options) -> list[tuple[int, int, str]]:
+    """Validate and return note and annotation ranges in source code points."""
+    if not _has_markup(reference, options):
+        return []
+    if native is not None and _dense_edits(reference, options, markup_only=True):
+        try:
+            spans: list[tuple[int, int, str]] = _native_normalizer(options).note_spans(
+                reference.encode("utf-8")
+            )
+            return spans
+        except UnicodeEncodeError:
+            # Python strings may contain isolated surrogates outside UTF-8.
+            pass
+        except ValueError as error:
+            raise NormalizationError(str(error)) from None
+    return _python_note_spans(reference, options)
+
+
+def _python_note_spans(reference: str, options: Options) -> list[tuple[int, int, str]]:
     """Source spans of notes and annotations, markers included (spec 2.8, 2.9).
 
     One left-to-right scan for both kinds: outside both, the note opening
@@ -457,10 +534,8 @@ def _fast_normalize_no_notes(reference: str, options: Options) -> NormalizedText
 
 
 def normalize(reference: str, options: Options) -> NormalizedText:
-    notes = note_spans(reference, options)
     if (
-        not notes
-        and options.variants is None
+        options.variants is None
         and options.variation_selectors == "keep"
         and (
             options.line_breaks == "keep"
@@ -469,8 +544,51 @@ def normalize(reference: str, options: Options) -> NormalizedText:
         and (
             options.whitespace == "keep" or not any(c in reference for c in WHITESPACE)
         )
+        and not _has_markup(reference, options)
     ):
         return identity(reference)
+    if native is not None and (
+        options.variants is not None
+        or options.variation_selectors == "delete"
+        or _dense_edits(reference, options)
+    ):
+        try:
+            return _normalize_native(reference, options)
+        except UnicodeEncodeError:
+            # Preserve Python-only strings which cannot be UTF-8 source files.
+            pass
+        except ValueError as error:
+            raise NormalizationError(str(error)) from None
+    return _normalize_python(reference, options)
+
+
+def _normalize_native(reference: str, options: Options) -> NormalizedText:
+    # Pass transient bytes. Borrowing a Rust str through the stable ABI caches
+    # a second UTF-8 copy on every long-lived library string.
+    plan = _native_normalizer(options)
+    text, runs, sources, notes, annotations = plan.normalize(reference.encode("utf-8"))
+    spans: _IdentitySpans | _RunSpans | _UnitSpans
+    if runs is None:
+        spans = _UnitSpans(array("I", sources), strict=False)
+    elif len(text) == len(reference):
+        spans = _IdentitySpans(len(text))
+    else:
+        spans = _RunSpans(array("I", runs), array("I", sources), len(text))
+    return NormalizedText(
+        reference=reference,
+        text=text,
+        spans=spans,
+        barriers=frozenset(q for q, _, _ in notes)
+        if options.notes == "barrier"
+        else frozenset(),
+        notes=tuple(notes),
+        annotations=tuple(annotations),
+        _contiguous=isinstance(spans, _IdentitySpans),
+    )
+
+
+def _normalize_python(reference: str, options: Options) -> NormalizedText:
+    notes = _python_note_spans(reference, options)
     if not notes:
         fast = _fast_normalize_no_notes(reference, options)
         if fast is not None:

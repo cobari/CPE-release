@@ -9,7 +9,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from cpe.eval.metrics import evaluate, parse_entries
+from cpe.eval.metrics import evaluate, iter_entries
 from cpe.export.safe import (
     check_input_collisions,
     check_outputs,
@@ -17,8 +17,15 @@ from cpe.export.safe import (
     staged,
 )
 from cpe.match.api import run as run_matcher
-from cpe.match.dsl import parse as parse_expression
 from cpe.match.pattern_file import loads as load_patterns
+
+
+class _Report(dict[str, Any]):
+    """Keep local source paths for collision checks out of the exported report."""
+
+    def __init__(self, data: dict[str, Any], source_paths: tuple[Path, ...]) -> None:
+        super().__init__(data)
+        self.source_paths = source_paths
 
 
 def patterns_from(path: Path) -> dict[str, dict[str, Any]]:
@@ -75,7 +82,15 @@ def build(
             )
             yield path, content
 
-    entries = parse_entries(capture_gold())
+    entries = []
+    source_paths: dict[Path, None] = {}
+    for path, _, entry in iter_entries(capture_gold()):
+        entries.append(entry)
+        # Even an entry omitted by --confirmed-only can point at the passage
+        # that a forced Markdown or JSON output would otherwise replace.
+        source = entry.get("source", {}).get("path")
+        if isinstance(source, str) and source.strip():
+            source_paths[path.parent / source] = None
     pattern_bytes = patterns_path.read_bytes()
     patterns = _parse_patterns(pattern_bytes, patterns_path)
     for entry in entries:
@@ -84,17 +99,8 @@ def build(
                 f"entry {entry['id']!r}: unknown pattern_id {entry['pattern_id']!r}"
             )
 
-    def literals(entry: dict[str, Any]) -> list[set[str]]:
-        # Fixed elements come from the parsed DSL structure: splitting the raw
-        # expression would also count words inside slots (such as the `not`
-        # in {A not 甲}) as fixed elements.
-        expr = patterns[entry["pattern_id"]]["expr"]
-        return [set(fixed.options) for fixed in parse_expression(expr).fixed]
-
-    reports = evaluate(
-        entries, wire_builder(patterns), run_matcher, confirmed_only, literals
-    )
-    return {
+    reports = evaluate(entries, wire_builder(patterns), run_matcher, confirmed_only)
+    data = {
         "schema": "cpe.eval/1",
         "gold": [path.as_posix() for path in gold],
         "patterns": patterns_path.as_posix(),
@@ -108,6 +114,7 @@ def build(
         "confirmed_only": confirmed_only,
         "patterns_evaluated": [reports[key].as_dict() for key in sorted(reports)],
     }
+    return _Report(data, tuple(source_paths))
 
 
 def _count(value: dict[str, Any]) -> str:
@@ -136,14 +143,18 @@ def markdown(data: dict[str, Any]) -> str:
         "",
         "Baselines use the same input normalization and sentence/clause/window "
         "segments. The conventional regex has a non-greedy A and a greedy B that "
-        "stops at a clause delimiter or the maximum length; its ordinary dot does "
-        "not match LF. It selects one match per overlapping start and does not "
-        "enumerate every placement at that start. Note barriers bound its search "
+        "stops at a clause delimiter or the maximum length. The regex caps slot "
+        "maxima at the normalized text length and preserves the requested minima. "
+        "Its ordinary dot does not match LF. It selects one match per overlapping "
+        "start and does not enumerate every placement at that start. "
+        "Note barriers bound its search "
         "region. Keyword co-occurrence uses one candidate per segment, without "
         "fixed order or slots: precision is segment precision, not placement "
         "precision. Recall still counts individual valid usages. A segment with "
         "both valid and uncertain usages counts as valid. Adjacent-layer usages "
-        "are excluded from normal-usage recall for every method.",
+        "are excluded from normal-usage recall for every method. If the same "
+        "source spans also allow separated normalized literals, the usage stays "
+        "in the ordinary layer.",
         "Baselines have no structural state budget or structural grade; their "
         "figures describe grammatical usefulness, not implementation correctness.",
         "",
@@ -304,10 +315,10 @@ def write(
     check_prefix(prefix)
     json_path = prefix.with_name(prefix.name + ".json")
     md_path = prefix.with_name(prefix.name + ".md")
-    check_input_collisions(
-        [json_path, md_path],
-        [*(Path(path) for path in data["gold"]), Path(data["patterns"])],
-    )
+    inputs = [*(Path(path) for path in data["gold"]), Path(data["patterns"])]
+    if isinstance(data, _Report):
+        inputs.extend(data.source_paths)
+    check_input_collisions([json_path, md_path], inputs)
     check_outputs([json_path, md_path], force=force)
     json_text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     md_text = markdown(data)

@@ -17,3 +17,6 @@ desktop.ini
 /cpe-gui
 /cpe-gui.app/
 node_modules/
+/native/target/
+/cpe/_native*.so
+/cpe/_native*.pyd

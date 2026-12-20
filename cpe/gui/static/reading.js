@@ -18,6 +18,8 @@
   const view = byId("view-toggle");
   const more = byId("more-toggle");
   const advanced = byId("advanced-toggle");
+  const previewToggle = byId("pattern-preview-toggle");
+  const patternTools = [advanced, byId("pattern-library-toggle"), previewToggle];
   const keep = byId("keep-search");
   const exit = byId("exit-reading");
   const settings = tools.querySelector("details");
@@ -33,7 +35,13 @@
   for (const button of [view, more]) {
     button.onclick = () => showTools(expanded(button) ? null : button);
   }
-  advanced.onclick = () => disclose(advanced, !expanded(advanced));
+  function showPatternPanel(active) {
+    for (const button of patternTools) disclose(button, button === active);
+    updatePreview();
+  }
+  for (const button of patternTools) {
+    button.onclick = () => showPatternPanel(expanded(button) ? null : button);
+  }
   keep.onchange = () => { if (keep.checked) setFolded(false); };
   const inReader = () => !exit.hidden;
   let exitSpaceFrame = null;
@@ -128,7 +136,7 @@
       reader(false);
       setFolded(false);
       if (field && byId("pattern-advanced").contains(field)) {
-        disclose(advanced, true);
+        showPatternPanel(advanced);
         if (byId("pattern-exclusions").contains(field) && !expanded(byId("pattern-toggle-exclusions"))) {
           byId("pattern-toggle-exclusions").click();
         }
@@ -308,22 +316,49 @@
   const expression = byId("expression");
   const copy = byId("copy-pattern");
   const feedback = byId("copy-status");
-  function updatePreview() {
-    byId("advanced-active").hidden = !(patternFile || byId("pattern-scope").value !== "sentence" ||
-      [...byId("pattern-exclusions").querySelectorAll("input")].some(input => input.value.trim()));
-    if (mode() !== "pattern" || patternFile) {
-      preview.hidden = true;
-      return;
+  const previewError = byId("pattern-preview-error");
+  function patternSummary() {
+    const parts = [];
+    const scope = byId("pattern-scope").value;
+    if (scope === "clause") parts.push(t("search.pattern.scope_clause"));
+    if (scope === "window") {
+      const n = Number(byId("pattern-window").value);
+      parts.push(Number.isInteger(n) && n > 0
+        ? t("search.pattern.window_summary", { n: numberText(n) }, n)
+        : t("search.pattern.err_window"));
     }
-    const result = buildPatternExpression();
-    preview.hidden = result.errorKey === "error.empty";
-    copy.disabled = !result.expression;
-    expression.value = result.expression || t(result.errorKey, result.errorVars);
-    feedback.textContent = "";
+    const slots = [];
+    byId("pattern-exclusions").querySelectorAll("input").forEach((input, index) => {
+      if (input.value.trim()) slots.push(patternSlotName(index));
+    });
+    if (slots.length) parts.push(t("workspace.active", { slots: slots.join(", ") }));
+    return parts.join(" · ");
   }
-  for (const name of ["input", "change", "click"]) {
+  function updatePreview() {
+    const manual = mode() === "pattern" && !patternFile;
+    const hasWord = manual && Boolean(byId("pattern-term-0")?.value.trim());
+    const summary = byId("advanced-active");
+    summary.textContent = manual ? patternSummary() : "";
+    summary.hidden = !summary.textContent;
+    advanced.hidden = Boolean(patternFile);
+    if (advanced.hidden && expanded(advanced)) disclose(advanced, false);
+    previewToggle.hidden = !hasWord;
+    if (!hasWord) disclose(previewToggle, false);
+    const save = byId("pattern-preset-save-toggle");
+    if (patternFile && expanded(save)) showPresetSaveRow(false);
+    save.hidden = !hasWord && !expanded(save);
+    byId("pattern-preset-start").hidden = !manual || hasWord || expanded(save);
+    feedback.textContent = "";
+    if (preview.hidden) return;
+    const result = buildPatternExpression();
+    previewError.textContent = result.errorKey ? t(result.errorKey, result.errorVars) : "";
+    previewError.hidden = !result.errorKey;
+    copy.hidden = copy.disabled = expression.hidden = !result.expression;
+    expression.value = result.expression || "";
+  }
+  for (const name of ["input", "change", "compositionend"]) {
     search.addEventListener(name, event => {
-      if (!preview.contains(event.target) && !event.isComposing && event.target.closest("#pattern-options, #pattern-builder-steps, [name=mode]")) updatePreview();
+      if (!event.isComposing && event.target.closest("#pattern-advanced, #pattern-builder-steps, [name=mode]")) updatePreview();
     });
   }
   const observer = new MutationObserver(updatePreview);
@@ -332,6 +367,7 @@
   }
   observer.observe(search, {attributes: true, attributeFilter: ["class"]});
   observer.observe(document.documentElement, {attributes: true, attributeFilter: ["lang"]});
+  observer.observe(byId("pattern-preset-save-toggle"), {attributes: true, attributeFilter: ["aria-expanded"]});
   const writeCopyFeedback = text => {
     if (typeof setLiveStatusText === "function") setLiveStatusText(feedback, text, { reannounce: Boolean(text) });
     else feedback.textContent = text;
@@ -363,9 +399,11 @@
         const trigger = expanded(view) ? view : more;
         showTools(null);
         trigger.focus();
-      } else if (expanded(advanced) && search.contains(event.target)) {
-        disclose(advanced, false);
-        advanced.focus();
+      } else if (search.contains(event.target) && mode() === "pattern") {
+        const trigger = patternTools.find(expanded);
+        if (!trigger) return;
+        showPatternPanel(null);
+        trigger.focus();
       } else return;
       event.preventDefault();
       return;
@@ -391,10 +429,7 @@
       event.preventDefault();
       const index = cards.indexOf(event.target.closest(".card"));
       const next = cards[Math.max(0, Math.min(cards.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))];
-      if (next === document.activeElement) return;
-      next.tabIndex = -1;
-      next.addEventListener("blur", () => next.removeAttribute("tabindex"), { once: true });
-      next.focus();
+      focusResultCard(next);
     } else if (event.altKey && ["+", "=", "-"].includes(event.key) && panels.children.length) {
       event.preventDefault();
       const size = byId("reading-size");

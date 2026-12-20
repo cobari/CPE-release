@@ -71,6 +71,8 @@ class Item:
     glyphs: int
     # True when CPE cut the snippet at MAX_SNIPPET; the window labels the cut.
     truncated: bool = False
+    # Only image placeholders visible after clipping interrupt the source text.
+    glyph_offsets: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -84,16 +86,20 @@ def _clean(raw: str) -> str:
     return html.unescape(strip_html_tags(raw)).strip()
 
 
-def _snippet(raw: str) -> tuple[str, int, bool]:
-    """Snippet text, with image-only glyphs kept as an explicit placeholder."""
+def _snippet(raw: str) -> tuple[str, int, bool, tuple[int, ...]]:
+    """Keep image positions distinct from literal squares in the excerpt."""
+    # Strict UTF-8 decoding and HTML entity expansion cannot produce a lone
+    # surrogate. Replace it with the display square before returning the text.
+    marker = "\ud800"
     replaced, glyphs = replace_html_tag(
-        raw, "img", "□", allow_closing=False, ignore_case=True
+        raw, "img", marker, allow_closing=False, ignore_case=True
     )
     value = _clean(replaced)
     truncated = len(value) > MAX_SNIPPET
     if truncated:
         value = value[: MAX_SNIPPET - 1] + "…"
-    return value, glyphs, truncated
+    offsets = tuple(i for i, char in enumerate(value) if char == marker)
+    return value.replace(marker, "□"), glyphs, truncated, offsets
 
 
 def _detail_url(raw: str) -> str | None:
@@ -182,7 +188,7 @@ def parse(raw: bytes) -> Fetched:
         if url in seen:
             raise SatError("search_layout")
         seen.add(url)
-        snippet, glyphs, truncated = _snippet(excerpt)
+        snippet, glyphs, truncated, glyph_offsets = _snippet(excerpt)
         if not snippet:
             raise SatError("search_layout")
         items.append(
@@ -195,6 +201,7 @@ def parse(raw: bytes) -> Fetched:
                 _count(match.group("hits")),
                 glyphs,
                 truncated,
+                glyph_offsets,
             )
         )
     if len(items) > PAGE_ITEMS or not items or len(items) > total:

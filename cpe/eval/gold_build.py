@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import csv
 import json
 import os
@@ -191,22 +192,27 @@ def _occurrence(
         raise ValueError(
             "fixed elements must be non-empty with positive occurrence numbers"
         )
-    position = -1
+    start_at = 0
     while True:
-        position = text.find(literal, position + 1)
+        position = text.find(literal, start_at)
         if position < 0:
             raise ValueError(
                 f"fixed element occurrence {ordinal} is missing from the sentence"
             )
         end = position + len(literal)
-        if any(
-            start < absolute_start + end and stop > absolute_start + position
-            for start, stop, _ in hidden
-        ):
-            continue
+        if hidden:
+            # note_spans returns ordered, disjoint source ranges. Only the first
+            # note ending after the hit starts needs an overlap check.
+            index = bisect.bisect_right(
+                hidden, absolute_start + position, key=lambda span: span[1]
+            )
+            if index < len(hidden) and hidden[index][0] < absolute_start + end:
+                start_at = hidden[index][1] - absolute_start
+                continue
         count -= 1
         if count == 0:
             return [position, end]
+        start_at = position + 1
 
 
 def _usage(

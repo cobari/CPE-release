@@ -28,6 +28,7 @@ import difflib
 import hashlib
 import json
 import re
+import tempfile
 import zipfile
 from collections import Counter
 from collections.abc import Iterable
@@ -37,6 +38,7 @@ from typing import Any
 
 from cpe.cancellation import Checkpoint
 from cpe.local.releases import (
+    _READ_CHUNK,
     MAX_MEMBER_BYTES,
     MAX_STANDALONE_BYTES,
     ZIP_READ_ERRORS,
@@ -54,6 +56,7 @@ _DOCUMENT = "word/document.xml"
 # A Word file packs the document with images; only the document member is read,
 # so the file itself may be larger than one release member.
 MAX_DOCX_BYTES = 8 * MAX_STANDALONE_BYTES
+_SNAPSHOT_MEMORY = 8 * 1024 * 1024
 
 # Hanyang private-use old Hangul (the code points Hangul word processors and the
 # Hanyang fonts use for archaic syllables and jamo). Any other private-use code
@@ -763,37 +766,56 @@ def _end_sentence(text: str, halfwidth: bool) -> str:
     return text + "。"
 
 
-def read_document(path: Path, *, checkpoint: Checkpoint = None) -> bytes:
-    """The document part of a Word file, read within the release size limits."""
+def _document_snapshot(path: Path, checkpoint: Checkpoint) -> tuple[bytes, str]:
+    """Extract the XML from the same bounded archive bytes recorded in the report."""
     try:
         if path.stat().st_size > MAX_DOCX_BYTES:
             raise ReleaseError("release_large")
-        with zipfile.ZipFile(path) as archive:
-            members = archive.infolist()
-            _check_duplicate_members(members)
-            info = next((item for item in members if item.filename == _DOCUMENT), None)
-            if info is None:
-                raise ReleaseError("word_unreadable")
-            return read_zip_member(
-                archive,
-                info,
-                max_bytes=MAX_MEMBER_BYTES,
-                total_remaining=MAX_MEMBER_BYTES,
-                checkpoint=checkpoint,
-            )
+        # A save during conversion can replace the path or change an open file.
+        # Spooling keeps large image-heavy packages out of memory.
+        with tempfile.SpooledTemporaryFile(max_size=_SNAPSHOT_MEMORY) as snapshot:
+            digest = hashlib.sha256()
+            remaining = MAX_DOCX_BYTES
+            with path.open("rb") as source:
+                while True:
+                    if checkpoint:
+                        checkpoint()
+                    chunk = source.read(min(_READ_CHUNK, remaining + 1))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                    if remaining < 0:
+                        raise ReleaseError("release_large")
+                    digest.update(chunk)
+                    snapshot.write(chunk)
+            snapshot.seek(0)
+            with zipfile.ZipFile(snapshot) as archive:
+                members = archive.infolist()
+                _check_duplicate_members(members)
+                info = next((m for m in members if m.filename == _DOCUMENT), None)
+                if info is None:
+                    raise ReleaseError("word_unreadable")
+                document = read_zip_member(
+                    archive,
+                    info,
+                    max_bytes=MAX_MEMBER_BYTES,
+                    total_remaining=MAX_MEMBER_BYTES,
+                    checkpoint=checkpoint,
+                )
+            return document, digest.hexdigest()
     except ZIP_READ_ERRORS:
-        # A read failure is the chosen file's fault; OSError raised later while
-        # saving stays a write failure for the caller.
+        # Saving the converted book has its own write error path.
         raise ReleaseError("word_unreadable") from None
+
+
+def read_document(path: Path, *, checkpoint: Checkpoint = None) -> bytes:
+    """The document part of a Word file, read within the release size limits."""
+    document, _ = _document_snapshot(path, checkpoint)
+    return document
 
 
 def convert(path: Path, *, checkpoint: Checkpoint = None) -> Book:
-    document = read_document(path, checkpoint=checkpoint)
-    try:
-        with path.open("rb") as stream:
-            sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
-    except OSError:
-        raise ReleaseError("word_unreadable") from None
+    document, sha256 = _document_snapshot(path, checkpoint)
     book = Book(
         title=path.stem,
         file_name=path.name,

@@ -24,6 +24,7 @@ from typing import Any, NamedTuple
 
 from cpe.cancellation import Checkpoint
 from cpe.export import csv_out, jsonl
+from cpe.export.deferred import DeferredOccurrenceRecord, DeferredResultRecord
 from cpe.itkc.query import QueryError
 from cpe.itkc.query import parse as parse_query
 from cpe.local.literal_index import LiteralIndex
@@ -33,6 +34,7 @@ from cpe.local.search import (
     candidate_term_groups,
     normalize_query,
     occurrence_display,
+    reference_segments,
     search_text,
 )
 from cpe.local.txt import (
@@ -341,6 +343,7 @@ STATE_BUDGET = "state_budget"
 RESULT_BUDGET = "result_budget"
 SKIPS_NEARER = "skips_nearer"
 CROSSES_CLAUSE = "crosses_clause"
+CLASSIFICATION_UNREVIEWED = "classification_unreviewed"
 
 _BUDGET_REASON_CODES = {
     "state_budget": STATE_BUDGET,
@@ -425,7 +428,8 @@ class Text:
         source = self.local.source
         return source if source.startswith(("https://", "http://")) else ""
 
-    def matcher_input(self, settings: Settings | None = None) -> TextInput:
+    @cached_property
+    def _matcher_input(self) -> TextInput:
         local = self.local
         result = TextInput(
             local.text_id,
@@ -437,12 +441,23 @@ class Text:
             local.full_stop,
             local.halfwidth_punctuation,
         )
-        if settings is not None:
-            delimiters = sentence_delimiters(
-                settings, local.full_stop, local.halfwidth_punctuation
-            )
-            result._segments[delimiters] = self.view.sentences
+        # The view was split with this snapshot's settings. A caller using
+        # different delimiters must retrieve a separate split from TextInput.
+        delimiters = sentence_delimiters(
+            self.settings, local.full_stop, local.halfwidth_punctuation
+        )
+        view = self.view
+        result.reuse_segments(delimiters, view.sentences, view.starts)
         return result
+
+    def matcher_input(self, settings: Settings | None = None) -> TextInput:
+        """Reuse segment metadata, keeping match state local to each search."""
+        if (
+            settings is not None
+            and settings.normalization != self.settings.normalization
+        ):
+            return Text(self.local, settings, self.era)._matcher_input
+        return self._matcher_input
 
 
 class Library:
@@ -692,21 +707,18 @@ class Library:
                         manifest_bytes, parsed_manifest_fp = (
                             _read_optional_bytes_with_stat(manifest_path(file))
                         )
-                        file_sha = hashlib.sha256(raw_bytes).hexdigest()
                         manifest_sha = (
                             None
                             if manifest_bytes is None
                             else hashlib.sha256(manifest_bytes).hexdigest()
                         )
-                        local_texts = [
-                            parse_text_bytes(
-                                file,
-                                raw_bytes,
-                                parse_manifest_bytes(
-                                    manifest_path(file), manifest_bytes
-                                ),
-                            )
-                        ]
+                        parsed_text = parse_text_bytes(
+                            file,
+                            raw_bytes,
+                            parse_manifest_bytes(manifest_path(file), manifest_bytes),
+                        )
+                        file_sha = parsed_text.sha256
+                        local_texts = [parsed_text]
                         del raw_bytes
                     built: list[Text] = []
                     for local in local_texts:
@@ -960,7 +972,9 @@ def text_from(
     if local.text_type != "original":
         # Spec 3.6: only original text is matched in MVP.
         raise InputError(f"{local.path}: text_type {local.text_type!r} not matched")
-    if era is None and (local.era or local.year is not None):
+    if era is None and (
+        local.era or local.year is not None or local.year_end is not None
+    ):
         # A local text's era comes from its manifest (docs/spec/m0-spec.md 7.1).
         era = {
             "kind": "manifest",
@@ -986,8 +1000,12 @@ def search_pair(
     *,
     checkpoint: Checkpoint = None,
     include_records: bool = False,
+    defer_records: bool = False,
+    references_only: bool = False,
 ) -> dict[str, Any]:
     """Two-box search (spec 14.1): FIRST {A} SECOND {B}, FIRST always first."""
+    if references_only and include_records:
+        raise ValueError("References exclude canonical records")
     first, second = first.strip(), second.strip()
     if not first or not second:
         return {"error": "empty"}
@@ -1007,14 +1025,78 @@ def search_pair(
             inputs, [spec], prepared, library.settings, checkpoint
         ):
             text = candidates[index]
-            for row in _pair_rows(
-                text, results, library.settings, seconds, checkpoint, include_records
-            ):
+            if references_only:
+                rows = pattern_references(
+                    text, results, library.settings, {spec.id: seconds}, checkpoint
+                )
+            else:
+                rows = _pair_rows(
+                    text,
+                    results,
+                    library.settings,
+                    seconds,
+                    checkpoint,
+                    include_records,
+                    defer_records=defer_records,
+                )
+            for row in rows:
                 (less if row["reasons"] else likely).append(row)
             del results
     except PatternFileError:
         return {"error": "bad_box"}
     return {"mode": "pair", "likely": likely, "less": less}
+
+
+def pattern_reasons(
+    result: Result,
+    text: Text,
+    seconds: set[str] | None,
+    marks: frozenset[str],
+) -> list[str]:
+    """Use the same classification for displayed and reference-only rows."""
+    reasons = []
+    if result.kind == ADJACENT:
+        reasons.append(ADJACENT)
+    elif result.kind == INDETERMINATE:
+        reasons.append(indeterminate_reason_code(result))
+    # Only pair-like patterns have one internal slot to which both checks apply.
+    if seconds is None:
+        reasons.append(CLASSIFICATION_UNREVIEWED)
+    elif result.slots:
+        slot = result.slots[0]
+        a_norm = text.normalized.text[slot.start : slot.end]
+        if any(literal in a_norm for literal in seconds):
+            reasons.append(SKIPS_NEARER)
+        if any(mark in a_norm for mark in marks):
+            reasons.append(CROSSES_CLAUSE)
+    return reasons
+
+
+def pattern_references(
+    text: Text,
+    results: list[Result],
+    settings: Settings,
+    spec_seconds: dict[str, set[str]],
+    checkpoint: Checkpoint,
+) -> Iterator[dict[str, Any]]:
+    """Skip context, highlights and slot strings when a host withholds them."""
+    marks = clause_delimiters(
+        settings, text.local.punctuation, text.local.halfwidth_punctuation
+    )
+    for result in results:
+        if checkpoint:
+            checkpoint()
+        yield {
+            "id": result.result_id,
+            "text_id": result.text_id,
+            "title": text.title,
+            "link": text.link,
+            "era": text.era,
+            "kind": result.kind,
+            "reasons": pattern_reasons(
+                result, text, spec_seconds.get(result.pattern_id), marks
+            ),
+        }
 
 
 def _pair_rows(
@@ -1024,6 +1106,8 @@ def _pair_rows(
     seconds: set[str],
     checkpoint: Checkpoint,
     include_records: bool,
+    *,
+    defer_records: bool = False,
 ) -> Iterator[dict[str, Any]]:
     """Share highlights and rendered context only within the current text."""
     paired: dict[tuple[int, int], set[tuple[int, int]]] = {}
@@ -1053,7 +1137,11 @@ def _pair_rows(
             rendered[key] = (
                 before,
                 csv_out.segment_display(
-                    result, view.reference, paired_sets[key], view.hidden
+                    result,
+                    view.reference,
+                    paired_sets[key],
+                    view.hidden,
+                    paired_includes_fixed=True,
                 ),
                 after,
                 edges,
@@ -1067,7 +1155,11 @@ def _pair_rows(
             rendered=rendered[key],
         )
         if include_records:
-            row["record"] = jsonl.to_record(result)
+            row["record"] = (
+                DeferredResultRecord(result)
+                if defer_records
+                else jsonl.to_record(result)
+            )
         yield row
 
 
@@ -1094,22 +1186,13 @@ def _pair_row(
         )
     else:
         before, segment_shown, after, edges = rendered
-    reasons = []
-    if result.kind == ADJACENT:
-        reasons.append(ADJACENT)
-    elif result.kind == INDETERMINATE:
-        reasons.append(indeterminate_reason_code(result))
+    reasons = pattern_reasons(result, text, seconds, marks)
     a_shown = ""
     if result.slots:
         slot = result.slots[0]
         a_shown = csv_out.shown(
             view.reference, slot.src.start, slot.src.end, view.hidden
         )
-        a_norm = text.normalized.text[slot.start : slot.end]
-        if any(literal in a_norm for literal in seconds):
-            reasons.append(SKIPS_NEARER)
-        if any(mark in a_norm for mark in marks):
-            reasons.append(CROSSES_CLAUSE)
     b_shown: list[str] = []
     if result.open_slot is not None:
         b = result.open_slot.b_start.src
@@ -1142,8 +1225,12 @@ def search_words(
     *,
     checkpoint: Checkpoint = None,
     include_records: bool = False,
+    defer_records: bool = False,
+    references_only: bool = False,
 ) -> dict[str, Any]:
     """One-box word search (spec 14.2): every sentence that satisfies the query."""
+    if references_only and include_records:
+        raise ValueError("References exclude canonical records")
     query = query.strip()
     if not query:
         return {"error": "empty"}
@@ -1162,47 +1249,73 @@ def search_words(
             title = text.title
             link = text.link
             era = text.era
-            for record in search_text(
-                tree,
-                query,
-                text.local,
-                text.normalized,
-                library.settings,
-                "sentence",
-                checkpoint=checkpoint,
-                segments=view.sentences,
-                segment_starts=view.starts,
-                display_only=not include_records,
-            ):
+            records: Iterable[
+                DisplayOccurrence | DeferredOccurrenceRecord | dict[str, Any] | None
+            ]
+            if references_only:
+                records = (
+                    None
+                    for _ in reference_segments(
+                        tree,
+                        text.normalized,
+                        view.sentences,
+                        checkpoint=checkpoint,
+                        segment_starts=view.starts,
+                    )
+                )
+            else:
+                records = search_text(
+                    tree,
+                    query,
+                    text.local,
+                    text.normalized,
+                    library.settings,
+                    "sentence",
+                    checkpoint=checkpoint,
+                    segments=view.sentences,
+                    segment_starts=view.starts,
+                    display_only=not include_records,
+                    defer_records=include_records and defer_records,
+                )
+            for record in records:
                 result_id = f"r{len(rows) + 1:06d}"
-                before, segment_shown, after, edges = occurrence_display(record, view)
-                if isinstance(record, DisplayOccurrence):
-                    text_id = record.text_id
-                    boundary_start = record.boundary_start
-                    boundary_end = record.boundary_end
-                else:
-                    record["result_id"] = result_id
-                    text_id = record["text_id"]
-                    seg_info = record["segment"]
-                    boundary_start = seg_info["boundary_start"]
-                    boundary_end = seg_info["boundary_end"]
                 row: dict[str, Any] = {
                     "id": result_id,
-                    "text_id": text_id,
+                    "text_id": text.local.text_id,
                     "title": title,
                     "link": link,
                     "era": era,
                     "kind": "occurrence",
-                    "before": before,
-                    "segment": segment_shown,
-                    "after": after,
-                    "edges": edge_flags(edges, boundary_start, boundary_end),
-                    "a": "",
-                    "b": [],
-                    "reasons": [],
                 }
+                stored_record: Any = None
+                if record is not None:
+                    if isinstance(record, DisplayOccurrence):
+                        boundary_start = record.boundary_start
+                        boundary_end = record.boundary_end
+                    elif isinstance(record, DeferredOccurrenceRecord):
+                        boundary_start = record.boundary_start
+                        boundary_end = record.boundary_end
+                        stored_record = record.with_result_id(result_id)
+                    else:
+                        record["result_id"] = result_id
+                        seg_info = record["segment"]
+                        boundary_start = seg_info["boundary_start"]
+                        boundary_end = seg_info["boundary_end"]
+                        stored_record = record
+                    before, segment_shown, after, edges = occurrence_display(
+                        record, view
+                    )
+                    row.update(
+                        before=before,
+                        segment=segment_shown,
+                        after=after,
+                        edges=edge_flags(edges, boundary_start, boundary_end),
+                        a="",
+                        b=[],
+                    )
+                row["reasons"] = []
                 if include_records:
-                    row["record"] = record
+                    row["record"] = stored_record
                 rows.append(row)
     except QueryError:
         return {"error": "query_limit"}

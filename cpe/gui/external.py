@@ -22,6 +22,7 @@ SHIPS_DATABASES: dict[str, tuple[str, str | None, str]] = {
     "nanbokucho": (SHIPS_BASE + "/w29/search", "代表表示", "200"),
 }
 ENGISHIKI_SEARCH = "https://khirin-t.rekihaku.ac.jp/engishiki/search"
+JICHENG_SEARCH = "https://jicheng.tw/tcm/book/search.html"
 
 
 def _literal_keyword(
@@ -125,4 +126,24 @@ def search_engishiki(request: dict[str, Any]) -> dict[str, Any]:
         "less": [],
         "source": {"name": "engishiki", "phrase": query, "external_only": True},
         "external_search_url": ENGISHIKI_SEARCH + "?" + params,
+    }
+
+
+def search_jicheng(request: dict[str, Any]) -> dict[str, Any]:
+    """Fill the Jicheng form without selecting books or starting a search."""
+    query, error = _literal_keyword(request, "jicheng_query")
+    if error:
+        return {"error": error}
+    assert query is not None
+    if not query.isalnum():
+        return {"error": "jicheng_query"}
+    # The fragment can also set persistent preferences and trigger full-book
+    # downloads. Only the initial keyword belongs in a discovery link.
+    fragment = urllib.parse.urlencode({"_keyword": query})
+    return {
+        "mode": "words",
+        "likely": [],
+        "less": [],
+        "source": {"name": "jicheng", "phrase": query, "external_only": True},
+        "external_search_url": JICHENG_SEARCH + "#?" + fragment,
     }

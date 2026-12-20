@@ -9,10 +9,11 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from typing import Any
 
 from cpe.cancellation import Checkpoint
+from cpe.match import placement
 from cpe.match import segment as seg
 from cpe.match.dsl import Fixed, Gap, Pattern, Slot
 from cpe.match.pattern_file import (
@@ -30,9 +31,10 @@ from cpe.match.result import (
     Representative,
     Result,
     SlotHit,
+    mapped_boundaries,
 )
 from cpe.normalize.options import NormalizationError, Options
-from cpe.normalize.text import NormalizedText, SourceSpan
+from cpe.normalize.text import NormalizedText, RunSpanCursor, SourceSpan
 
 KIND_ORDER = {"matched": 0, "adjacent": 1, "indeterminate": 2}
 
@@ -74,6 +76,26 @@ class Settings:
 
 
 @dataclass(frozen=True)
+class _SegmentIndex:
+    segments: tuple[seg.Segment, ...]
+    starts: tuple[int, ...]
+
+    @cached_property
+    def lengths(self) -> tuple[float, int]:
+        # Publish both values together. Concurrent searches can ask for the
+        # maximum as soon as the mean is visible.
+        if not self.segments:
+            return 0.0, 0
+        total = maximum = 0
+        for item in self.segments:
+            length = item.end - item.start
+            total += length
+            if length > maximum:
+                maximum = length
+        return total / len(self.segments), maximum
+
+
+@dataclass(frozen=True)
 class TextInput:
     text_id: str
     normalized: NormalizedText
@@ -90,51 +112,24 @@ class TextInput:
     # Whether halfwidth . ? ! , ; : are punctuation in this text (spec 3.9).
     halfwidth: bool = False
 
-    _segments: dict[frozenset[str], tuple[seg.Segment, ...]] = field(
-        default_factory=dict, compare=False, repr=False, hash=False
+    # A replacement can change the text or its edge policy. Keep cached
+    # segmentation out of the constructor so dataclasses.replace drops it.
+    _indexes: dict[frozenset[str], _SegmentIndex] = field(
+        default_factory=dict, init=False, compare=False, repr=False, hash=False
     )
 
-    _segment_starts: dict[frozenset[str], tuple[int, ...]] = field(
-        default_factory=dict, compare=False, repr=False, hash=False
-    )
+    def reuse_segments(
+        self,
+        delimiters: frozenset[str],
+        segments: tuple[seg.Segment, ...],
+        starts: tuple[int, ...],
+    ) -> None:
+        """Seed a split made from this exact normalized text and edge policy."""
+        self._indexes.setdefault(delimiters, _SegmentIndex(segments, starts))
 
-    _segment_means: dict[frozenset[str], float] = field(
-        default_factory=dict, compare=False, repr=False, hash=False
-    )
-
-    _segment_maxes: dict[frozenset[str], int] = field(
-        default_factory=dict, compare=False, repr=False, hash=False
-    )
-
-    def _ensure_segment_stats(self, delimiters: frozenset[str]) -> None:
-        if delimiters in self._segment_means:
-            return
-        segments = self.segments(delimiters)
-        if not segments:
-            self._segment_means[delimiters] = 0
-            self._segment_maxes[delimiters] = 0
-            return
-        total = 0
-        maximum = 0
-        for item in segments:
-            length = item.end - item.start
-            total += length
-            if length > maximum:
-                maximum = length
-        self._segment_means[delimiters] = total / len(segments)
-        self._segment_maxes[delimiters] = maximum
-
-    def mean_segment_length(self, delimiters: frozenset[str]) -> float:
-        self._ensure_segment_stats(delimiters)
-        return self._segment_means[delimiters]
-
-    def max_segment_length(self, delimiters: frozenset[str]) -> int:
-        self._ensure_segment_stats(delimiters)
-        return self._segment_maxes[delimiters]
-
-    def segments(self, delimiters: frozenset[str]) -> tuple[seg.Segment, ...]:
-        """Reuse segmentation only within this unchanged text and edge policy."""
-        if delimiters not in self._segments:
+    def _index(self, delimiters: frozenset[str]) -> _SegmentIndex:
+        index = self._indexes.get(delimiters)
+        if index is None:
             split = tuple(
                 seg.split(
                     self.normalized.text,
@@ -143,18 +138,23 @@ class TextInput:
                     self.boundary_end,
                 )
             )
-            self._segments[delimiters] = split
-            self._segment_starts[delimiters] = tuple(item.start for item in split)
-        return self._segments[delimiters]
+            index = self._indexes.setdefault(
+                delimiters, _SegmentIndex(split, tuple(item.start for item in split))
+            )
+        return index
+
+    def mean_segment_length(self, delimiters: frozenset[str]) -> float:
+        return self._index(delimiters).lengths[0]
+
+    def max_segment_length(self, delimiters: frozenset[str]) -> int:
+        return self._index(delimiters).lengths[1]
+
+    def segments(self, delimiters: frozenset[str]) -> tuple[seg.Segment, ...]:
+        return self._index(delimiters).segments
 
     def segment_starts(self, delimiters: frozenset[str]) -> tuple[int, ...]:
         """Cached parallel start offsets matching `self.segments(delimiters)`."""
-        if delimiters not in self._segment_starts:
-            segments = self.segments(delimiters)
-            self._segment_starts.setdefault(
-                delimiters, tuple(item.start for item in segments)
-            )
-        return self._segment_starts[delimiters]
+        return self._index(delimiters).starts
 
 
 class _BudgetExceeded(Exception):
@@ -257,6 +257,21 @@ class PreparedPattern:
     has_clause_rule: bool = False
     has_connective_rule: bool = False
     has_particle_rule: bool = False
+
+    @cached_property
+    def native_plan(self) -> placement.Plan | None:
+        try:
+            return placement.compile_plan(self)
+        except UnicodeEncodeError:
+            # A custom variant table can contain Python-only code points.
+            return None
+
+    def __getstate__(self) -> dict[str, Any]:
+        # A receiving process may use a different backend. A compiled plan
+        # belongs only to the process that first matched with this pattern.
+        state = vars(self).copy()
+        state.pop("native_plan", None)
+        return state
 
 
 def prepare_pattern(spec: PatternSpec, options: Options) -> PreparedPattern:
@@ -571,25 +586,31 @@ def match_text(
     matcher = _Matcher(spec, prepared, text, settings, long_warning)
     matcher.checkpoint = checkpoint
     check_per_segment = num_fixed > 1 and (is_window or prefilter_depth < num_fixed - 1)
-    results: list[Result] = []
-    for segment, first_start in segment_items:
-        if checkpoint:
-            checkpoint()
-        if check_per_segment and not _segment_can_match(
-            norm.text,
-            pattern,
-            prepared,
-            segment,
-            settings.state_limit,
-            window=is_window,
-        ):
-            continue
-        if first_start is None:
-            results.extend(matcher.search(segment, prepared.branches))
-        else:
+
+    def eligible() -> Iterator[tuple[seg.Segment, int | None]]:
+        for segment, first_start in segment_items:
+            if checkpoint:
+                checkpoint()
+            if check_per_segment and not _segment_can_match(
+                norm.text,
+                pattern,
+                prepared,
+                segment,
+                settings.state_limit,
+                window=is_window,
+            ):
+                continue
+            yield segment, first_start
+
+    plan = prepared.native_plan
+    if plan is None:
+        results = []
+        for segment, first_start in eligible():
             results.extend(
                 matcher.search(segment, prepared.branches, first_start=first_start)
             )
+    else:
+        results = matcher.native_results(plan, eligible())
     _set_alt_counts(results)
     return results
 
@@ -861,8 +882,80 @@ class _Matcher:
         self.barriers = self.norm.sorted_barriers
         self.has_barriers = bool(self.barriers)
         self.all_exact = self.norm.all_boundaries_exact
+        self._cursor = (
+            RunSpanCursor(self.norm._run_spans)
+            if self.norm._run_spans is not None
+            else None
+        )
         self.long_warning = long_warning
         self.canonical = prepared.canonical
+
+    def _src_start(self, position: int) -> int:
+        if self._cursor is not None:
+            return self._cursor.src_start(position)
+        return self.norm.src_start(position)
+
+    def _src_end(self, position: int) -> int:
+        if self._cursor is not None:
+            return self._cursor.src_end(position)
+        return self.norm.src_end(position)
+
+    def _src_span(self, start: int, end: int) -> SourceSpan:
+        if self._cursor is not None:
+            return self._cursor.src_span(start, end)
+        return self.norm.src_span(start, end)
+
+    def native_results(
+        self, plan: placement.Plan, segments: Iterable[placement.Candidate]
+    ) -> list[Result]:
+        results: list[Result] = []
+        branches = self.prepared.branches
+        options = [fixed.options for fixed in self.pattern.fixed]
+        slot = self.pattern.open_slot
+        for (segment, first), outcome in placement.scan(
+            plan,
+            segments,
+            self.norm,
+            self.settings,
+            self.prepared,
+            self.checkpoint,
+            self.clauses,
+        ):
+            if outcome is None:
+                results.extend(self.search(segment, branches, first_start=first))
+                continue
+            stop, rows = outcome
+            if not rows and not stop:
+                continue
+            search = _Search(segment, branches[0])
+            if stop:
+                results.append(self._interruption(search, stop))
+                continue
+            for index, hits, upper, observed, incomplete, proposals in rows:
+                branch = branches[index]
+                placed = [(pos, options[i][alt]) for i, (pos, alt) in enumerate(hits)]
+                tail = None
+                if slot is not None and not incomplete:
+                    last, literal = placed[-1]
+                    start = last + len(literal)
+                    tail = search.open_hits.get(start)
+                    if tail is None:
+                        ends = range(start + slot.min, upper + 1)
+                        tail = self._open_slot_hit(
+                            start, ends, observed, segment, proposals
+                        )
+                        search.open_hits[start] = tail
+                results.append(
+                    self._result(
+                        "indeterminate" if incomplete else branch.kind,
+                        search,
+                        placed,
+                        branch,
+                        tail,
+                        "empty_tail_truncated" if incomplete else None,
+                    )
+                )
+        return results
 
     def search(
         self,
@@ -1231,52 +1324,78 @@ class _Matcher:
         return range(b + open_slot.min, upper + 1), observed, could_extend
 
     def _open_slot_hit(
-        self, b: int, ends: range, observed: int, segment: seg.Segment
+        self,
+        b: int,
+        ends: range,
+        observed: int,
+        segment: seg.Segment,
+        proposals: placement.Proposals | None = None,
     ) -> OpenSlotHit:
         open_slot = self.pattern.open_slot
         assert open_slot is not None
         norm = self.norm
-        representatives = tuple(
-            Representative(self._end(e), selected_by, rules)
-            for e, selected_by, rules in _representatives(
-                norm.text,
-                b,
-                ends,
-                segment.end,
-                self.prepared,
-                self.clauses,
-                clause_re=self.clause_re,
-            )
-        )
         b_start = Boundary(
-            b, norm.src_start(b), True if self.all_exact else norm.is_exact(b)
+            b, self._src_start(b), True if self.all_exact else norm.is_exact(b)
+        )
+        # An empty observable range maps like b_start (spec 1.7 "Roles").
+        # Mapping it as an end could put it before b_start in the source.
+        observed_end = b_start if observed == b else self._end(observed)
+        if proposals is None:
+            representatives = tuple(
+                Representative(
+                    observed_end if e == observed else self._end(e), selected_by, rules
+                )
+                for e, selected_by, rules in _representatives(
+                    norm.text,
+                    b,
+                    ends,
+                    segment.end,
+                    self.prepared,
+                    self.clauses,
+                    clause_re=self.clause_re,
+                )
+            )
+        else:
+            names, masks = placement.rule_labels(self.prepared.heuristics.order)
+            representatives = tuple(
+                Representative(
+                    observed_end if e == observed else self._end(e),
+                    names[selected],
+                    masks[mask],
+                )
+                for e, selected, mask in proposals
+            )
+        # The sole possible end is always selected, at least by max_end.
+        endpoints = (
+            (representatives[0].end,) if len(ends) == 1 else self._endpoints(ends)
         )
         return OpenSlotHit(
             name=open_slot.name,
             b_start=b_start,
-            ends=self._endpoints(ends),
-            # An empty observable range maps like b_start (spec 1.7 "Roles"):
-            # mapping it as an end could put it before b_start in the source.
-            observed_end=b_start if observed == b else self._end(observed),
+            ends=endpoints,
+            observed_end=observed_end,
             truncated=segment.boundary_end == "truncated" and observed == segment.end,
             representatives=representatives,
         )
 
-    def _endpoints(self, ends: range) -> BoundaryRange | tuple[Boundary, ...]:
-        norm = self.norm
+    def _endpoints(self, ends: range) -> Sequence[Boundary]:
         if len(ends) > 1 and ends[0] > 0 and self.all_exact:
             # In strictly increasing unit spans, equal outer deltas prove
             # that no deletion separates any two candidate endpoints.
-            offset = norm.src_end(ends[0]) - ends[0]
-            if norm.src_end(ends[-1]) - ends[-1] == offset:
+            offset = self._src_end(ends[0]) - ends[0]
+            if self._src_end(ends[-1]) - ends[-1] == offset:
                 return BoundaryRange(ends, offset)
+        if len(ends) >= 16:
+            mapped = mapped_boundaries(self.norm, ends)
+            if mapped is not None:
+                return mapped
         return tuple(self._end(e) for e in ends)
 
     def _end(self, position: int) -> Boundary:
         norm = self.norm
         return Boundary(
             position,
-            norm.src_end(position),
+            self._src_end(position),
             True if self.all_exact else norm.is_exact(position),
         )
 
@@ -1296,7 +1415,7 @@ class _Matcher:
             for p, literal in placed:
                 end = p + len(literal)
                 fixed_list.append(
-                    FixedHit(literal, p, end, norm.src_span(p, end), _EXACT_PAIR)
+                    FixedHit(literal, p, end, self._src_span(p, end), _EXACT_PAIR)
                 )
         else:
             for p, literal in placed:
@@ -1306,7 +1425,7 @@ class _Matcher:
                         literal,
                         p,
                         end,
-                        norm.src_span(p, end),
+                        self._src_span(p, end),
                         (norm.is_exact(p), norm.is_exact(end)),
                     )
                 )
@@ -1333,7 +1452,7 @@ class _Matcher:
                         element.name,
                         start,
                         end,
-                        norm.src_span(start, end),
+                        self._src_span(start, end),
                         _EXACT_PAIR
                         if all_exact
                         else (norm.is_exact(start), norm.is_exact(end)),
@@ -1370,7 +1489,7 @@ class _Matcher:
             segment_src = (
                 search.segment_src
                 if search.segment_src is not None
-                else self.norm.src_span(segment.start, segment.end)
+                else self._src_span(segment.start, segment.end)
             )
             search.segment_src = segment_src
             # Recorded edges stay factual; grading uses lowered edges (spec 3.5).

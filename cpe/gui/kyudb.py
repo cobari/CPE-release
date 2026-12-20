@@ -1,4 +1,4 @@
-"""Present Kyujanggak historical-document references without evidence grades."""
+"""Present references from one Kyujanggak collection without evidence grades."""
 
 from __future__ import annotations
 
@@ -6,9 +6,20 @@ from collections.abc import Callable
 from typing import Any
 
 from cpe.cyberseodang.adapter import mark_occurrences
-from cpe.gui.search_support import recorded_year, single_term
+from cpe.gui.search_support import (
+    recorded_year,
+    reference_row,
+    run_single_term_search,
+    single_term_response,
+)
 from cpe.gui.service import snippet_edges
-from cpe.kyudb.search import PAGE_ITEMS, KyudbCapReached, KyudbClient, KyudbError
+from cpe.kyudb.search import (
+    COLLECTIONS,
+    PAGE_ITEMS,
+    KyudbCapReached,
+    KyudbClient,
+    KyudbError,
+)
 
 
 def search_kyudb(
@@ -16,44 +27,50 @@ def search_kyudb(
     client: KyudbClient,
     checkpoint: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    query, error = single_term(request, "kyudb_query")
-    if error:
-        return {"error": error}
-    try:
-        fetched = client.search(query, checkpoint)
-    except KyudbCapReached:
-        return {"error": "source_cap"}
-    except KyudbError as error:
-        return {
-            "error": "kyudb_query" if str(error) == "search_query" else "source_failed"
-        }
-    if checkpoint:
-        checkpoint()
-    rows = [
+    collection = request.get("collection", "GMS")
+    if not isinstance(collection, str) or collection not in COLLECTIONS:
+        return {"error": "kyudb_collection"}
+    query, fetched, failure = run_single_term_search(
+        request,
+        "kyudb_query",
+        lambda term: client.search(term, checkpoint, collection=collection),
+        cap_error=KyudbCapReached,
+        source_error=KyudbError,
+        checkpoint=checkpoint,
+    )
+    if failure is not None:
+        return failure
+    assert fetched is not None
+    rows = []
+    for index, item in enumerate(fetched.items, 1):
+        # Preserve saved GMS identities. In the other groups the same book
+        # code can refer to several volumes or series.
+        text_id = f"kyudb:{item.book_id}"
+        citation = {f"kyudb_{key}": value for key, value in item.citation.items()}
+        citation["kyudb_collection"] = collection
+        if collection != "GMS":
+            text_id = f"kyudb:{collection}:{item.item_cd}:{item.book_id}:{item.vol_no}"
+            citation.update(kyudb_item_cd=item.item_cd, kyudb_volume=item.vol_no)
+        rows.append(
+            reference_row(
+                row_id=f"{text_id}:{index}",
+                text_id=text_id,
+                title=item.title,
+                link=item.url,
+                era=recorded_year(item.citation.get("date", "")),
+                segment=mark_occurrences(item.snippet, [query]),
+                edges=snippet_edges(item.truncated, marked=False),
+                citation=citation,
+            )
+        )
+    return single_term_response(
+        rows,
         {
-            "id": f"kyudb:{item.book_id}:{index}",
-            "text_id": f"kyudb:{item.book_id}",
-            "title": item.title,
-            "link": item.url,
-            "era": recorded_year(item.citation.get("date", "")),
-            "kind": "occurrence",
-            "before": "",
-            "after": "",
-            "segment": mark_occurrences(item.snippet, [query]),
-            **snippet_edges(item.truncated, marked=False),
-            "a": "",
-            "b": [],
-            "reasons": ["candidate_reference"],
-            "citation": {f"kyudb_{key}": value for key, value in item.citation.items()},
-        }
-        for index, item in enumerate(fetched.items, 1)
-    ]
-    return {
-        "mode": "words",
-        "likely": [],
-        "less": rows,
-        "source": {
             "name": "kyudb",
+            "collection": collection,
+            "item_codes": sorted(
+                {item.item_cd for item in fetched.items if item.item_cd}
+            ),
             "phrase": query,
             "items": len(rows),
             "total": fetched.total,
@@ -61,4 +78,5 @@ def search_kyudb(
             "first_page_only": True,
             "page_items": PAGE_ITEMS,
         },
-    }
+        bucket="less",
+    )

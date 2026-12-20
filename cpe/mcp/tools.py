@@ -13,6 +13,8 @@ from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field
 
 from cpe.gui.sort_scope import SortOrder
+from cpe.local.import_providers import PreviewProvider
+from cpe.mcp.disclosure import DisclosurePolicy
 from cpe.mcp.response import (
     RESPONSE_LIMIT,
     response_limit_error,
@@ -95,6 +97,35 @@ def _present_sources(
             "panel_metadata_omitted": True,
         }
     )
+
+
+def source_page(
+    sources: list[dict[str, Any]],
+    context: dict[str, Any],
+    policy: DisclosurePolicy,
+    compact: bool,
+    start: int,
+    page_size: int | None,
+) -> dict[str, Any]:
+    """Bound the projected window, including per-source grants and shared terms."""
+    limit = page_size or 100
+    projected: dict[str, Any] = {
+        "sources": [
+            {**source, "disclosure": policy.describe(source["id"], compact=compact)}
+            for source in sources[start : start + limit]
+        ],
+        "research_context": context,
+    }
+    if compact:
+        projected["disclosure_defaults"] = policy.disclosure_defaults()
+    if (
+        not start
+        and page_size is None
+        and len(sources) <= limit
+        and _size(projected) <= BUDGET
+    ):
+        return projected
+    return _page_items(projected, "sources", start, limit, BUDGET, len(sources), start)
 
 
 def page(
@@ -200,6 +231,7 @@ def register(
     *,
     present: Callable[[dict[str, Any]], CallToolResult] = _result,
     present_page: Callable[[dict[str, Any]], CallToolResult] | None = None,
+    present_compact: Callable[[dict[str, Any]], CallToolResult] | None = None,
 ) -> None:
     """Register the workspace tools.
 
@@ -209,6 +241,8 @@ def register(
     """
     if present_page is None:
         present_page = present
+    if present_compact is None:
+        present_compact = present
     read = ToolAnnotations(
         read_only_hint=True,
         destructive_hint=False,
@@ -222,7 +256,7 @@ def register(
         open_world_hint=False,
     )
     # Publishing a snapshot is not read-only: each call adds a new search_id and
-    # SearchService._publish may evict the least recently used retained
+    # SnapshotStore.publish may evict the least recently used retained
     # snapshot. No file or library changes.
     snapshot = mutate
     # commit writes reviewed units into the active library, report writes a
@@ -299,8 +333,9 @@ def register(
     ) -> CallToolResult:
         """Set up to four sources, provider filters, sorting or core normalization.
 
-        source_options uses historydb_site/historydb_item/nahf_item and
-        ships_database. Normalization
+        source_options replaces saved filters. Keys are historydb_site,
+        historydb_item, nahf_item, ships_database and kyudb_collection
+        (GMS, GDS, GAE or MGO, or an empty string to clear). Normalization
         uses existing variation_selectors/whitespace/line_breaks keep/delete,
         notes barrier/join, paired note/annotation markers and researcher-supplied
         variants {id,version,map}. Apply only researcher-selected rules; never
@@ -326,11 +361,12 @@ def register(
         catalog_id: str = "",
         refresh: bool = False,
     ) -> CallToolResult:
-        """Read DocuSky databases, HistoryDB items, or static NAHF and SHIPS choices.
+        """Read choices for DocuSky, HistoryDB, NAHF, SHIPS or Kyujanggak.
 
         Network catalogs require host source opt-in and use the persistent source
         client cap. start pages this returned catalog, not source search results.
         Pass a SHIPS item ID as options.ships_database when searching that source.
+        For kyudb pass one item ID as options.kyudb_collection. The default is GMS.
         """
         return await respond(
             await call(
@@ -355,6 +391,7 @@ def register(
         sort: Sort | None = None,
         page_size: PageSize = 20,
         sort_received: bool = False,
+        compact: bool = False,
     ) -> CallToolResult:
         """Search up to four selected local/online sources as separate result panels.
 
@@ -365,6 +402,7 @@ def register(
         (or error) and panel_metadata_omitted is true.
         Navigation-only SHIPS and Digital Engishiki panels have no claimed hit count.
         sort applies to each panel as in search_pattern; read each sort_scope.
+        compact=true shares repeated evidence descriptions within each panel.
         """
         default_sources, default_options, default_sort = await anyio.to_thread.run_sync(
             workspace.search_defaults
@@ -404,7 +442,10 @@ def register(
             for source, answer in zip(sources, answers, strict=True)
         ]
         return await anyio.to_thread.run_sync(
-            _present_sources, results, present, present_page
+            _present_sources,
+            results,
+            present,
+            present_compact if compact else present_page,
         )
 
     @server.tool(annotations=snapshot)
@@ -413,14 +454,16 @@ def register(
         sort: Sort = "source",
         page_size: PageSize = 20,
         sort_received: bool = False,
+        compact: bool = False,
     ) -> CallToolResult:
         """Create a separately paged source/era-sorted snapshot without re-searching.
 
         Online rows keep provider order unless sort_received=true sorts only the
         received sample; a CBETA/Sillok server order is never reversed locally.
+        compact=true shares repeated evidence descriptions in row_defaults.
         """
         return await anyio.to_thread.run_sync(
-            lambda: present_page(
+            lambda: (present_compact if compact else present_page)(
                 service.reorder(search_id, sort, page_size, sort_received)
             )
         )
@@ -449,17 +492,21 @@ def register(
         pattern_file: str = "",
         sort: Sort | None = None,
         page_size: PageSize = 20,
+        compact: bool = False,
     ) -> CallToolResult:
         """Search a local library using the existing full pattern DSL/TOML parser.
 
         Supply exactly one inline expression or a host-allowed pattern_file path.
+        For multi-pattern files, pattern_number is the one-based file order,
+        including entries with no hits, even when text is withheld.
         Patterns must come from the researcher, with research provenance; never
         invent classical examples or grammatical rules. Core evidence/positions
         are preserved in record. This is not a remote-provider DSL query.
+        compact=true shares repeated evidence descriptions in row_defaults.
         """
         _, _, default_sort = await anyio.to_thread.run_sync(workspace.search_defaults)
         return await anyio.to_thread.run_sync(
-            present_page,
+            present_compact if compact else present_page,
             await _search_call(
                 service,
                 partial(
@@ -488,6 +535,7 @@ def register(
         sort: Sort | None = None,
         page_size: PageSize = 20,
         sort_received: bool = False,
+        compact: bool = False,
     ) -> CallToolResult:
         """Use staged ITKC search: one collection batch per explicit advance.
 
@@ -497,6 +545,7 @@ def register(
         job_id/revision/group and inspect state, counts and source limits.
         status/cancel remain available while a batch is in flight. Pages keep
         provider order unless sort_received=true sorts only the collected rows.
+        compact=true shares repeated evidence descriptions in row_defaults.
         """
         _, _, default_sort = await anyio.to_thread.run_sync(workspace.search_defaults)
         run = partial(
@@ -517,6 +566,8 @@ def register(
             if action in {"start", "advance"}
             else await call(run)
         )
+        if compact:
+            return await anyio.to_thread.run_sync(present_compact, answer)
         return await respond(answer)
 
     @server.tool(annotations=download)
@@ -585,14 +636,16 @@ def register(
 
     @server.tool(annotations=download)
     async def preview_import(
-        provider: Literal["gutenberg", "ndl", "rise", "cbeta", "nikh-partial"],
+        provider: PreviewProvider,
         address: str,
         revision: str = "",
     ) -> CallToolResult:
         """Start a cancellable preview for selected original-text import.
 
-        Gutenberg/NDL/RISE require host opt-in and validated provider addresses.
-        CBETA/NIKH-partial address is an already-downloaded host-readable XML path.
+        Each provider requires host import opt-in. Gutenberg/NDL/RISE use
+        provider addresses. CBETA, NIKH-partial and Dunhuang use one local
+        XML file under a read root. Dunhuang accepts an unchanged manuscript
+        file from Zenodo 1133490 and returns discontinuous witness fragments.
         A job ID is not a preview token; poll manage_import(progress) until done.
         Previewing never confirms original-vs-translation review or imports text.
         """

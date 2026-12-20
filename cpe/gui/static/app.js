@@ -534,6 +534,7 @@ async function saveSources() {
       historydb_item: historydbItem,
       nahf_item: nahfItem,
       ships_database: shipsDatabase,
+      kyudb_collection: kyudbCollection,
     });
     if (answer.error) { localError(answer); restoreSources(); }
     else localState.selected = answer.sources;
@@ -991,6 +992,7 @@ async function loadRiseBooks(page = 1) {
   } catch {
     if (reqId !== riseState.booksReqId) return;
     riseState.loadingBooks = false;
+    if (bookSelect) bookSelect.replaceChildren();
     externalError({ error: "external_network" });
     showRiseError({ error: "external_network" }, () => loadRiseBooks(page));
   } finally {
@@ -1057,6 +1059,7 @@ async function loadRiseSections(bookUuid) {
     riseState.loadingSections = false;
     riseState.sections = [];
     riseState.selectedSection = "";
+    if (sectionSelect) sectionSelect.replaceChildren();
     syncRiseAddress();
     externalError({ error: "external_network" });
     showRiseError({ error: "external_network" }, () => loadRiseSections(bookUuid));
@@ -1066,18 +1069,39 @@ async function loadRiseSections(bookUuid) {
     }
   }
 }
+const EXTERNAL_PROVIDERS = {
+  gutenberg: {
+    title: "external.gutenberg", help: "external.gutenberg.help", evidence: "external.gutenberg.evidence",
+    url: "https://www.gutenberg.org/ebooks/", link: "external.find_gutenberg",
+  },
+  ndl: {
+    title: "external.ndl", help: "external.ndl.help", evidence: "external.evidence",
+    url: "https://dl.ndl.go.jp/search/", link: "external.find_ndl",
+  },
+  cbeta: { title: "external.cbeta", help: "external.help", evidence: "external.offline.evidence", file: true },
+  dunhuang: {
+    title: "external.dunhuang", help: "external.dunhuang.help", evidence: "external.dunhuang.evidence",
+    url: "https://zenodo.org/records/1133490", link: "external.find_dunhuang", file: true,
+  },
+  "nikh-partial": { title: "external.nikh", help: "external.help", evidence: "external.offline.evidence", file: true },
+  rise: { title: "external.rise", help: "external.rise.help", evidence: "external.rise.evidence" },
+};
 function updateExternal() {
   externalDialog.setAttribute("aria-busy", String(external.busy));
   const provider = document.getElementById("external-provider").value;
   const offlineFile = document.getElementById("external-file-name");
-  const offline = ["cbeta", "nikh-partial"].includes(provider);
+  const offline = Boolean(EXTERNAL_PROVIDERS[provider]?.file);
   const rise = provider === "rise";
   setLiveStatusText(offlineFile, offline ? document.getElementById("external-address").value : "");
   externalDialog.querySelector(".dialog-close").disabled = external.busy;
   document.getElementById("external-selection").classList.toggle("is-hidden", !external.units.length);
   setLiveStatusText(document.getElementById("external-selected"), t("external.selected", { n: numberText(external.selected.size) }, external.selected.size));
   document.getElementById("external-include").checked = external.selected.has(document.getElementById("external-unit").value);
-  document.getElementById("external-import").disabled = external.busy || !external.token || !external.selected.size || !document.getElementById("external-reviewed").checked || !document.getElementById("external-edition").value.trim();
+  const fetchBtn = document.getElementById("external-fetch");
+  const importBtn = document.getElementById("external-import");
+  const hasPreview = Boolean(external.token) && external.units.length > 0;
+  importBtn.disabled = external.busy || !hasPreview || !external.selected.size
+    || !document.getElementById("external-reviewed").checked || !document.getElementById("external-edition").value.trim();
   ["external-fetch", "external-provider", "external-address", "external-unit", "external-include", "external-all", "external-reviewed", "external-edition", "external-from", "external-to", "external-range-select", "external-file", "external-revision"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.disabled = external.busy;
@@ -1103,28 +1127,29 @@ function updateExternal() {
     if (secSelect) secSelect.disabled = external.busy || riseState.loadingSections || !riseState.sections.length;
     if (rangePrev) rangePrev.disabled = external.busy || riseState.range <= 1;
     if (rangeNext) rangeNext.disabled = external.busy || riseState.totalUnits === null || riseState.range >= riseState.totalRanges;
-    const fetchBtn = document.getElementById("external-fetch");
-    if (fetchBtn) fetchBtn.disabled = external.busy || riseState.loadingBooks || riseState.loadingSections || !riseState.selectedSection;
+    fetchBtn.disabled = external.busy || riseState.loadingBooks || riseState.loadingSections || !riseState.selectedSection;
   }
   document.getElementById("external-report").disabled = external.busy || !external.token;
   document.getElementById("external-report").classList.toggle("is-hidden", !external.report);
   document.getElementById("external-cancel").classList.toggle("is-hidden", !external.job);
   document.getElementById("external-cancel").disabled = external.cancelling;
   document.getElementById("external-progress").classList.toggle("is-hidden", !external.job);
-  // The final action stays visible but disabled until a preview with units,
-  // a selection, an edition and a review check are all in place.
-  const fetchBtn = document.getElementById("external-fetch");
-  const importBtn = document.getElementById("external-import");
-  const hasPreview = Boolean(external.token) && external.units.length > 0;
-  // The final action is always visible; its label names the actual operation:
-  // online sources download, offline files import.
-  if (importBtn) importBtn.textContent = t(offline ? "external.import" : "external.download");
-  // The fetch action stays a secondary preview control in every step.
+  const hasAddress = Boolean(document.getElementById("external-address").value.trim());
+  const needsFile = offline && !hasAddress;
+  // Preview stays available for another selection. A report with only
+  // excluded units has no text to save.
+  const fileBtn = document.getElementById("external-file");
+  for (const [button, primary] of [[fileBtn, needsFile], [fetchBtn, !needsFile && !hasPreview]]) {
+    button.classList.toggle("go", primary);
+    button.classList.toggle("open", !primary);
+  }
+  importBtn.textContent = t(offline ? "external.import" : "external.download");
+  importBtn.classList.toggle("is-hidden", !hasPreview);
   // Fetch stays disabled while its required input is missing, with the reason
   // spelled out in the next-step line below instead of color alone. CBETA
-  // also needs a valid 40 lowercase-hex release code; NIKH files do not.
-  if (fetchBtn && !rise && !external.busy) {
-    if (!document.getElementById("external-address").value.trim()) fetchBtn.disabled = true;
+  // also needs a valid 40 lowercase-hex release code.
+  if (!rise && !external.busy) {
+    if (!hasAddress) fetchBtn.disabled = true;
     // Same 40 lowercase-hex rule the backend enforces; anything else would
     // fail with external_revision after the wait.
     if (provider === "cbeta" && !/^[a-f0-9]{40}$/.test(document.getElementById("external-revision").value.trim())) fetchBtn.disabled = true;
@@ -1174,7 +1199,8 @@ function importTargetName() {
 }
 function updateExternalProvider() {
   const provider = document.getElementById("external-provider").value;
-  const offline = provider === "cbeta" || provider === "nikh-partial";
+  const profile = EXTERNAL_PROVIDERS[provider] || EXTERNAL_PROVIDERS.gutenberg;
+  const offline = Boolean(profile.file);
   const ndl = provider === "ndl";
   const rise = provider === "rise";
   const address = document.getElementById("external-address");
@@ -1188,27 +1214,23 @@ function updateExternalProvider() {
   addressField.classList.toggle("is-hidden", offline || rise);
   fileField.classList.toggle("is-hidden", !offline);
   if (riseFields) riseFields.classList.toggle("is-hidden", !rise);
-  document.getElementById("external-find").classList.toggle("is-hidden", offline || rise);
+  document.getElementById("external-find").classList.toggle("is-hidden", !profile.url);
   const findLink = document.getElementById("external-find-link");
   if (findLink) {
-    findLink.href = ndl ? "https://dl.ndl.go.jp/search/" : "https://www.gutenberg.org/ebooks/";
-    findLink.textContent = t(ndl ? "external.find_ndl" : "external.find_gutenberg");
+    findLink.href = profile.url || "#";
+    findLink.textContent = profile.link ? t(profile.link) : "";
   }
   document.getElementById("external-fetch").textContent = t(
     offline ? "external.read_file" : "external.fetch",
   );
-  document.getElementById("external-help").textContent = t(
-    rise ? "external.rise.help" : offline ? "external.help" : ndl ? "external.ndl.help" : "external.gutenberg.help",
-  );
-  document.getElementById("external-offline-help").classList.toggle("is-hidden", !offline);
+  document.getElementById("external-help").textContent = t(profile.help);
+  document.getElementById("external-offline-help").classList.toggle("is-hidden", !offline || provider === "dunhuang");
   document.getElementById("external-revision-field").classList.toggle("is-hidden", provider !== "cbeta");
   document.getElementById("external-revision-help").classList.toggle("is-hidden", provider !== "cbeta");
   const revisionFind = document.getElementById("external-revision-find");
   if (revisionFind) revisionFind.classList.toggle("is-hidden", provider !== "cbeta");
   address.readOnly = offline || rise;
-  document.getElementById("external-evidence").textContent = t(
-    rise ? "external.rise.evidence" : offline ? "external.offline.evidence" : ndl ? "external.evidence" : "external.gutenberg.evidence",
-  );
+  document.getElementById("external-evidence").textContent = t(profile.evidence);
   if (rise && (externalDialog.open || externalDialog.open === undefined)) {
     if (!riseState.books.length && !riseState.loadingBooks) {
       loadRiseBooks(1);
@@ -1231,13 +1253,24 @@ function updateExternalProvider() {
     }
   }
 }
+function externalExclusionSummary(details) {
+  const count = (details.excluded || []).length;
+  const key = details.layer === "witness_fragments" ? "external.dunhuang.excluded" : "external.excluded";
+  return t(key, { n: numberText(count) }, count);
+}
 function showExternalExclusions(details = {}) {
   const excluded = details.excluded || [];
-  document.getElementById("external-excluded-summary").textContent = details.policy ? t("external.excluded", { n: numberText(excluded.length) }, excluded.length) : "";
+  // Repeated glyph omissions may fill many screens before the first fragment.
+  const omissions = document.getElementById("external-omissions");
+  omissions.classList.toggle("is-hidden", !excluded.length);
+  omissions.open = details.layer !== "witness_fragments" || excluded.length <= 3;
+  document.getElementById("external-excluded-summary").textContent = details.policy ? externalExclusionSummary(details) : "";
   const reasons = { inline_apparatus_or_note: "external.skip.inline", unsupported_inline: "external.skip.unsupported", nonprose_or_unsupported_container: "external.skip.container", text_outside_units: "external.skip.unstructured", text_outside_paragraphs: "external.skip.unstructured", original_note_structure: "external.skip.note", mixed_script_or_placeholder_review: "external.skip.mixed", new_character_text: "external.skip.glyph", new_character_title: "external.skip.glyph", new_character_date: "external.skip.glyph", unresolved_glyph: "external.skip.unresolved_glyph", back_matter_unreviewed: "external.skip.back" };
   document.getElementById("external-excluded").replaceChildren(...excluded.map(item => {
     const li = document.createElement("li");
-    li.textContent = joinText([item.id, t(reasons[item.reason] || "external.skip.unsupported")]); return li;
+    const tags = details.layer === "witness_fragments" ? Object.keys(item.children || {}) : [];
+    li.textContent = joinText([item.id, t(reasons[item.reason] || "external.skip.unsupported"), ...tags]);
+    return li;
   }));
   const availability = document.getElementById("external-availability");
   availability.value = details.availability || "";
@@ -1314,13 +1347,6 @@ async function waitExternal(job) {
     await new Promise(resolve => setTimeout(resolve, 250));
   }
 }
-const PROVIDER_LABEL = {
-  gutenberg: "external.gutenberg",
-  ndl: "external.ndl",
-  cbeta: "external.cbeta",
-  "nikh-partial": "external.nikh",
-  rise: "external.rise",
-};
 let currentExternalProvider = "";
 function resetExternalInputs() {
   clearExternalPreview();
@@ -1363,7 +1389,7 @@ function openExternal(provider = "") {
   select.value = target;
   if (provider) {
     field.classList.add("is-hidden");
-    externalDialog.querySelector(".dialog-title").textContent = t(PROVIDER_LABEL[provider]);
+    externalDialog.querySelector(".dialog-title").textContent = t(EXTERNAL_PROVIDERS[provider].title);
   } else {
     field.classList.remove("is-hidden");
     externalDialog.querySelector(".dialog-title").textContent = t("external.title");
@@ -1376,7 +1402,7 @@ function openExternal(provider = "") {
   const opened = provider || select.value;
   const first = opened === "rise"
     ? document.getElementById("external-rise-book")
-    : (["cbeta", "nikh-partial"].includes(opened)
+    : (EXTERNAL_PROVIDERS[opened]?.file
       ? document.getElementById("external-file")
       : document.getElementById("external-address"));
   if (first) first.focus();
@@ -1453,9 +1479,11 @@ document.getElementById("external-cancel").addEventListener("click", async () =>
 });
 document.getElementById("external-fetch").addEventListener("click", async () => {
   const status = document.getElementById("external-status");
-  clearExternalPreview(); external.busy = true; external.cancelling = false;
-  status.classList.remove("is-error"); status.textContent = t("external.working"); updateExternal();
   const provider = document.getElementById("external-provider").value;
+  clearExternalPreview(); external.busy = true; external.cancelling = false;
+  status.classList.remove("is-error");
+  status.textContent = t(EXTERNAL_PROVIDERS[provider]?.file ? "external.phase.reading" : "external.working");
+  updateExternal();
   try {
     const started = await api().start_external_preview(provider, document.getElementById("external-address").value, document.getElementById("external-revision").value);
     if (started.error) { externalError(started); return; }
@@ -1645,8 +1673,8 @@ function showExternalHistory() {
     selected.textContent = receipt.selected.join(", "); item.append(heading, selected);
     if (receipt.details) {
       const exclusions = document.createElement("p");
-      const excludedCount = (receipt.details.excluded || []).length;
-      exclusions.textContent = t("external.excluded", { n: numberText(excludedCount) }, excludedCount); item.append(exclusions);
+      exclusions.textContent = externalExclusionSummary(receipt.details);
+      item.append(exclusions);
     }
     receipt.downloads.forEach(download => {
       const hash = document.createElement("code"), line = document.createElement("p");
@@ -2046,8 +2074,22 @@ document.getElementById("release-start").addEventListener("click", async () => {
 });
 document.getElementById("release-directory").addEventListener("click", async () => {
   if (!await ensureTargetFolder("release-status")) return;
+  const status = document.getElementById("release-status");
+  if (status) { status.textContent = ""; status.classList.remove("is-error"); }
   if (typeof api().choose_release_directory === "function" && typeof api().start_release_directory === "function") {
-    const chosen = await api().choose_release_directory();
+    let chosen;
+    try {
+      chosen = await api().choose_release_directory();
+    } catch {
+      chosen = { error: "network" };
+    }
+    if (chosen?.error) {
+      if (status) {
+        status.classList.add("is-error");
+        status.textContent = errorText(chosen.error, chosen);
+      }
+      return;
+    }
     if (!chosen || chosen.cancelled || !chosen.source) return;
     releaseDialog.close();
     runRelease(t("release.background"), () => startAndWaitRelease(() => api().start_release_directory(chosen.source, library.folder)), "");
@@ -2058,8 +2100,22 @@ document.getElementById("release-directory").addEventListener("click", async () 
 });
 document.getElementById("release-file").addEventListener("click", async () => {
   if (!await ensureTargetFolder("release-status")) return;
+  const status = document.getElementById("release-status");
+  if (status) { status.textContent = ""; status.classList.remove("is-error"); }
   if (typeof api().choose_release_file === "function" && typeof api().start_release_file === "function") {
-    const chosen = await api().choose_release_file(t("release.filetype"));
+    let chosen;
+    try {
+      chosen = await api().choose_release_file(t("release.filetype"));
+    } catch {
+      chosen = { error: "network" };
+    }
+    if (chosen?.error) {
+      if (status) {
+        status.classList.add("is-error");
+        status.textContent = errorText(chosen.error, chosen);
+      }
+      return;
+    }
     if (!chosen || chosen.cancelled || !chosen.path) return;
     releaseDialog.close();
     runRelease(t("release.background"), () => startAndWaitRelease(() => api().start_release_file(chosen.path, library.folder)), "");
@@ -2072,15 +2128,16 @@ document.getElementById("release-file").addEventListener("click", async () => {
 const form = document.getElementById("search");
 function mode() { return form.querySelector("input[name=mode]:checked").value; }
 // Generated by scripts.sync_sources. Edit cpe/sources.py.
-const SOURCES = ["local", "itkc", "ndl", "cbeta", "cyberseodang", "docusky", "historydb", "sillok", "ith", "nahf", "nrich", "vietdien", "sat", "aksarchive", "ships", "engishiki", "thdl", "csid", "cand", "kyudb", "woodslip", "mokkanko"];
+const SOURCES = ["local", "itkc", "ndl", "cbeta", "cyberseodang", "docusky", "historydb", "sillok", "ith", "nahf", "nrich", "vietdien", "sat", "aksarchive", "ships", "engishiki", "thdl", "csid", "cand", "kyudb", "woodslip", "mokkanko", "ryuoki", "fosizhi", "uigwe", "nrich_epigraphy", "jicheng"];
 const ONLINE = SOURCES.filter(code => code !== "local");
 const SOURCE_REGIONS = Object.freeze([
-  { id: "korea", label: "sources.region.korea", sources: ["itkc", "cyberseodang", "historydb", "sillok", "nahf", "nrich", "aksarchive", "kyudb"] },
-  { id: "japan", label: "sources.region.japan", sources: ["ndl", "sat", "ships", "engishiki", "cand", "mokkanko"] },
+  { id: "korea", label: "sources.region.korea", sources: ["itkc", "cyberseodang", "historydb", "sillok", "nahf", "nrich", "aksarchive", "kyudb", "uigwe", "nrich_epigraphy"] },
+  { id: "japan", label: "sources.region.japan", sources: ["ndl", "sat", "ships", "engishiki", "cand", "mokkanko", "ryuoki"] },
   { id: "china", label: "sources.region.china", sources: ["csid"] },
-  { id: "taiwan", label: "sources.region.taiwan", sources: ["cbeta", "docusky", "ith", "thdl", "woodslip"] },
+  { id: "taiwan", label: "sources.region.taiwan", sources: ["cbeta", "docusky", "ith", "thdl", "woodslip", "fosizhi", "jicheng"] },
   { id: "vietnam", label: "sources.region.vietnam", sources: ["vietdien"] },
 ]);
+const EXTERNAL_ONLY_SOURCES = ["ships", "engishiki", "jicheng"];
 // End generated sources.
 
 // Several sources can be searched at once, each in its own panel (at most four: 田).
@@ -2189,6 +2246,47 @@ shipsDatabaseSelect.addEventListener("change", async () => {
 });
 shipsBox.addEventListener("change", () => {
   shipsControls.classList.toggle("is-hidden", !shipsBox.checked);
+});
+
+const kyudbBox = sourceBoxes[ONLINE.indexOf("kyudb")];
+const kyudbControls = document.createElement("span");
+kyudbControls.className = "kyudb-controls is-hidden";
+const kyudbLabel = document.createElement("label");
+kyudbLabel.dataset.i18n = "source.kyudb.collection_label";
+const kyudbSelect = document.createElement("select");
+kyudbSelect.id = kyudbLabel.htmlFor = "kyudb-collection";
+kyudbSelect.className = "kyudb-collection";
+const kyudbMixed = document.createElement("small");
+kyudbMixed.id = "kyudb-mixed";
+kyudbMixed.dataset.i18n = "source.kyudb.mixed";
+kyudbControls.append(kyudbLabel, kyudbSelect, kyudbMixed);
+sourceOptions.get("kyudb").appendChild(kyudbControls);
+let kyudbCollection = "GMS";
+function fillKyudbCollections(catalog) {
+  kyudbSelect.replaceChildren();
+  for (const entry of catalog.items) {
+    const option = document.createElement("option");
+    option.value = entry.id;
+    option.dataset.i18n = `source.kyudb.collection.${entry.id}`;
+    option.textContent = t(option.dataset.i18n);
+    kyudbSelect.appendChild(option);
+  }
+  setKyudbCollection(catalog.default);
+}
+function setKyudbCollection(value) {
+  // Searches saved before collection selection always meant GMS.
+  kyudbCollection = Array.from(kyudbSelect.options).some(option => option.value === value)
+    ? value : "GMS";
+  kyudbSelect.value = kyudbCollection;
+  kyudbMixed.classList.toggle("is-hidden", kyudbCollection !== "MGO");
+  if (kyudbCollection === "MGO") kyudbSelect.setAttribute("aria-describedby", kyudbMixed.id);
+  else kyudbSelect.removeAttribute("aria-describedby");
+}
+kyudbSelect.addEventListener("change", async () => {
+  setKyudbCollection(kyudbSelect.value);
+  kyudbBox.checked = true;
+  updateSource();
+  await saveSources();
 });
 
 // The integrated NIKH search is one source with an era and a database-item choice.
@@ -2331,6 +2429,7 @@ let nahfLoading = false;
 // before the catalogues load, so the historydb item and NAHF collection can be
 // restored once their options arrive.
 function applySourceOptions(options) {
+  setKyudbCollection(options?.kyudb_collection);
   if (!options || typeof options !== "object") return;
   if (
     typeof options.historydb_site === "string"
@@ -2552,9 +2651,14 @@ const NRICH_OFFICIAL = "https://portal.nrich.go.kr/kor/mokganList.do?menuIdx=891
 const SOURCE_OFFICIAL = {
   nrich: NRICH_OFFICIAL,
   cand: "https://tool.hankeidou.jp/cand/kanshi_search1.php",
-  kyudb: "https://kyudb.snu.ac.kr/main.do?mid=GMS",
+  kyudb: "https://kyudb.snu.ac.kr/brd/dbHelp.do",
   woodslip: "https://wcd-ihp.ascdc.sinica.edu.tw/woodslip/",
   mokkanko: "https://mokkanko.nabunken.go.jp/ja/",
+  ryuoki: "https://ryuoki-archive.jp/ryu-search/",
+  uigwe: "https://www.museum.go.kr/uigwe/",
+  fosizhi: "https://buddhistinformatics.dila.edu.tw/fosizhi/",
+  nrich_epigraphy: "https://portal.nrich.go.kr/kor/ksmUsrList.do?menuIdx=584",
+  jicheng: "https://jicheng.tw/tcm/help/search.html",
 };
 let sourceOfficialUrl = "";
 sourceOfficialLink.addEventListener("click", event => {
@@ -2831,6 +2935,7 @@ function updateSource() {
   });
   showLocalControls();
   shipsControls.classList.toggle("is-hidden", !shipsBox.checked);
+  kyudbControls.classList.toggle("is-hidden", !kyudbBox.checked);
   docuskyProfiles.classList.toggle("is-hidden", !docuskyBox.checked);
   if (historydbControls) {
     historydbControls.classList.toggle("is-hidden", !historydbBox.checked);
@@ -2898,6 +3003,7 @@ let searchVersion = 0;
 // One search at a time: the bridge calls cannot be cancelled, and a second run
 // would spend another source's request budget while the first still answers.
 let searchBusy = false;
+let normBusy = false;
 // The run token owns one submitted search: its entries, pending replies, stop
 // acknowledgement and finalizer. A finished run stays here so a retry can
 // reuse the same lifecycle and original request.
@@ -2931,25 +3037,28 @@ function syncExportStatus() {
     setExportStatus(exportStatusText(exportStatusState), exportStatusState);
   }
 }
-let pendingExportOverwritePath = "";
+let pendingExportOverwrite = null;
 let resolveExportOverwrite = null;
 function syncExportOverwriteDialog() {
-  if (!pendingExportOverwritePath) return;
+  if (!pendingExportOverwrite) return;
   const msg = typeof document.getElementById === "function" ? document.getElementById("export-overwrite-message") : null;
-  if (msg) msg.textContent = t("export.overwrite_prompt", { path: pendingExportOverwritePath });
+  if (msg) msg.textContent = t(pendingExportOverwrite.prompt, { path: pendingExportOverwrite.path });
 }
-function askExportOverwrite(path) {
-  pendingExportOverwritePath = String(path || "");
+function askExportOverwrite(path, { withMetadata = false } = {}) {
+  pendingExportOverwrite = {
+    path: String(path || ""),
+    prompt: withMetadata ? "export.overwrite_prompt" : "export.overwrite_single",
+  };
   syncExportOverwriteDialog();
   const dialog = typeof document.getElementById === "function" ? document.getElementById("export-overwrite-dialog") : null;
   if (!dialog || typeof dialog.showModal !== "function") {
-    pendingExportOverwritePath = "";
+    pendingExportOverwrite = null;
     return Promise.resolve(false);
   }
   return new Promise(resolve => {
     resolveExportOverwrite = confirmed => {
       resolveExportOverwrite = null;
-      pendingExportOverwritePath = "";
+      pendingExportOverwrite = null;
       resolve(Boolean(confirmed));
     };
     dialog.showModal();
@@ -3561,6 +3670,12 @@ async function selectWorkFinderOnline(match) {
   }
   updateSource();
   updateSelectionNotice();
+  if (match.source === "kyudb" && kyudbSelect.options.length) {
+    // The guide identifies the archive only. Let the reader check the group
+    // immediately, without moving focus back after a slow preference write.
+    kyudbSelect.focus();
+    return saveSources();
+  }
   await saveSources();
   box.focus();
 }
@@ -3661,12 +3776,15 @@ function syncSearchButton() {
   const active = Boolean(run && !run.finished);
   // An empty source selection is routed to the source view by the submit
   // handler; disabling the button here would make that feedback unreachable.
-  button.disabled = searchBusy;
-  document.querySelectorAll("#panels .source-retry").forEach(retry => { retry.disabled = searchBusy; });
-  document.querySelectorAll("#panels .panel-sort-toggle.is-server-requery").forEach(btn => { btn.disabled = searchBusy; });
-  document.querySelectorAll("#panels .continuation-advance").forEach(btn => { btn.disabled = searchBusy; });
-  document.querySelectorAll("#panels .continuation-apply").forEach(btn => { btn.disabled = searchBusy; });
-  document.querySelectorAll("#panels .continuation-retry").forEach(btn => { btn.disabled = searchBusy; });
+  const blocked = searchBusy || normBusy;
+  button.disabled = blocked;
+  const panelBlocked = blocked || Boolean(run?.normalizationChanged || run?.stopRequested);
+  for (const selector of [
+    ".source-retry", ".panel-sort-toggle.is-server-requery", ".continuation-advance",
+    ".continuation-apply", ".continuation-retry",
+  ]) {
+    document.querySelectorAll("#panels " + selector).forEach(control => { control.disabled = panelBlocked; });
+  }
   const stop = typeof document.getElementById === "function" ? document.getElementById("search-stop") : null;
   if (stop) {
     stop.classList.toggle("is-hidden", !active);
@@ -3674,8 +3792,9 @@ function syncSearchButton() {
   }
   const clear = typeof document.getElementById === "function" ? document.getElementById("results-clear") : null;
   if (clear) clear.disabled = Boolean(active && !run.stopRequested);
-  form.setAttribute("aria-busy", String(searchBusy));
+  form.setAttribute("aria-busy", String(blocked));
   globalThis.workspaceUI?.busy(searchBusy);
+  globalThis.syncNormalizationButtons?.();
   syncResultsBar();
 }
 function updateSelectionNotice() {
@@ -3689,7 +3808,9 @@ function updateSelectionNotice() {
       ? request?.site !== historydbSite || request?.item !== historydbItem
       : source === "nahf"
         ? request?.item !== nahfItem
-        : source === "ships" && request?.database !== shipsDatabase));
+        : source === "kyudb"
+          ? (request?.collection ?? "GMS") !== kyudbCollection
+          : source === "ships" && request?.database !== shipsDatabase));
   const text = changed ? t("results.selection_changed") : "";
   if (typeof setLiveStatusText === "function") setLiveStatusText(notice, text);
   else notice.textContent = text;
@@ -3715,10 +3836,19 @@ function updateSearchScope() {
   list.replaceChildren(...chosen.map(code => {
     const item = document.createElement("li");
     item.dataset.source = code;
-    item.textContent = sourceName(code);
+    item.textContent = code === "kyudb" ? kyudbTarget(kyudbCollection) : sourceName(code);
     return item;
   }));
   list.classList.toggle("is-hidden", chosen.length === 0);
+}
+
+// Only new searches follow the selector. Older saved searches without a
+// collection predate the selector and always searched historical documents.
+function kyudbTarget(collection) {
+  const key = `source.kyudb.collection.${collection || "GMS"}`;
+  const label = t(key);
+  const name = sourceName("kyudb");
+  return label === key ? name : joinText([name, label]);
 }
 
 // Only a submit with no usable source shows this reason; ordinary navigation to
@@ -3875,12 +4005,19 @@ const CITATION_FIELDS = Object.freeze([
   ["thdl_reference", "source.thdl.citation_reference"],
   ["thdl_file", "source.thdl.citation_file"],
   ["cand_collection", "source.cand.citation_collection"],
+  ["kyudb_collection", "source.kyudb.citation_collection"],
+  ["kyudb_item_cd", "source.kyudb.citation_item_cd"],
+  ["kyudb_call_number", "source.kyudb.citation_call_number"],
+  ["kyudb_editor", "source.kyudb.citation_editor"],
   ["kyudb_number", "source.kyudb.citation_number"],
   ["kyudb_parties", "source.kyudb.citation_parties"],
   ["kyudb_volume", "source.kyudb.citation_volume"],
   ["kyudb_date", "source.kyudb.citation_date"],
   ["kyudb_type", "source.kyudb.citation_type"],
   ["kyudb_classification", "source.kyudb.citation_classification"],
+  ["uigwe_book", "source.uigwe.citation_book"],
+  ["uigwe_section", "source.uigwe.citation_section"],
+  ["uigwe_date", "source.uigwe.citation_date"],
   ["csid_dynasty", "source.csid.citation_dynasty"],
   ["csid_date", "source.csid.citation_date"],
   ["csid_kind", "source.csid.citation_kind"],
@@ -3896,15 +4033,32 @@ const CITATION_FIELDS = Object.freeze([
   ["mokkanko_site", "source.mokkanko.citation_site"],
   ["mokkanko_type", "source.mokkanko.citation_type"],
   ["mokkanko_dimensions", "source.mokkanko.citation_dimensions"],
+  ["ryuoki_archive_id", "source.ryuoki.citation_archive_id"],
+  ["ryuoki_series", "source.ryuoki.citation_series"],
+  ["ryuoki_volume", "source.ryuoki.citation_volume"],
+  ["ryuoki_number", "source.ryuoki.citation_number"],
+  ["ryuoki_calendar", "source.ryuoki.citation_calendar"],
+  ["ryuoki_sender", "source.ryuoki.citation_sender"],
+  ["ryuoki_recipient", "source.ryuoki.citation_recipient"],
+  ["ryuoki_form", "source.ryuoki.citation_form"],
+  ["ryuoki_editor", "source.ryuoki.citation_editor"],
+  ["ryuoki_provider", "source.ryuoki.citation_provider"],
+  ["nrich_epigraphy_period", "source.nrich_epigraphy.citation_period"],
+  ["nrich_epigraphy_transcription", "source.nrich_epigraphy.citation_transcription"],
+  ["nrich_epigraphy_interpretation", "source.nrich_epigraphy.citation_interpretation"],
 ]);
 
 function card(row, number, section) {
   const node = document.getElementById("card").content.firstElementChild.cloneNode(true);
   if (typeof reviewUI !== "undefined") reviewUI.card(node, row, section, number);
-  if (typeof row.id === "string" && (row.id.startsWith("csid:") || row.id.startsWith("cand:") || ((row.id.startsWith("kyudb:") || row.id.startsWith("woodslip:")) && !row.segment))) {
+  if (typeof row.id === "string" && (
+    row.id.startsWith("csid:") || row.id.startsWith("cand:") || row.id.startsWith("ryuoki:") ||
+    row.id.startsWith("nrich_epigraphy:") ||
+    ((row.id.startsWith("kyudb:") || row.id.startsWith("woodslip:") || row.id.startsWith("fosizhi:") || row.id.startsWith("uigwe:")) && !row.segment)
+  )) {
     node.querySelector(".text").hidden = true;
   }
-  if (typeof row.id === "string" && (row.id.indexOf("nrich:") === 0 || row.id.indexOf("vietdien:") === 0 || row.id.indexOf("aksarchive:") === 0 || row.id.indexOf("kyudb:") === 0 || row.id.indexOf("woodslip:") === 0 || row.id.indexOf("mokkanko:") === 0)) {
+  if (typeof row.id === "string" && /^(?:nrich|vietdien|aksarchive|kyudb|woodslip|mokkanko|fosizhi|uigwe):/.test(row.id)) {
     // Mixed Hanja/Idu (NRICH), Hán/Nôm OCR (Việt Điện) or Korean/Han manuscripts
     // (AKS archive, Kyujanggak): no determined language. Keep the supplied text
     // without assigning a reading language from its characters.
@@ -4027,7 +4181,7 @@ function card(row, number, section) {
 }
 
 function pageStartFor(number) {
-  return Math.max(0, Math.floor((number - 1) / PAGE) * PAGE);
+  return resultState.pageStartFor(number, PAGE);
 }
 
 // A new fill replaces the pending page; opening must never use an older locale,
@@ -4042,6 +4196,32 @@ function setGroupExpanded(section, expanded) {
   section.classList.toggle("is-closed", !expanded);
   section.querySelector(".group-toggle").setAttribute("aria-expanded", String(expanded));
   if (expanded) renderGroupPage(section);
+}
+
+// Enter a card's reading order without adding every card to the Tab sequence.
+function focusResultCard(card, options) {
+  if (card === document.activeElement) return;
+  card.tabIndex = -1;
+  card.addEventListener("blur", () => card.removeAttribute("tabindex"), { once: true });
+  card.focus(options);
+}
+
+function showJumpTarget(section, page, list, number, origin) {
+  const target = list.querySelector(`.card[data-number="${number}"]`);
+  const current = () => resultPages.get(section) === page && !page.dirty
+    && section.isConnected !== false && target.isConnected !== false
+    && !section.classList.contains("is-closed") && !section.classList.contains("is-hidden");
+  if (!target || !current() || document.activeElement !== origin
+    || section.querySelector(".jump-to").value !== String(number)) return;
+  focusResultCard(target, { preventScroll: true });
+  // Fonts and new cards can change the offset after a jump. A later Tab or a
+  // replacement page must cancel any alignment still waiting for layout.
+  const align = () => {
+    if (document.activeElement === target && current()) target.scrollIntoView({ block: "start" });
+  };
+  align();
+  requestAnimationFrame(() => requestAnimationFrame(align));
+  document.fonts?.ready?.then(align);
 }
 
 // Every result panel repeats these group controls with the same visible
@@ -4108,6 +4288,29 @@ function setPageError(pageErrorEl, message, onRetry = null) {
   }
 }
 
+function syncPageControls(section, navigation, bounds) {
+  if (!navigation) return;
+  const { start, shown, total, hideNav, prevDisabled, nextDisabled } = bounds;
+  const prev = navigation.querySelector(".page-previous");
+  const next = navigation.querySelector(".page-next");
+  const fallback = section.querySelector(".jump-to") || section;
+  if (typeof handoffDisabledControlFocus === "function") {
+    handoffDisabledControlFocus(prev, hideNav || prevDisabled, !hideNav && !nextDisabled ? next : null, fallback);
+    handoffDisabledControlFocus(next, hideNav || nextDisabled, !hideNav && !prevDisabled ? prev : null, fallback);
+  }
+  navigation.hidden = hideNav;
+  if (prev) prev.disabled = prevDisabled;
+  if (next) next.disabled = nextDisabled;
+  const range = navigation.querySelector(".page-range");
+  if (range) {
+    range.textContent = t("results.page_range", {
+      from: numberText(start + 1),
+      to: numberText(shown),
+      total: numberText(total),
+    });
+  }
+}
+
 function fill(section, rows, labelKey, keepVisibleWhenEmpty = false, keepHidden = false, owner = "") {
   section._sessionLoadToken = null;
   section.setAttribute?.("aria-busy", "false");
@@ -4125,10 +4328,6 @@ function fill(section, rows, labelKey, keepVisibleWhenEmpty = false, keepHidden 
     navigation.querySelector(".page-next").onclick = null;
     navigation.querySelector(".page-range").textContent = "";
   }
-  let startValue = Number(section.dataset.start || 0);
-  if (!Number.isFinite(startValue)) startValue = 0;
-  let start = Math.max(0, Math.floor(startValue / PAGE) * PAGE);
-  if (start >= rows.length) start = 0;
   list.replaceChildren();
   labelGroup(section, labelKey, owner, rows.length);
   section.classList.toggle("is-hidden", keepHidden || (!keepVisibleWhenEmpty && rows.length === 0 && section.classList.contains("less")));
@@ -4148,29 +4347,11 @@ function fill(section, rows, labelKey, keepVisibleWhenEmpty = false, keepHidden 
   }
   const page = { dirty: true, render: () => { if (page.dirty) showPage(start); } };
   resultPages.set(section, page);
-  let shown = start;
-  const syncPages = () => {
-    if (!navigation) return;
-    const hideNav = rows.length <= PAGE;
-    const prev = navigation.querySelector(".page-previous");
-    const next = navigation.querySelector(".page-next");
-    const prevDisabled = start === 0;
-    const nextDisabled = shown >= rows.length;
-    const fallback = section.querySelector(".jump-to") || section;
-    if (typeof handoffDisabledControlFocus === "function") {
-      handoffDisabledControlFocus(prev, hideNav || prevDisabled, !hideNav && !nextDisabled ? next : null, fallback);
-      handoffDisabledControlFocus(next, hideNav || nextDisabled, !hideNav && !prevDisabled ? prev : null, fallback);
-    }
-    navigation.hidden = hideNav;
-    prev.disabled = prevDisabled;
-    next.disabled = nextDisabled;
-    navigation.querySelector(".page-range").textContent = t("results.page_range", {
-      from: numberText(start + 1), to: numberText(shown), total: numberText(rows.length),
-    });
-  };
+  let start = 0, shown = 0;
   const showPage = (targetStart, move = false) => {
-    start = targetStart;
-    shown = Math.min(start + PAGE, rows.length);
+    const bounds = resultState.pageRange(targetStart, rows.length, PAGE);
+    start = bounds.start;
+    shown = bounds.shown;
     list.replaceChildren();
     page.dirty = true;
     if (section.isConnected !== false && !section.classList.contains("is-closed")
@@ -4180,7 +4361,7 @@ function fill(section, rows, labelKey, keepVisibleWhenEmpty = false, keepHidden 
     }
     section.dataset.start = String(start);
     section.dataset.shown = String(shown);
-    syncPages();
+    syncPageControls(section, navigation, bounds);
     if (move && !page.dirty) section.scrollIntoView?.({ block: "start" });
   };
   if (navigation) {
@@ -4191,28 +4372,14 @@ function fill(section, rows, labelKey, keepVisibleWhenEmpty = false, keepHidden 
       if (shown < rows.length) showPage(shown, true);
     };
   }
-  showPage(start);
-  setupJump(section, rows.length, number => {
+  showPage(section.dataset.start);
+  setupJump(section, rows.length, (number, origin) => {
     const targetStart = pageStartFor(number);
-    // A number inside the rendered window only needs scrolling. A distant
-    // number replaces the window with its page instead of building every card
-    // from the first result to the target.
+    // Build only the requested page, even for a distant jump.
     if (page.dirty || targetStart < start || targetStart >= shown) {
       showPage(targetStart);
     }
-    const target = list.querySelector(`.card[data-number="${number}"]`);
-    if (!target) return;
-    // Measured on screen (offsetTop depends on which ancestor is positioned), and
-    // again once newly rendered cards and late fonts have settled their heights.
-    const align = () => {
-      if (resultPages.get(section) !== page || page.dirty || section.isConnected === false
-        || target.isConnected === false || section.classList.contains("is-closed")
-        || section.classList.contains("is-hidden")) return;
-      target.scrollIntoView?.({ block: "start" });
-    };
-    align();
-    requestAnimationFrame(() => requestAnimationFrame(align));
-    document.fonts.ready.then(align);
+    showJumpTarget(section, page, list, number, origin);
   });
 }
 
@@ -4237,15 +4404,14 @@ function setupJump(section, total, go) {
   }));
   section.querySelector(".jump").hidden = total <= 1;
   const jump = () => {
-    const entered = Number(box.value);
-    if (!box.value.trim() || !Number.isFinite(entered)) return;
-    const number = Math.min(Math.max(Math.trunc(entered), 1), total);
+    const number = resultState.jumpNumber(box.value, total);
+    if (number === null) return;
     box.value = String(number);
     // A closed group hides its list, so scrolling it would move an invisible node
     // and the requested result would never appear. Open the group before `go`.
     section.classList.remove("is-closed");
     section.querySelector(".group-toggle").setAttribute("aria-expanded", "true");
-    go(number);
+    go(number, document.activeElement);
   };
   const button = section.querySelector(".jump-go");
   if (button) {
@@ -4288,29 +4454,15 @@ function eraText(era) {
   if (era.kind === "manifest") {
     // The researcher's own label and years, shown as written: no catalog words.
     // Only the range punctuation between two years comes from the catalog.
-    const years = yearText(era.from) && (yearText(era.to) && era.to !== era.from
-      ? t("era.manifest_range", { from: yearText(era.from), to: yearText(era.to) }) : yearText(era.from));
+    const years = era.to != null && era.to !== era.from
+      ? t("era.manifest_range", { from: year(era.from), to: yearText(era.to) })
+      : yearText(era.from);
     return [era.label, years].filter(Boolean).join(" ");
   }
   return "";
 }
 function sorted(rows) {
-  const order = document.getElementById("sort").value;
-  if (order !== "era" && order !== "era-desc") return rows;
-  // Reuse the sorted projection across renderAll() redraws while answer arrays stay immutable.
-  const cache = sorted._cache || (sorted._cache = new WeakMap());
-  let entry = cache.get(rows);
-  if (entry && entry[order]) return entry[order];
-  // Unknown dates stay last in both directions; equal dates keep source order.
-  const direction = order === "era-desc" ? -1 : 1;
-  const key = row => (row.era && Number.isFinite(row.era.year) ? direction * row.era.year : Infinity);
-  const result = rows.map((row, index) => [row, index]).sort((a, b) => key(a[0]) - key(b[0]) || a[1] - b[1]).map(pair => pair[0]);
-  if (!entry) {
-    entry = Object.create(null);
-    cache.set(rows, entry);
-  }
-  entry[order] = result;
-  return result;
+  return resultState.sorted(rows, document.getElementById("sort").value);
 }
 let sortSaveVersion = 0;
 let sortSaveQueue = Promise.resolve();
@@ -4391,12 +4543,22 @@ function sourceSummary(info) {
       : summary;
   }
   if (info.name === "engishiki") return t("source.engishiki.summary", info);
+  if (info.name === "jicheng") return t("source.jicheng.summary", info);
   if (info.name === "thdl") return summaryText("source.thdl.summary", info);
   if (info.name === "csid") return summaryText("source.csid.summary", info);
   if (info.name === "cand") return summaryText("source.cand.summary", info);
-  if (info.name === "kyudb") return summaryText("source.kyudb.summary", info);
+  if (info.name === "kyudb") {
+    const summary = summaryText("source.kyudb.summary", info);
+    return info.collection
+      ? joinText([summary, t(`source.kyudb.collection.${info.collection}`)])
+      : summary;
+  }
   if (info.name === "woodslip") return summaryText("source.woodslip.summary", info);
   if (info.name === "mokkanko") return summaryText("source.mokkanko.summary", info);
+  if (info.name === "ryuoki") return summaryText("source.ryuoki.summary", info);
+  if (info.name === "uigwe") return summaryText("source.uigwe.summary", info);
+  if (info.name === "fosizhi") return summaryText("source.fosizhi.summary", info);
+  if (info.name === "nrich_epigraphy") return summaryText("source.nrich_epigraphy.summary", info);
   if (info.name === "nrich") {
     const coverage = info.coverage || {};
     const key = coverage.capped
@@ -4421,13 +4583,15 @@ function sourceSummary(info) {
 }
 
 // Counts a source summary may show; each is formatted for the interface language.
-const SUMMARY_COUNTS = ["items", "total", "records", "books", "juans", "accepted", "excluded", "excerpt_items"];
+const SUMMARY_COUNTS = ["items", "total", "records", "books", "juans", "accepted", "excluded", "excerpt_items", "response_items", "occurrences"];
 // The count whose noun the English summary inflects; others are worded so that
 // their noun does not follow the number. CBETA's "juan" does not inflect.
 const SUMMARY_PLURAL = Object.freeze({
   ndl: "total", cyberseodang: "total", historydb: "total", sillok: "total", nahf: "total", docusky: "total",
   ith: "items", vietdien: "items", sat: "items", aksarchive: "items", thdl: "items", csid: "items",
-  cand: "items", kyudb: "items", woodslip: "items", mokkanko: "items",
+  cand: "items", kyudb: "items", woodslip: "items", mokkanko: "items", ryuoki: "items",
+  uigwe: "items",
+  nrich_epigraphy: "items",
 });
 function summaryText(key, info) {
   const count = SUMMARY_PLURAL[info.name];
@@ -4462,6 +4626,10 @@ const REFERENCE_SOURCES = Object.freeze({
   kyudb: { label: "source.kyudb.candidates", note: "source.kyudb.candidate_note" },
   woodslip: { label: "source.woodslip.candidates", note: "source.woodslip.candidate_note" },
   mokkanko: { label: "source.mokkanko.candidates", note: "source.mokkanko.candidate_note" },
+  ryuoki: { label: "source.ryuoki.candidates", note: "source.ryuoki.candidate_note" },
+  uigwe: { label: "source.uigwe.candidates", note: "source.uigwe.candidate_note" },
+  fosizhi: { label: "source.fosizhi.candidates", note: "source.fosizhi.candidate_note" },
+  nrich_epigraphy: { label: "source.nrich_epigraphy.candidates", note: "source.nrich_epigraphy.candidate_note" },
 });
 const panelAnswers = new WeakMap();
 
@@ -4515,7 +4683,7 @@ function renderPanel(panel, name, answer, request) {
   if (retry) {
     setPanelControlText(panel, retry, t("search.retry_source"));
     retry.classList.toggle("is-hidden", Boolean(panel.dataset.stopped) || !retryableSourceError(answer));
-    retry.disabled = searchBusy;
+    retry.disabled = searchBusy || normBusy || Boolean(panel.dataset.normalizationChanged);
     retry.onclick = () => retrySource(lastAnswers.findIndex(entry => entry.source === name));
   }
   const external = panel.querySelector(".external-source");
@@ -4562,13 +4730,13 @@ function renderPanel(panel, name, answer, request) {
     ? t("library.folder", { n: numberText(textCount(localInfo(name))), folder: localLabel(name) })
     : sourceSummary(answer.source);
   if (LOCAL_SOURCES.includes(name) && localInfo(name)?.folder) status.title = localInfo(name).folder;
-  if ((name === "ships" || name === "engishiki") && answer.source?.external_only === true && external) {
+  if (answer.source?.external_only === true && external && EXTERNAL_ONLY_SOURCES.includes(name)) {
     likely.classList.add("is-hidden");
     less.classList.add("is-hidden");
     if (continuation) continuation.classList.add("is-inactive");
     if (sortScope) sortScope.classList.add("is-inactive");
     const link = external.querySelector("a");
-    setPanelControlText(panel, link, t("source.external.open"));
+    setPanelControlText(panel, link, t(name === "jicheng" ? "source.jicheng.open" : "source.external.open"));
     link.href = answer.external_search_url;
     link.onclick = event => {
       event.preventDefault();
@@ -4658,30 +4826,12 @@ function globalSortOrder() {
 }
 
 function panelDateStats(answer) {
-  const session = answer?.session;
-  const pagination = answer?.pagination;
-  if (session || pagination) {
-    const counts = session?.displayedCounts ?? pagination?.counts;
-    const dates = session?.displayedDatedCounts ?? pagination?.dated_counts;
-    const eraKinds = session?.displayedEraKinds ?? pagination?.era_kinds;
-    const total = (counts?.likely || 0) + (counts?.less || 0);
-    const dated = (dates?.likely || 0) + (dates?.less || 0);
-    const kinds = Array.isArray(eraKinds) ? eraKinds : [];
-    return { total, dated, kinds };
-  }
-  const rows = [...(answer?.likely || []), ...(answer?.less || [])];
-  const datedRows = rows.filter(row => row?.era && Number.isFinite(row.era.year));
-  const kinds = [...new Set(datedRows.map(row => row.era?.kind).filter(kind => typeof kind === "string" && kind))];
-  return { total: rows.length, dated: datedRows.length, kinds };
+  return resultState.panelDateStats(answer);
 }
 
 function effectivePanelSort(source, entry, stats) {
-  const order = globalSortOrder();
-  if (order !== "era" && order !== "era-desc") return "source";
-  if (typeof LOCAL_SOURCES !== "undefined" && LOCAL_SOURCES.includes(source)) return order;
-  if (entry?.answer?.server_sort?.applied === order) return "source";
-  if (entry?.sortReceivedOptIn === true && (stats?.dated || 0) > 0) return order;
-  return "source";
+  const isLocal = typeof LOCAL_SOURCES !== "undefined" && LOCAL_SOURCES.includes(source);
+  return resultState.effectivePanelSort(globalSortOrder(), isLocal, entry, stats);
 }
 
 function renderPanelSortScope(panel, source, entry, stats) {
@@ -4709,7 +4859,8 @@ function renderPanelSortScope(panel, source, entry, stats) {
       ? SERVER_SORT_BASIS_KEYS[serverSort.basis]
       : "";
     const basis = basisKey ? t(basisKey) : "";
-    const busy = typeof searchBusy === "boolean" && searchBusy;
+    const busy = Boolean(panel.dataset?.normalizationChanged || panel.dataset?.stopped)
+      || (typeof normBusy === "boolean" && normBusy) || (typeof searchBusy === "boolean" && searchBusy);
     const findEntryIndex = () => {
       if (typeof lastAnswers === "undefined" || !Array.isArray(lastAnswers)) return -1;
       const exact = lastAnswers.indexOf(entry);
@@ -4851,7 +5002,7 @@ form.addEventListener("keydown", event => {
   if (event.isComposing || event.keyCode === 229) event.preventDefault();
 });
 function retryableSourceError(answer) {
-  return ["network", "source_failed", "source_internal"].includes(answer?.error);
+  return searchLifecycle.retryable(answer);
 }
 
 function setStatusKey(key, { preserveExternal = false } = {}) {
@@ -4893,25 +5044,14 @@ function syncSearchStatus() {
 }
 
 function beginSearchRun(version, entries) {
-  const run = {
-    version,
-    entries,
-    pending: new Set(),
-    stopRequested: false,
-    stopAck: "none",
-    finished: false,
-    cleared: false,
-    statusText: "",
-    presentationFailed: false,
-  };
+  const run = searchLifecycle.start(version, entries);
   activeRun = run;
   searchBusy = true;
   terminalStatusKey = "";
   return run;
 }
 function trackPending(run) {
-  const token = {};
-  run.pending.add(token);
+  const token = searchLifecycle.track(run);
   searchBusy = true;
   return token;
 }
@@ -4920,27 +5060,11 @@ function settlePending(run, token) {
   run.pending.delete(token);
   maybeFinishRun(run);
 }
-function runErrorCount(run) {
-  return run.entries.filter(entry => (entry.answer?.error || entry.answer?.session?.advanceError
-    || entry.answer?.continuation?.advanceError) && !entry.answer.stopped).length;
-}
 function finishRun(run) {
   if (!run || run.finished || activeRun !== run) return;
   run.finished = true;
   searchBusy = false;
-  const superseded = run.version !== searchVersion && !run.stopRequested;
-  if (superseded) terminalStatusKey = "";
-  else if (run.stopRequested) {
-    // A failed acknowledgement is only a draining-state warning; the terminal
-    // state is the generic stopped message, or blank when the rows were cleared.
-    terminalStatusKey = run.cleared ? "" : "results.stopped";
-  } else {
-    const hasPausedItkc = (run.entries || []).some(entry => entry.source === "itkc" && entry.answer?.session?.state === "paused");
-    terminalStatusKey = run.presentationFailed ? "error.source_internal"
-      : runErrorCount(run) ? "results.complete_errors"
-      : hasPausedItkc ? "results.itkc_paused"
-      : "results.complete";
-  }
+  terminalStatusKey = searchLifecycle.terminalStatus(run, searchVersion);
   setStatusKey(terminalStatusKey, { preserveExternal: true });
   if (run.cleared) {
     lastAnswers = [];
@@ -4950,25 +5074,14 @@ function finishRun(run) {
   globalThis.workspaceUI?.finish(run);
 }
 function maybeFinishRun(run) {
-  if (!run || run.finished || activeRun !== run) return;
-  if (run.pending.size) return;
-  if (run.stopRequested && run.stopAck === "pending") return;
-  finishRun(run);
+  if (searchLifecycle.canFinish(run, activeRun)) finishRun(run);
 }
 
 // Stop request: mark pending entries informational, invalidate the generation,
 // and wait for both the calls and the bridge acknowledgement before unlocking.
 async function requestSearchStop({ fromClear = false } = {}) {
   const run = typeof activeRun === "undefined" ? null : activeRun;
-  if (!run || run.finished) return false;
-  if (fromClear) run.cleared = true;
-  if (run.stopRequested) return false;
-  run.stopRequested = true;
-  run.stopAck = "pending";
-  for (const entry of run.entries) {
-    entry.stopped = true;
-    if (!entry.answer) entry.answer = { stopped: true };
-  }
+  if (!searchLifecycle.requestStop(run, fromClear)) return false;
   document.querySelectorAll("#panels > .panel").forEach(panel => { panel.dataset.stopped = "true"; });
   try {
     if (typeof renderAll === "function") renderAll();
@@ -4999,8 +5112,7 @@ async function requestSearchStop({ fromClear = false } = {}) {
 
 async function receiveSource(run, entry, index, token) {
   try {
-    if (!run || run.finished || run.stopRequested || run.cleared
-      || run.version !== searchVersion || activeRun !== run) return;
+    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
     const source = entry.source;
     let answer;
     if (source === "itkc" && typeof api === "function" && typeof api().start_itkc_search === "function") {
@@ -5049,23 +5161,20 @@ async function receiveSource(run, entry, index, token) {
         answer = { error: "network" };
       }
     }
-    if (!run || run.finished || run.stopRequested || run.cleared
-      || run.version !== searchVersion || activeRun !== run) return;
+    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
     // A first search may have loaded this saved slot; refresh its count before
     // the panel words the source line.
     if (LOCAL_SOURCES.includes(source)) {
       try {
         const refreshed = await api().local_libraries();
-        if (!run || run.finished || run.stopRequested || run.cleared
-          || run.version !== searchVersion || activeRun !== run) return;
+        if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
         localState = refreshed;
         updateSource();
       } catch {
         // Keep the counts already on screen; the search answer is still valid.
       }
     }
-    if (!run || run.finished || run.stopRequested || run.cleared
-      || run.version !== searchVersion || activeRun !== run) return;
+    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
     entry.answer = answer;
     const panel = document.querySelectorAll("#panels > .panel")[index];
     if (panel) renderPanel(panel, source, answer, entry.request);
@@ -5076,57 +5185,32 @@ async function receiveSource(run, entry, index, token) {
     settlePending(run, token);
   }
 }
-async function retrySource(index) {
-  const run = typeof activeRun === "undefined" ? null : activeRun;
-  const entry = lastAnswers[index];
-  if (!run || !run.finished || run.stopRequested || run.cleared) return;
-  if (!entry?.request || !retryableSourceError(entry.answer)) return;
-  // Retry reuses the run, its original immutable request and the same stop
-  // lifecycle; it never creates a second search version.
-  run.finished = false;
-  run.stopAck = "none";
-  run.presentationFailed = false;
-  searchBusy = true;
-  terminalStatusKey = "";
-  setStatusKey("");
-  syncSearchButton();
-  try {
-    entry.answer = null;
-    const panel = document.querySelectorAll("#panels > .panel")[index];
-    if (panel) renderPanel(panel, entry.source, null, entry.request);
-    const token = trackPending(run);
-    await receiveSource(run, entry, index, token);
-  } catch (error) {
-    run.presentationFailed = true;
-    if (run.pending.size === 0) maybeFinishRun(run);
-    throw error;
-  }
+function retrySource(index) {
+  return rerunSource(index);
 }
 
-async function requerySourceSort(index, targetSort) {
-  const run = typeof activeRun === "undefined" ? null : activeRun;
+function requerySourceSort(index, targetSort) {
+  return rerunSource(index, targetSort);
+}
+
+async function rerunSource(index, targetSort) {
+  const run = activeRun;
   const entry = lastAnswers[index];
-  if (!run || !run.finished || searchBusy || run.stopRequested || run.cleared) return;
-  if (!entry?.request || !["source", "era", "era-desc"].includes(targetSort)) return;
-  entry.request = { ...entry.request, sort: targetSort, generation: run.version };
-  entry.sortReceivedOptIn = false;
-  run.finished = false;
-  run.stopAck = "none";
-  run.presentationFailed = false;
+  if (!searchLifecycle.restartSource(run, entry, searchVersion, lastAnswers, searchBusy || normBusy, targetSort)) return;
   searchBusy = true;
-  terminalStatusKey = "";
-  setStatusKey("");
-  syncSearchButton();
   try {
-    entry.answer = null;
+    setStatusKey("");
+    syncSearchButton();
     const panel = document.querySelectorAll("#panels > .panel")[index];
-    panel?.querySelectorAll?.(".group")?.forEach?.(group => { group.dataset.start = "0"; });
+    if (targetSort !== undefined) {
+      panel?.querySelectorAll?.(".group")?.forEach?.(group => { group.dataset.start = "0"; });
+    }
     if (panel) renderPanel(panel, entry.source, null, entry.request);
     const token = trackPending(run);
     await receiveSource(run, entry, index, token);
   } catch (error) {
     run.presentationFailed = true;
-    if (run.pending.size === 0) maybeFinishRun(run);
+    maybeFinishRun(run);
     throw error;
   }
 }
@@ -5167,11 +5251,6 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
     : (sortSelect ? sortSelect.value : "source");
   const currentLang = typeof currentLanguage === "string" ? currentLanguage : "en";
 
-  let startValue = Number(section.dataset.start || 0);
-  if (!Number.isFinite(startValue)) startValue = 0;
-  let start = Math.max(0, Math.floor(startValue / PAGE) * PAGE);
-  if (start >= total) start = 0;
-
   list.replaceChildren();
   labelGroup(section, labelKey, owner, total);
   section.classList.toggle("is-hidden", keepHidden || (!keepVisibleWhenEmpty && total === 0 && section.classList.contains("less")));
@@ -5194,44 +5273,20 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
     return;
   }
 
-  let shown = start;
-  const syncPages = () => {
-    if (!navigation) return;
-    const hideNav = total <= PAGE;
-    const prev = navigation.querySelector(".page-previous");
-    const next = navigation.querySelector(".page-next");
-    const prevDisabled = start === 0;
-    const nextDisabled = shown >= total;
-    const fallback = section.querySelector(".jump-to") || section;
-    if (typeof handoffDisabledControlFocus === "function") {
-      handoffDisabledControlFocus(prev, hideNav || prevDisabled, !hideNav && !nextDisabled ? next : null, fallback);
-      handoffDisabledControlFocus(next, hideNav || nextDisabled, !hideNav && !prevDisabled ? prev : null, fallback);
-    }
-    navigation.hidden = hideNav;
-    if (prev) prev.disabled = prevDisabled;
-    if (next) next.disabled = nextDisabled;
-    const range = navigation.querySelector(".page-range");
-    if (range) {
-      range.textContent = t("results.page_range", {
-        from: numberText(start + 1),
-        to: numberText(shown),
-        total: numberText(total),
-      });
-    }
-  };
-
-  const showSessionPage = async (targetStart, move = false) => {
+  let start = 0, shown = 0;
+  const loadSessionPage = async (targetStart, move) => {
     section._sessionLoadToken = null;
     section.setAttribute("aria-busy", "false");
     if (loadingEl) {
       if (typeof setLiveStatusText === "function") setLiveStatusText(loadingEl, "");
       else loadingEl.textContent = "";
     }
-    start = targetStart;
-    shown = Math.min(start + PAGE, total);
+    const bounds = resultState.pageRange(targetStart, total, PAGE);
+    start = bounds.start;
+    shown = bounds.shown;
     section.dataset.start = String(start);
     section.dataset.shown = String(shown);
-    syncPages();
+    syncPageControls(section, navigation, bounds);
 
     if (section.isConnected === false || section.classList.contains("is-closed") || section.classList.contains("is-hidden")) {
       page.dirty = true;
@@ -5312,6 +5367,11 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
     }
   };
 
+  // The pager already displays the new range while its cards are in flight.
+  // A jump into that range must wait for the same read.
+  const showSessionPage = (targetStart, move = false) => {
+    page.loading = loadSessionPage(targetStart, move);
+  };
   const page = { dirty: true, render: () => { if (page.dirty) showSessionPage(start); } };
   resultPages.set(section, page);
 
@@ -5332,27 +5392,18 @@ function fillSessionGroup(section, entry, group, labelKey, keepVisibleWhenEmpty 
     }
   }
 
-  showSessionPage(start);
+  showSessionPage(section.dataset.start);
 
-  setupJump(section, total, async number => {
+  setupJump(section, total, async (number, origin) => {
     const jumpToken = {};
     section._sessionJumpToken = jumpToken;
     const targetStart = pageStartFor(number);
     if (page.dirty || targetStart < start || targetStart >= shown) {
-      await showSessionPage(targetStart);
+      showSessionPage(targetStart);
     }
+    await page.loading;
     if (section._sessionJumpToken !== jumpToken || resultPages.get(section) !== page) return;
-    const target = list.querySelector(`.card[data-number="${number}"]`);
-    if (!target) return;
-    const align = () => {
-      if (resultPages.get(section) !== page || page.dirty || section.isConnected === false
-        || target.isConnected === false || section.classList.contains("is-closed")
-        || section.classList.contains("is-hidden")) return;
-      target.scrollIntoView?.({ block: "start" });
-    };
-    align();
-    requestAnimationFrame(() => requestAnimationFrame(align));
-    document.fonts?.ready?.then?.(align);
+    showJumpTarget(section, page, list, number, origin);
   });
 }
 
@@ -5387,7 +5438,7 @@ function renderSessionContinuation(panel, entry) {
   const retryBtn = continuation.querySelector(".continuation-retry");
 
   const isStopped = Boolean(panel.dataset.stopped) || session.state === "cancelled";
-  if (isStopped) {
+  if (isStopped || panel.dataset.normalizationChanged) {
     if (applyBtn) {
       applyBtn.classList.add("is-hidden");
       applyBtn.disabled = true;
@@ -5398,7 +5449,7 @@ function renderSessionContinuation(panel, entry) {
       advanceBtn.disabled = true;
     }
     if (retryBtn) retryBtn.classList.add("is-hidden");
-    setContStatus(t("results.stopped"), false);
+    setContStatus(isStopped ? t("results.stopped") : "", false);
     return;
   }
 
@@ -5475,8 +5526,7 @@ function renderSessionContinuation(panel, entry) {
 
 async function advanceItkcSession(entry, panel) {
   const run = typeof activeRun === "undefined" ? null : activeRun;
-  if (!run || !run.finished || searchBusy || run.stopRequested || run.cleared
-    || !lastAnswers.includes(entry)) return;
+  if (!searchLifecycle.canResume(run, entry, searchVersion, lastAnswers, searchBusy || normBusy)) return;
   const session = entry.answer?.session;
   if (!session || session.state === "cancelled" || session.completed >= session.total) return;
   if (session.advancing) return;
@@ -5496,7 +5546,7 @@ async function advanceItkcSession(entry, panel) {
     if (!apiObj || typeof apiObj.advance_itkc_search !== "function") return;
     const res = await apiObj.advance_itkc_search(session.id, gen);
 
-    if (!run || run.cleared || run.stopRequested || activeRun !== run) return;
+    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
 
     if (res?.id === session.id) {
       session.state = res.state;
@@ -5520,7 +5570,7 @@ async function advanceItkcSession(entry, panel) {
       session.advanceError = "source_internal";
     }
   } catch {
-    if (!run || run.cleared || run.stopRequested || activeRun !== run) return;
+    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
     session.advanceError = "network";
   } finally {
     session.advancing = false;
@@ -5532,7 +5582,7 @@ async function advanceItkcSession(entry, panel) {
 }
 
 function applySessionResults(entry, panel) {
-  if (panel?.dataset.stopped) return;
+  if (panel?.dataset.stopped || panel?.dataset.normalizationChanged || normBusy) return;
   const session = entry.answer?.session;
   if (!session || session.state === "cancelled") return;
   session.displayedRevision = session.revision;
@@ -5591,11 +5641,11 @@ function renderPageContinuation(panel, entry) {
   const retryBtn = continuation.querySelector(".continuation-retry");
 
   const isStopped = Boolean(panel.dataset.stopped);
-  if (isStopped) {
+  if (isStopped || panel.dataset.normalizationChanged) {
     if (applyBtn) { applyBtn.classList.add("is-hidden"); applyBtn.disabled = true; applyBtn.onclick = null; }
     if (advanceBtn) { advanceBtn.classList.add("is-hidden"); advanceBtn.disabled = true; }
     if (retryBtn) retryBtn.classList.add("is-hidden");
-    setContStatus(t("results.stopped"), false);
+    setContStatus(isStopped ? t("results.stopped") : "", false);
     return;
   }
 
@@ -5681,8 +5731,7 @@ function renderPageContinuation(panel, entry) {
 
 async function advanceDocuSkyPage(entry, panel) {
   const run = typeof activeRun === "undefined" ? null : activeRun;
-  if (!run || !run.finished || searchBusy || run.stopRequested || run.cleared
-    || !lastAnswers.includes(entry)) return;
+  if (!searchLifecycle.canResume(run, entry, searchVersion, lastAnswers, searchBusy || normBusy)) return;
   const cont = entry.answer?.continuation;
   if (!cont || cont.mode !== "page" || !cont.has_more || cont.page >= cont.max_pages
     || cont.stoppedRepeated || cont.advancing || cont.pendingPage) return;
@@ -5707,7 +5756,7 @@ async function advanceDocuSkyPage(entry, panel) {
       generation: gen,
     });
 
-    if (!run || run.cleared || run.stopRequested || activeRun !== run) return;
+    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
 
     if (res && res.error) {
       cont.advanceError = res.error;
@@ -5721,7 +5770,7 @@ async function advanceDocuSkyPage(entry, panel) {
       cont.advanceError = "source_internal";
     }
   } catch {
-    if (!run || run.cleared || run.stopRequested || activeRun !== run) return;
+    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
     cont.advanceError = "network";
   } finally {
     cont.advancing = false;
@@ -5733,7 +5782,7 @@ async function advanceDocuSkyPage(entry, panel) {
 }
 
 async function applyDocuSkyPage(entry, panel) {
-  if (panel?.dataset.stopped) return;
+  if (panel?.dataset.stopped || panel?.dataset.normalizationChanged || normBusy) return;
   const cont = entry.answer?.continuation;
   const pending = cont?.pendingPage;
   if (!cont || !pending || cont.applying) return;
@@ -5747,21 +5796,25 @@ async function applyDocuSkyPage(entry, panel) {
     const answer = entry.answer;
     let merged;
     cont.advanceError = null;
-    cont.applying = true;
+    const setApplying = value => {
+      cont.applying = value;
+      globalThis.syncNormalizationButtons?.();
+    };
+    setApplying(true);
     renderPageContinuation(panel, entry);
     try {
       merged = answer.pagination
         ? await apiObj.apply_docusky_page(answer.snapshot_id, pending.page_token, true)
         : await apiObj.apply_docusky_page(answer.snapshot_id, pending.page_token);
     } catch {
-      cont.applying = false;
+      setApplying(false);
       if (panel?.isConnected !== false && entry.answer === answer) {
         cont.advanceError = "source_internal";
         renderPageContinuation(panel, entry);
       }
       return;
     }
-    cont.applying = false;
+    setApplying(false);
     if (panel?.dataset.stopped || panel?.isConnected === false || entry.answer !== answer) return;
     if (merged && merged.error) {
       cont.advanceError = merged.error;
@@ -5828,10 +5881,29 @@ async function applyDocuSkyPage(entry, panel) {
   };
   renderPanel(panel, entry.source, entry.answer, entry.request);
 }
+function failValidation(field, key, vars) {
+  terminalStatusKey = "";
+  const message = t(key, vars);
+  const bar = document.getElementById("results-bar");
+  const wasHidden = Boolean(bar?.classList?.contains("is-hidden"));
+  bar?.classList?.remove("is-hidden");
+  const status = document.getElementById("status");
+  status.classList?.add("is-error");
+  if (typeof setLiveStatusText === "function") {
+    setLiveStatusText(status, message, { reannounce: true, defer: wasHidden });
+  } else {
+    status.textContent = message;
+  }
+  document.getElementById("search-validation-detail").textContent = message;
+  globalThis.workspaceUI?.reveal(field);
+  setSearchFieldInvalid(field, true);
+  field?.focus?.();
+}
+
 form.addEventListener("submit", async event => {
   // Validate the active controls here so hidden inputs cannot block submission.
   event.preventDefault();
-  if (searchBusy) return;
+  if (searchBusy || normBusy) return;
   clearSearchValidation();
   if (typeof setExportStatus === "function") setExportStatus("", null);
   if (!hasUsableSources()) {
@@ -5843,24 +5915,6 @@ form.addEventListener("submit", async event => {
   }
   const currentMode = mode();
   let patternExpr = "";
-  const failValidation = (field, key, vars) => {
-    terminalStatusKey = "";
-    const message = t(key, vars);
-    const bar = document.getElementById("results-bar");
-    const wasHidden = Boolean(bar?.classList?.contains("is-hidden"));
-    bar?.classList?.remove("is-hidden");
-    const status = document.getElementById("status");
-    status.classList?.add("is-error");
-    if (typeof setLiveStatusText === "function") {
-      setLiveStatusText(status, message, { reannounce: true, defer: wasHidden });
-    } else {
-      status.textContent = message;
-    }
-    document.getElementById("search-validation-detail").textContent = message;
-    globalThis.workspaceUI?.reveal(field);
-    setSearchFieldInvalid(field, true);
-    field?.focus?.();
-  };
   if (currentMode === "pattern") {
     if (!patternFile) {
       const built = buildPatternExpression();
@@ -5889,7 +5943,7 @@ form.addEventListener("submit", async event => {
             : { mode: "pattern", expression: patternExpr })
         : { mode: "words", query: document.getElementById("query").value };
     const names = sources();
-    if (typeof reviewUI !== "undefined") reviewUI.capture(body, names);
+    if (typeof reviewUI !== "undefined") reviewUI.capture(body, names, version);
     makePanels(names);
     lastAnswers = names.map(source => {
       const extra = source === "historydb"
@@ -5898,9 +5952,11 @@ form.addEventListener("submit", async event => {
           ? { item: nahfItem }
           : source === "ships"
             ? { database: shipsDatabase }
-            : source === "cbeta"
-              ? { sort: globalSortOrder() }
-              : {};
+            : source === "kyudb"
+              ? { collection: kyudbCollection }
+              : source === "cbeta"
+                ? { sort: globalSortOrder() }
+                : {};
       return { source, answer: null, request: { ...body, ...extra, source, generation: version } };
     });
     run = beginSearchRun(version, lastAnswers);
@@ -5944,10 +6000,8 @@ document.getElementById("pattern-toggle-exclusions")?.addEventListener("click", 
   const open = box.classList.contains("is-hidden");
   box.classList.toggle("is-hidden", !open);
   event.currentTarget.setAttribute("aria-expanded", String(open));
-  if (open) {
-    syncPatternBuilderControls();
-    box.querySelector("input")?.focus();
-  }
+  // Rebuilding here would detach the invalid field that validation is about to focus.
+  if (open) box.querySelector("input")?.focus();
 });
 document.getElementById("pattern-exclusions")?.addEventListener("input", syncPatternExclusionCount);
 form.addEventListener("input", event => {
@@ -5957,7 +6011,7 @@ const clearPatternFileOnInput = () => {
   if (patternFile) clearPatternFileState();
 };
 document.querySelector("#view-search .boxes.pattern")?.addEventListener("input", clearPatternFileOnInput);
-document.querySelector("#view-search .pattern-options")?.addEventListener("input", clearPatternFileOnInput);
+document.getElementById("pattern-advanced")?.addEventListener("input", clearPatternFileOnInput);
 let patternPickSeq = 0;
 document.getElementById("pattern-file-pick")?.addEventListener("click", async () => {
   if (searchBusy) return;
@@ -6002,7 +6056,8 @@ document.getElementById("pattern-file-pick")?.addEventListener("click", async ()
 });
 document.getElementById("pattern-file-clear")?.addEventListener("click", () => {
   clearPatternFileState();
-  document.getElementById("pattern-file-pick")?.focus();
+  const folded = document.getElementById("pattern-library")?.hidden;
+  document.getElementById(folded ? "pattern-library-toggle" : "pattern-file-pick")?.focus();
 });
 document.getElementById("export-results")?.addEventListener("click", async () => {
   if (searchBusy || exportBusy) return;
@@ -6034,7 +6089,7 @@ async function exportSnapshots(request, report = setExportStatus) {
     }
     let res = await api().export_results(prep.token, "");
     if (res?.error === "export_exists" && res.overwrite_token) {
-      if (await askExportOverwrite(res.path)) {
+      if (await askExportOverwrite(res.path, { withMetadata: true })) {
         res = await api().export_results("", res.overwrite_token);
       } else {
         if (typeof api().cancel_export === "function") {
@@ -6091,7 +6146,6 @@ document.querySelectorAll(".clear").forEach(button => button.addEventListener("c
 }));
 
 let normSettingsState = null;
-let normBusy = false;
 let patternPresetsState = [];
 let patternPresetBusy = false;
 
@@ -6117,96 +6171,162 @@ function setPendingControl(control, pending) {
   else control?.removeAttribute?.("aria-disabled");
 }
 
+const normFields = [
+  ["variation_selectors", "norm-variation-selectors", "keep"],
+  ["whitespace", "norm-whitespace", "keep"],
+  ["line_breaks", "norm-line-breaks", "delete"],
+  ["notes", "norm-notes", "barrier"],
+  ["note_open", "norm-note-open", ""],
+  ["note_close", "norm-note-close", ""],
+];
+let normVariantDraft = null;
+let normFeedback = null;
+
+function normalizationValues() {
+  return Object.fromEntries(normFields.map(([key, id, fallback]) =>
+    [key, document.getElementById(id)?.value ?? fallback]));
+}
+
+function showNormalizationFeedback(key = "", error = false) {
+  normFeedback = key ? { key, error } : null;
+  const status = document.getElementById("norm-status");
+  setInlineStatus(status, key ? t(key) : "", error);
+}
+
+function normalizationDraft() {
+  const values = normalizationValues();
+  const enabled = Boolean(document.getElementById("norm-variants-enabled")?.checked);
+  const active = normSettingsState?.variant_table;
+  const table = enabled ? normVariantDraft?.variant_table || active : null;
+  const dirty = enabled !== Boolean(active) || Boolean(normVariantDraft)
+    || normFields.some(([key, , fallback]) => values[key] !== (normSettingsState?.[key] ?? fallback));
+  return { values, enabled, table, dirty };
+}
+
 function syncNormalizationLabels() {
-  const nameEl = document.getElementById("norm-variants-name");
-  const clearBtn = document.getElementById("norm-variants-clear");
-  if (!nameEl) return;
-  const vt = normSettingsState?.variant_table || null;
-  if (vt) {
-    nameEl.textContent = t("norm.variants_active", {
-      id: vt.id,
-      version: vt.version,
-      count: numberText(vt.count || 0),
-    });
-    clearBtn?.classList.remove("is-hidden");
+  const byId = id => document.getElementById(id);
+  const name = byId("norm-variants-name");
+  if (!name) return;
+  const { enabled, table, dirty } = normalizationDraft();
+  const pick = byId("norm-variants-pick");
+  const discard = byId("norm-discard");
+  byId("norm-pending").hidden = !dirty;
+  if (!dirty) handoffControlFocus(byId("norm-apply"), discard);
+  discard.hidden = !dirty;
+  pick.hidden = !enabled;
+  pick.classList.toggle("go", enabled && !table);
+  pick.classList.toggle("open", !enabled || Boolean(table));
+  pick.textContent = t(table ? "norm.variants_change" : "norm.variants_pick");
+  if (table) {
+    const label = t("norm.variants_active", {
+      id: table.id, version: table.version, count: numberText(table.count),
+    }, table.count);
+    name.textContent = table.name ? [table.name, label].join(" · ") : label;
   } else {
-    nameEl.textContent = t("norm.variants_none");
-    handoffControlFocus(document.getElementById("norm-variants-pick"), clearBtn);
-    clearBtn?.classList.add("is-hidden");
+    name.textContent = enabled ? t("norm.variants_none")
+      : normSettingsState?.variant_table ? t("norm.variants_clear") : "";
   }
+  name.hidden = !name.textContent;
+  if (normFeedback) {
+    const status = byId("norm-status");
+    const text = t(normFeedback.key);
+    if (status.textContent !== text) setInlineStatus(status, text, normFeedback.error);
+  }
+  syncNormalizationButtons();
+}
+
+function fillNormalizationFields(settings) {
+  for (const [key, id, fallback] of normFields) {
+    const field = document.getElementById(id);
+    if (field) field.value = settings[key] ?? fallback;
+  }
+  document.getElementById("norm-variants-enabled").checked = Boolean(settings.variant_table);
 }
 
 function applyNormalizationUIState(settings) {
-  normSettingsState = settings || null;
   if (!settings) return;
-  const byId = id => document.getElementById(id);
-  if (byId("norm-variation-selectors")) byId("norm-variation-selectors").value = settings.variation_selectors || "keep";
-  if (byId("norm-whitespace")) byId("norm-whitespace").value = settings.whitespace || "keep";
-  if (byId("norm-line-breaks")) byId("norm-line-breaks").value = settings.line_breaks || "delete";
-  if (byId("norm-notes")) byId("norm-notes").value = settings.notes || "barrier";
-  if (byId("norm-note-open")) byId("norm-note-open").value = settings.note_open || "";
-  if (byId("norm-note-close")) byId("norm-note-close").value = settings.note_close || "";
+  normSettingsState = settings;
+  normVariantDraft = null;
+  fillNormalizationFields(settings);
+  showNormalizationFeedback(settings.variants_missing ? "norm.variants_missing" : "", settings.variants_missing);
   syncNormalizationLabels();
-  if (settings.variants_missing) {
-    setInlineStatus(byId("norm-status"), t("norm.variants_missing"), true);
-  }
 }
 
 function normalizationBlocked() {
-  return normBusy || searchBusy || isLocalBusy();
+  return searchLifecycle.normalizationBlocked(normBusy, searchBusy, isLocalBusy(), lastAnswers);
 }
 
 function syncNormalizationButtons() {
   const blocked = normalizationBlocked();
-  for (const id of ["norm-apply", "norm-reset", "norm-variants-pick", "norm-variants-clear"]) {
-    setPendingControl(document.getElementById(id), blocked);
+  const toggle = document.getElementById("norm-variants-enabled");
+  const missing = toggle?.checked && !(normVariantDraft?.variant_table || normSettingsState?.variant_table);
+  for (const id of ["norm-apply", "norm-reset", "norm-variants-pick", "norm-discard"]) {
+    setPendingControl(document.getElementById(id), blocked || (id === "norm-apply" && missing));
   }
+  // Editing during the rebuild would lose changes when the response fills the form.
+  for (const [, id] of normFields) {
+    const field = document.getElementById(id);
+    if (field) field.disabled = normBusy;
+  }
+  if (toggle) toggle.disabled = normBusy;
 }
 
-async function commitNormalizationResponse(res) {
-  if (!res || res.error) {
-    setInlineStatus(
-      document.getElementById("norm-status"),
-      errorText(res?.error || "normalization_conflict", res),
-      true
-    );
-    if (normSettingsState) applyNormalizationUIState(normSettingsState);
-    return false;
-  }
+function commitNormalizationResponse(res) {
   if (res.library) library = res.library;
   if (res.local) localState = res.local;
   if (res.settings) applyNormalizationUIState(res.settings);
-  searchVersion += 1;
+  searchVersion = searchLifecycle.applyNormalization(activeRun, searchVersion, res);
+  if (activeRun?.normalizationChanged) {
+    document.querySelectorAll("#panels > .panel").forEach((panel, index) => {
+      panel.dataset.normalizationChanged = "true";
+      const entry = lastAnswers[index];
+      if (entry?.answer?.session) renderSessionContinuation(panel, entry);
+      if (entry?.answer?.continuation) renderPageContinuation(panel, entry);
+    });
+    setStatusKey("results.normalization_changed", { preserveExternal: true });
+  }
   showLibrary();
   updateSource();
-  setInlineStatus(document.getElementById("norm-status"), t("norm.saved"), false);
-  return true;
+  showNormalizationFeedback("norm.saved");
+}
+
+async function runNormalizationAction(action, onSuccess) {
+  if (normalizationBlocked()) return;
+  normBusy = true;
+  try {
+    syncSearchButton();
+    const res = await action();
+    if (res?.cancelled) return;
+    if (!res || res.error) {
+      showNormalizationFeedback("error." + (res?.error || "normalization_conflict"), true);
+      return;
+    }
+    onSuccess(res);
+  } catch {
+    showNormalizationFeedback("error.network", true);
+  } finally {
+    normBusy = false;
+    syncSearchButton();
+  }
 }
 
 async function submitNormalizationForm() {
   if (normalizationBlocked()) return;
-  const bridge = api();
-  if (typeof bridge.update_normalization_settings !== "function") return;
-  const byId = id => document.getElementById(id);
-  const payload = {
-    variation_selectors: byId("norm-variation-selectors")?.value || "keep",
-    whitespace: byId("norm-whitespace")?.value || "keep",
-    line_breaks: byId("norm-line-breaks")?.value || "delete",
-    notes: byId("norm-notes")?.value || "barrier",
-    note_open: byId("norm-note-open")?.value || "",
-    note_close: byId("norm-note-close")?.value || "",
-  };
-  normBusy = true;
-  syncNormalizationButtons();
-  try {
-    const res = await bridge.update_normalization_settings(payload);
-    await commitNormalizationResponse(res);
-  } catch {
-    setInlineStatus(byId("norm-status"), errorText("normalization_conflict"), true);
-  } finally {
-    normBusy = false;
-    syncNormalizationButtons();
+  const { values, enabled, table } = normalizationDraft();
+  if (enabled && !table) {
+    document.getElementById("norm-variants-pick").focus();
+    return;
   }
+  if (enabled && normVariantDraft) values.variant_token = normVariantDraft.variant_token;
+  if (!enabled && (normSettingsState?.variant_table || normVariantDraft || normSettingsState?.variants_missing)) {
+    values.clear_variants = true;
+  }
+  await runNormalizationAction(() => api().update_normalization_settings(values), commitNormalizationResponse);
+}
+
+function editNormalization() {
+  showNormalizationFeedback();
+  syncNormalizationLabels();
 }
 
 function renderPatternPresets() {
@@ -6240,10 +6360,17 @@ function syncPatternPresetButtons() {
   const delBtn = document.getElementById("pattern-preset-delete");
   const saveToggle = document.getElementById("pattern-preset-save-toggle");
   const saveConfirm = document.getElementById("pattern-preset-save-confirm");
-  if (!selected) handoffControlFocus(select, loadBtn, delBtn);
+  const presets = document.getElementById("pattern-presets-bar");
+  const hasPresets = patternPresetsState.length > 0;
+  if (!hasPresets) handoffControlFocus(document.getElementById("pattern-library-toggle"), select, loadBtn, delBtn);
+  else if (!selected) handoffControlFocus(select, loadBtn, delBtn);
+  if (presets) presets.hidden = !hasPresets;
   const pending = patternPresetBusy || searchBusy;
   for (const control of [loadBtn, delBtn]) {
-    if (control) control.disabled = !selected;
+    if (control) {
+      control.hidden = !selected;
+      control.disabled = !selected;
+    }
     setPendingControl(control, selected && pending);
   }
   setPendingControl(saveToggle, pending);
@@ -6336,7 +6463,13 @@ async function savePatternPresetFromForm() {
   }
   const built = buildPatternExpression();
   if (!built || built.errorKey || !built.expression) {
-    setInlineStatus(statusEl, t(built?.errorKey || "error.bad_preset"), true);
+    if (built?.field) {
+      clearSearchValidation();
+      setInlineStatus(statusEl, "", false);
+      failValidation(built.field, built.errorKey, built.errorVars);
+    } else {
+      setInlineStatus(statusEl, t(built?.errorKey || "error.bad_preset"), true);
+    }
     return;
   }
   patternPresetBusy = true;
@@ -6368,75 +6501,32 @@ async function savePatternPresetFromForm() {
   }
 }
 
-document.getElementById("norm-apply")?.addEventListener("click", () => submitNormalizationForm());
-document.getElementById("norm-reset")?.addEventListener("click", async () => {
+for (const [, id] of normFields) {
+  const field = document.getElementById(id);
+  field?.addEventListener(field.tagName === "SELECT" ? "change" : "input", editNormalization);
+}
+document.getElementById("norm-variants-enabled")?.addEventListener("change", editNormalization);
+document.getElementById("norm-apply")?.addEventListener("click", submitNormalizationForm);
+document.getElementById("norm-reset")?.addEventListener("click", () => {
   if (normalizationBlocked()) return;
-  const bridge = api();
-  if (typeof bridge.update_normalization_settings !== "function") return;
-  normBusy = true;
-  syncNormalizationButtons();
-  try {
-    const res = await bridge.update_normalization_settings({
-      variation_selectors: "keep",
-      whitespace: "keep",
-      line_breaks: "delete",
-      notes: "barrier",
-      note_open: "",
-      note_close: "",
-      clear_variants: true,
-    });
-    await commitNormalizationResponse(res);
-  } catch {
-    setInlineStatus(
-      document.getElementById("norm-status"),
-      errorText("normalization_conflict"),
-      true
-    );
-  } finally {
-    normBusy = false;
-    syncNormalizationButtons();
-  }
+  fillNormalizationFields({});
+  editNormalization();
 });
-document.getElementById("norm-variants-pick")?.addEventListener("click", async () => {
+document.getElementById("norm-discard")?.addEventListener("click", () => {
   if (normalizationBlocked()) return;
-  const bridge = api();
-  if (typeof bridge.pick_normalization_variants !== "function") return;
-  normBusy = true;
-  syncNormalizationButtons();
-  try {
-    const res = await bridge.pick_normalization_variants(t("review.compare_variant_filetype"));
-    if (res?.cancelled) return;
-    await commitNormalizationResponse(res);
-  } catch {
-    setInlineStatus(
-      document.getElementById("norm-status"),
-      errorText("normalization_conflict"),
-      true
-    );
-  } finally {
-    normBusy = false;
-    syncNormalizationButtons();
-  }
+  const token = normVariantDraft?.variant_token;
+  applyNormalizationUIState(normSettingsState || {});
+  if (token) api().discard_normalization_variants(token).catch(() => {});
 });
-document.getElementById("norm-variants-clear")?.addEventListener("click", async () => {
-  if (normalizationBlocked()) return;
-  const bridge = api();
-  if (typeof bridge.clear_normalization_variants !== "function") return;
-  normBusy = true;
-  syncNormalizationButtons();
-  try {
-    const res = await bridge.clear_normalization_variants();
-    await commitNormalizationResponse(res);
-  } catch {
-    setInlineStatus(
-      document.getElementById("norm-status"),
-      errorText("normalization_conflict"),
-      true
-    );
-  } finally {
-    normBusy = false;
-    syncNormalizationButtons();
-  }
+document.getElementById("norm-variants-pick")?.addEventListener("click", () => {
+  if (!document.getElementById("norm-variants-enabled").checked) return;
+  return runNormalizationAction(
+    () => api().pick_normalization_variants(t("review.compare_variant_filetype")),
+    selection => {
+      normVariantDraft = selection;
+      editNormalization();
+    }
+  );
 });
 document.getElementById("pattern-preset-select")?.addEventListener("change", () => {
   syncPatternPresetButtons();
@@ -6802,11 +6892,12 @@ async function initialize() {
   void loadHomeIcon();
   if (typeof loadWorkFinder === "function") void loadWorkFinder();
   let reviewed = [];
-  const [generation, loaded, locals, options] = await Promise.all([
+  const [generation, loaded, locals, options, kyudbCatalog] = await Promise.all([
     api().search_generation(),
     api().library(),
     api().local_libraries(),
     api().source_options(),
+    api().kyudb_catalog(),
     typeof api().docusky_reviewed === "function"
       ? Promise.resolve(api().docusky_reviewed()).then(items => { reviewed = items || []; })
       : Promise.resolve(),
@@ -6814,6 +6905,7 @@ async function initialize() {
   searchVersion = Math.max(searchVersion, generation);
   library = loaded;
   localState = locals;
+  fillKyudbCollections(kyudbCatalog);
   applySourceOptions(options);
   if (typeof loadNormalizationAndPresets === "function") void loadNormalizationAndPresets();
   for (const db of reviewed) reviewedDocusky.add(db);

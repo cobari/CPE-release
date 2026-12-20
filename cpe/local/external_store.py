@@ -18,7 +18,7 @@ from cpe.local.txt import InputError, parse_bundle_entries
 
 BOOK_NAME = (
     r"(?:(?:gutenberg|ndl)-[1-9][0-9]{0,11}"
-    r"|(?:cbeta|nikh-partial|rise)-[a-f0-9]{24})"
+    r"|(?:cbeta|dunhuang|nikh-partial|rise)-[a-f0-9]{24})"
 )
 
 
@@ -27,7 +27,7 @@ def _text_id(provider: str, book_id: str, unit_id: str) -> str:
     # records distinct while their original XML locators remain in the receipt.
     namespace = (
         f"{provider}:{book_id}:"
-        if provider in {"cbeta", "nikh-partial", "rise"}
+        if provider in {"cbeta", "dunhuang", "nikh-partial", "rise"}
         else f"{provider}:"
     )
     return namespace + unit_id
@@ -224,10 +224,20 @@ def history(folder: Path) -> list[dict[str, Any]]:
         try:
             records, receipts = _book(target)
             first = next(iter(records.values()))
+            title = first["title"]
+            # Fragment titles include their locator. History names the witness
+            # even when the first selected fragment came from its last line.
+            if receipts[0]["provider"] == "dunhuang":
+                details = receipts[0].get("details")
+                if not isinstance(details, dict) or not isinstance(
+                    details.get("source_title"), str
+                ):
+                    raise ExternalError("external_history_conflict")
+                title = details["source_title"]
             result.append(
                 {
                     "book": target.name,
-                    "title": first["title"],
+                    "title": title,
                     "edition": receipts[0]["edition"],
                     "units": len(records),
                     "parts": len(receipts),
@@ -363,9 +373,11 @@ def _save_locked(
                     "halfwidth_punctuation",
                 }
             },
-            # A unit's own heading names one excerpt; `title` names the book and
-            # is what history() shows, so metadata must not replace it.
-            "title": title,
+            # A witness fragment needs a locator on its result row. Other
+            # providers keep the book title, never an arbitrary unit heading.
+            "title": f"{title} · {unit.id}"
+            if download.provider == "dunhuang"
+            else title,
         }
         for unit in download.units
     ]

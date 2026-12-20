@@ -10,7 +10,14 @@ from typing import Any
 
 from cpe.cancellation import Checkpoint
 from cpe.export import csv_out, jsonl
-from cpe.gui.service import Library, Text, edge_flags, indeterminate_reason_code
+from cpe.export.deferred import DeferredResultRecord
+from cpe.gui.service import (
+    Library,
+    Text,
+    edge_flags,
+    pattern_reasons,
+    pattern_references,
+)
 from cpe.match.dsl import DslError, Pattern, Slot
 from cpe.match.engine import (
     Settings,
@@ -21,12 +28,6 @@ from cpe.match.engine import (
 from cpe.match.pattern_file import PatternFileError, PatternSpec, from_mapping, loads
 from cpe.match.result import Result
 from cpe.normalize.options import NormalizationError
-
-ADJACENT = "adjacent"
-INDETERMINATE = "indeterminate"
-SKIPS_NEARER = "skips_nearer"
-CROSSES_CLAUSE = "crosses_clause"
-CLASSIFICATION_UNREVIEWED = "classification_unreviewed"
 
 
 def _is_pair_like(pattern: Pattern) -> bool:
@@ -46,12 +47,16 @@ def search(
     checkpoint: Checkpoint = None,
     inline_id: str = "mcp-pattern",
     include_records: bool = True,
+    defer_records: bool = False,
+    references_only: bool = False,
 ) -> dict[str, Any]:
     """Search local texts using an inline DSL expression or TOML pattern content.
 
     Exactly one of ``expression`` or ``pattern_content`` must be supplied.
     Returns a dict with ``mode="pattern"``, ``likely`` rows, and ``less`` rows.
     """
+    if references_only and include_records:
+        raise ValueError("References exclude canonical records")
     expr_clean = expression.strip()
     has_expr = bool(expr_clean)
     has_content = pattern_content is not None
@@ -100,16 +105,25 @@ def search(
         for index, results in match_batches(
             inputs, specs, prepared_specs, settings, checkpoint
         ):
-            _render_batch(
-                candidates[index],
-                results,
-                settings,
-                spec_seconds,
-                include_records,
-                checkpoint,
-                likely,
-                less,
-            )
+            if references_only:
+                references = pattern_references(
+                    candidates[index], results, settings, spec_seconds, checkpoint
+                )
+                for result, row in zip(results, references, strict=True):
+                    row["pattern_id"] = result.pattern_id
+                    (less if row["reasons"] else likely).append(row)
+            else:
+                _render_batch(
+                    candidates[index],
+                    results,
+                    settings,
+                    spec_seconds,
+                    include_records,
+                    checkpoint,
+                    likely,
+                    less,
+                    defer_records=defer_records,
+                )
             del results
     except NormalizationError:
         return {"error": "normalization"}
@@ -138,6 +152,8 @@ def _render_batch(
     checkpoint: Checkpoint,
     likely: list[dict[str, Any]],
     less: list[dict[str, Any]],
+    *,
+    defer_records: bool = False,
 ) -> None:
     # Pre-collect fixed hits per (pattern_id, text_id, segment.start, segment.end)
     # to keep 【】 highlight markers uniform across placements in the same segment.
@@ -157,6 +173,9 @@ def _render_batch(
         tuple[str, str, int, int], tuple[str, str, str, csv_out.ContextEdges]
     ] = {}
 
+    marks = clause_delimiters(
+        settings, text.local.punctuation, text.local.halfwidth_punctuation
+    )
     for result in results:
         if checkpoint:
             checkpoint()
@@ -180,18 +199,20 @@ def _render_batch(
             rendered[key] = (
                 before,
                 csv_out.segment_display(
-                    result, view.reference, frozenset(paired[key]), view.hidden
+                    result,
+                    view.reference,
+                    frozenset(paired[key]),
+                    view.hidden,
+                    paired_includes_fixed=True,
                 ),
                 after,
                 edges,
             )
         before, segment_shown, after, edges = rendered[key]
 
-        reasons: list[str] = []
-        if result.kind == ADJACENT:
-            reasons.append(ADJACENT)
-        elif result.kind == INDETERMINATE:
-            reasons.append(indeterminate_reason_code(result))
+        reasons = pattern_reasons(
+            result, text, spec_seconds.get(result.pattern_id), marks
+        )
 
         # Slot A: first internal slot of the pattern (canonical csv_out logic)
         first_name = csv_out.first_internal_slot(result.pattern)
@@ -234,22 +255,7 @@ def _render_batch(
                 }
             )
 
-        # Pair diagnostics have an established scope. Other DSL shapes retain
-        # their core evidence but cannot imply those checks were completed.
-        if result.pattern_id not in spec_seconds:
-            reasons.append(CLASSIFICATION_UNREVIEWED)
-        if result.pattern_id in spec_seconds and first_slot is not None:
-            seconds = spec_seconds[result.pattern_id]
-            a_norm = text.normalized.text[first_slot.start : first_slot.end]
-            if any(literal in a_norm for literal in seconds):
-                reasons.append(SKIPS_NEARER)
-            marks = clause_delimiters(
-                settings, text.local.punctuation, text.local.halfwidth_punctuation
-            )
-            if any(mark in a_norm for mark in marks):
-                reasons.append(CROSSES_CLAUSE)
-
-        row = {
+        row: dict[str, Any] = {
             "id": result.result_id,
             "text_id": result.text_id,
             "pattern_id": result.pattern_id,
@@ -272,7 +278,11 @@ def _render_batch(
             "reasons": reasons,
         }
         if include_records:
-            row["record"] = jsonl.to_record(result)
+            row["record"] = (
+                DeferredResultRecord(result)
+                if defer_records
+                else jsonl.to_record(result)
+            )
 
         if reasons:
             less.append(row)

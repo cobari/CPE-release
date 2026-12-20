@@ -161,10 +161,7 @@ def parse(raw: bytes) -> Fetched:
     digits = match.group(1)
     if len(digits) > 12:
         raise SillokError("search_result_layout")
-    try:
-        total = int(digits)
-    except ValueError:
-        raise SillokError("search_result_layout") from None
+    total = int(digits)
     parser = _SillokResults()
     parser.feed(text)
     parser.close()

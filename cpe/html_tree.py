@@ -7,6 +7,11 @@ from collections.abc import Callable, Iterator
 from html.parser import HTMLParser
 
 _WORD_CHAR = re.compile(r"\w")
+_HIDDEN_STYLE = re.compile(
+    r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|"
+    r"content-visibility\s*:\s*hidden)\s*(?:!\s*important\s*)?(?:;|$)",
+    re.IGNORECASE | re.ASCII,
+)
 
 _VOID = frozenset(
     "area base br col embed hr img input link meta param source track wbr".split()
@@ -29,6 +34,15 @@ class Node:
 
     def has_class(self, name: str) -> bool:
         return name in self.attrs.get("class", "").split()
+
+    def explicitly_hidden(self) -> bool:
+        """Check this element only. A collapsed results group can hold valid rows."""
+        return (
+            self.tag == "template"
+            or "hidden" in self.attrs
+            or self.attrs.get("aria-hidden", "").strip().lower() == "true"
+            or _HIDDEN_STYLE.search(self.attrs.get("style", "")) is not None
+        )
 
     def walk(self) -> Iterator[Node]:
         pending = [self]
@@ -56,6 +70,7 @@ class Node:
         skip: tuple[str, ...] = ("script", "style"),
         line_break: str = "\n",
         image: str = "",
+        hidden_boundary: str | None = None,
     ) -> str:
         pending: list[str | Node] = [self]
         output: list[str] = []
@@ -63,6 +78,8 @@ class Node:
             part = pending.pop()
             if isinstance(part, str):
                 output.append(part)
+            elif hidden_boundary is not None and part.explicitly_hidden():
+                output.append(hidden_boundary)
             elif part.tag == "br":
                 output.append(line_break)
             elif part.tag == "img":

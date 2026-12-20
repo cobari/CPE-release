@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from cpe.mcp.disclosure import DisclosurePolicy
 
 DEFAULT_CTP_KEY_ENV = "CPE_CTP_API_KEY"
-_FALLBACK_VERSION = "4.1"
+_FALLBACK_VERSION = "5.0"
 # Top-level modules of the optional [mcp] extra.  A missing module outside this
 # set is a packaging bug and must surface as a traceback, not as advice to
 # install the extra.
@@ -451,7 +451,7 @@ def _check_online(run: _Run) -> str:
 
 
 def _check_imports(run: _Run) -> str:
-    from cpe.mcp.workspace import IMPORT_PROVIDERS
+    from cpe.local.import_providers import IMPORT_PROVIDERS
 
     values = run.args.enable_import
     unknown = [

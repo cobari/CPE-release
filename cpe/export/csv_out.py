@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import bisect
 import csv
+import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -103,6 +104,7 @@ COLUMNS = (
 
 
 MARKUP = "【】〖〗\\"
+_DISPLAY_ESCAPE_RE = re.compile(r"[\r\n\\【】〖〗]")
 
 
 def display(text: str) -> str:
@@ -115,6 +117,8 @@ def display(text: str) -> str:
 
 
 def _display_escape(text: str) -> str:
+    if _DISPLAY_ESCAPE_RE.search(text) is None:
+        return text
     return escape(display(text))
 
 
@@ -232,7 +236,10 @@ def _context_bounds(
     norm = view.normalized
     starts = view.starts
     first = max(bisect.bisect_right(starts, norm_start) - 1, 0)
-    last = max(bisect.bisect_right(starts, max(norm_start, norm_end - 1)) - 1, 0)
+    if first + 1 >= len(starts) or norm_end <= starts[first + 1]:
+        last = first
+    else:
+        last = max(bisect.bisect_right(starts, max(norm_start, norm_end - 1)) - 1, 0)
     opening_index = max(first - 1, 0)
     opening = sentences[opening_index]
     after_closing = min(last + 2, len(sentences))
@@ -358,11 +365,15 @@ def segment_display(
     reference: str,
     paired: frozenset[tuple[int, int]] = frozenset(),
     hidden: Spans = (),
+    *,
+    paired_includes_fixed: bool = False,
 ) -> str:
     """Source text of the segment with every search term marked (spec 11)."""
     start, end = result.segment_src.start, result.segment_src.end
     strong: Collection[tuple[int, int]]
-    if all((hit.src.start, hit.src.end) in paired for hit in result.fixed):
+    if paired_includes_fixed or all(
+        (hit.src.start, hit.src.end) in paired for hit in result.fixed
+    ):
         strong = paired
     else:
         strong = set(paired) | {(hit.src.start, hit.src.end) for hit in result.fixed}
@@ -401,18 +412,32 @@ def render_marked(
     else:
         first = last = 0
     if first >= last:
+        low = min(start, marks[0][0])
+        high = max(end, marks[-1][1])
         parts: list[str] = []
         cursor = start
-        for span_start, span_end, opening, closing in marks:
-            if span_start > cursor:
-                parts.append(_display_escape(reference[cursor:span_start]))
-            parts.append(opening)
-            if span_end > span_start:
-                parts.append(_display_escape(reference[span_start:span_end]))
-            parts.append(closing)
-            cursor = span_end
-        if end > cursor:
-            parts.append(_display_escape(reference[cursor:end]))
+        if _DISPLAY_ESCAPE_RE.search(reference, low, high) is None:
+            for span_start, span_end, opening, closing in marks:
+                if span_start > cursor:
+                    parts.append(reference[cursor:span_start])
+                parts.append(opening)
+                if span_end > span_start:
+                    parts.append(reference[span_start:span_end])
+                parts.append(closing)
+                cursor = span_end
+            if end > cursor:
+                parts.append(reference[cursor:end])
+        else:
+            for span_start, span_end, opening, closing in marks:
+                if span_start > cursor:
+                    parts.append(_display_escape(reference[cursor:span_start]))
+                parts.append(opening)
+                if span_end > span_start:
+                    parts.append(_display_escape(reference[span_start:span_end]))
+                parts.append(closing)
+                cursor = span_end
+            if end > cursor:
+                parts.append(_display_escape(reference[cursor:end]))
         return "".join(parts)
 
     parts = []
@@ -481,28 +506,28 @@ def mark_terms(
             overlaps = _merge([*strong_spans, *hidden[first_hidden:last_hidden]])
         else:
             overlaps = _merge(hidden[first_hidden:last_hidden])
-        overlap_ends = [item[1] for item in overlaps]
-        n_overlaps = len(overlaps)
-        body = reference[start:end]
+        gaps: list[tuple[int, int]] = []
+        cursor = start
+        for o_start, o_end in overlaps:
+            if o_end <= cursor:
+                continue
+            if o_start >= end:
+                break
+            if o_start > cursor:
+                gaps.append((cursor, o_start))
+            if o_end > cursor:
+                cursor = o_end
+        if cursor < end:
+            gaps.append((cursor, end))
         for literal in literals:
             lit_len = len(literal)
-            overlap_idx = 0
-            index = body.find(literal)
-            while index >= 0:
-                span_start = start + index
-                span_end = span_start + lit_len
-                if n_overlaps:
-                    overlap_idx = bisect.bisect_right(
-                        overlap_ends, span_start, overlap_idx
-                    )
-                    if (
-                        overlap_idx == n_overlaps
-                        or overlaps[overlap_idx][0] >= span_end
-                    ):
-                        weak.add((span_start, span_end))
-                else:
-                    weak.add((span_start, span_end))
-                index = body.find(literal, index + 1)
+            for gap_start, gap_end in gaps:
+                if gap_end - gap_start < lit_len:
+                    continue
+                index = reference.find(literal, gap_start, gap_end)
+                while index >= 0:
+                    weak.add((index, index + lit_len))
+                    index = reference.find(literal, index + 1, gap_end)
     marks: list[tuple[int, int, str, str]] = [
         (s, e, "【", "】") for s, e in strong_spans
     ]
@@ -513,13 +538,15 @@ def mark_terms(
 
 
 def _merge(spans: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
-    merged: list[list[int]] = []
+    merged: list[tuple[int, int]] = []
     for span_start, span_end in sorted(spans):
         if merged and span_start < merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], span_end)
+            prev_start, prev_end = merged[-1]
+            if span_end > prev_end:
+                merged[-1] = (prev_start, span_end)
         else:
-            merged.append([span_start, span_end])
-    return [(s, e) for s, e in merged]
+            merged.append((span_start, span_end))
+    return merged
 
 
 def escape(text: str) -> str:
@@ -608,7 +635,13 @@ def write(
                 result.segment_src.start,
                 result.segment_src.end,
             )
-            marked = segment_display(result, view.reference, paired_spans, view.hidden)
+            marked = segment_display(
+                result,
+                view.reference,
+                paired_spans,
+                view.hidden,
+                paired_includes_fixed=True,
+            )
             previous_key = render_key
         rows.append(
             row(

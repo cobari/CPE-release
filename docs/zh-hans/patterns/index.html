@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="用单项检索、组合检索与模式 DSL 查找古汉语虚词句型（句式），支持 2–4 条候选版本对校（校勘）、异体字比对与 Markdown 导出。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hans.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 检索界面（简体中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"汉文（文言文）句式检索流程与常见问题","description":"用单项检索、组合检索与模式 DSL 查找古汉语虚词句型（句式），支持 2–4 条候选版本对校（校勘）、异体字比对与 Markdown 导出。","url":"https://cobari.github.io/CPE-release/zh-hans/patterns/","inLanguage":"zh-Hans","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hans.png","datePublished":"2026-11-28","dateModified":"2026-12-18","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hans/patterns/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"汉文（文言文）句式检索流程与常见问题","description":"用单项检索、组合检索与模式 DSL 查找古汉语虚词句型（句式），支持 2–4 条候选版本对校（校勘）、异体字比对与 Markdown 导出。","url":"https://cobari.github.io/CPE-release/zh-hans/patterns/","inLanguage":"zh-Hans","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hans.png","datePublished":"2026-11-28","dateModified":"2026-12-20","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hans/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概览","item":"https://cobari.github.io/CPE-release/zh-hans/"},{"@type":"ListItem","position":2,"name":"句式检索与FAQ","item":"https://cobari.github.io/CPE-release/zh-hans/patterns/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"为什么部分在线数据库返回 0 条结果或拒绝包含空格的检索词？","acceptedAnswer":{"@type":"Answer","text":"实录、韩国史数据库、NAHF、NRICH、ITH、SAT、AKS、THDL、CSID、CanD、奎章阁、SHIPS、数字延喜式等公开检索入口仅接受不含空格、引号或运算符的连续词语；NDL 则要求至少 2 个字符。无结果仅表示当前返回切片未命中，不能证明全库无此用例。"}},{"@type":"Question","name":"“可能性较高/较低”分组是否代表程序给出了语法判断？","acceptedAnswer":{"@type":"Answer","text":"不是。组合检索的分组（以及模式 DSL 中的“已匹配”/“需核查”）仅依据是否跳过更近的第二要素或是否跨越分句标点等结构线索排序，不能替代研究者的原文研读与语法判断。"}},{"@type":"Question","name":"切换界面语言会改变原文的繁简字体或异体字吗？","acceptedAnswer":{"@type":"Answer","text":"不会。在简体中文、繁体中文、韩语、日语、越南语和英语之间切换仅改变软件界面文字，绝不改写或转换原文用字与标点。"}},{"@type":"Question","name":"本地文件夹中的 .docx 或 .pdf 文件为什么无法读取？","acceptedAnswer":{"@type":"Answer","text":"本地资料库仅扫描 UTF-8 纯文本（.txt、.md）以及程序导入生成的 .texts.jsonl 文件。请先将 Word 或 PDF 文档另存为 UTF-8 纯文本（.txt）。"}},{"@type":"Question","name":"能否导出检索结果和研读记录用于论文引用或统计？","acceptedAnswer":{"@type":"Answer","text":"可以。桌面端导出功能（CSV/JSONL 及 .meta.json 来源元数据）、命令行（cpe match）及审阅记录均支持导出当前结果与笔记。"}},{"@type":"Question","name":"怎样检索同一元素的多种写法？","acceptedAnswer":{"@type":"Answer","text":"在本地句型 DSL 构建器中，同一元素的备选写法用 | 分隔。按所研究的段落设置槽位长度和检索范围，再到原文中确认实际匹配的写法。"}},{"@type":"Question","name":"为什么同一段文字会出现多个候选结果？","acceptedAnswer":{"@type":"Answer","text":"固定字可能形成多组位置组合。以上面的〈中庸〉例句为例，对照第一个「不」和后面几个「不」，再根据上下文决定保留哪个候选。"}},{"@type":"Question","name":"什么时候应使用 @clause 而不是 @sentence？“需核查”中的 classification_unreviewed 是什么意思？","acceptedAnswer":{"@type":"Answer","text":"希望将匹配限制在同一分句内、不跨越逗号等分句标点（例如避免并列句中的交叉配对）时使用 @clause；需要在同一整句内允许跨分句匹配时使用 @sentence。“需核查”下的 classification_unreviewed 表示该模式结构（如备选项 |、非捕获间隔 {..N}、排除条件或三要素以上）超出了已审阅的简单二元对结构线索范围，仅说明自动分组尚未经过审阅，并不表示候选用例可能性较低。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -77,7 +77,7 @@
     <section class="sub-hero">
       <h1>文言文句型（句式）与古汉语虚词检索 <span class="pattern-group"><span class="pattern-unit">（<span class="pattern" lang="lzh">以…爲</span>、</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>）</span></span>与 FAQ</h1>
       <p class="lead">结合本地全文检索与在线数据库摘录定位文言文与古汉语虚词句型（句式）候选用例，查看 A/B 栏位与结构线索，并在“审阅记录”中完成版本对校（校勘）。</p>
-      <p class="meta-note">模式 DSL 可视化构建器、审阅记录与候选对比与单项检索、组合检索一同包含在 v4.1 中。</p>
+      <p class="meta-note">使用模式 DSL 时，先输入词语。在<strong>检索条件</strong>中设置检索范围和排除字，在<strong>管理句式</strong>中保存模式或打开文件，在<strong>模式预览</strong>中核对表达式。</p>
       <nav class="jump-nav" aria-label="本页目录"><a href="#search-modes">三种检索模式</a><a href="#dsl-example">模式 DSL 写法示例（.toml 与可视化构建器）</a><a href="#evidence">证据核验与原文保护原则</a><a href="#attested-examples">有出处的三个句型示例</a><a href="#questions">常见问题解答（FAQ）</a></nav>
     </section>
     <section>
@@ -93,7 +93,7 @@
         </article>
         <article class="step-item">
           <h3>3. 模式 DSL（本地）</h3>
-          <p>v4.1 可在界面中直接拼接词框（支持 <code>|</code> 备选字）、字距上下限、排除字与句/分句/字窗边界，或加载 UTF-8 <code>.toml</code> 模式文件。</p>
+          <p>v5.0 可在界面中直接拼接词框（支持 <code>|</code> 备选字）、字距上下限、排除字与句/分句/字窗边界，或加载 UTF-8 <code>.toml</code> 模式文件。</p>
         </article>
       </div>
     </section>
@@ -212,7 +212,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
     <aside class="cta-band">
       <div>
         <h2>结合在线数据源与自动化工具使用</h2>
-        <p>查阅 21 个在线来源的请求边界，或通过本地 MCP 服务器接入 AI 研究环境。</p>
+        <p>查阅 26 个在线来源的请求边界，或通过本地 MCP 服务器接入 AI 研究环境。</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../zh-hans/">下载与概览</a>
@@ -222,7 +222,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
     </aside>
   </main>
   <footer class="site-foot">
-    <p>版本 4.1（标签 v4.1）。MIT 许可证。本项目为独立个人项目，与所连接的各学术机构或数据库均无隶属关系。各数据库原文语料、现代译文及 API 原始响应均不随软件分发。</p>
+    <p>版本 5.0（标签 v5.0）。MIT 许可证。本项目为独立个人项目，与所连接的各学术机构或数据库均无隶属关系。各数据库原文语料、现代译文及 API 原始响应均不随软件分发。</p>
     <p>GitHub 上的源码与发布 · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">提交意见与建议（Google 表单）</a></p>
   </footer>

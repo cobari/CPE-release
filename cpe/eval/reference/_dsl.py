@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from ._inputs import bounded_decimal, unicode_string
+
 
 @dataclass(frozen=True)
 class Fixed:
@@ -90,7 +92,7 @@ def _element(token: str) -> Fixed | Slot | Gap:
             raise ValueError("R8: gaps cannot contain not constraints")
         if re.fullmatch(r"\.\.[0-9]+", raw) is None:
             raise ValueError("syntax: invalid gap")
-        maximum = int(raw[2:])
+        maximum = bounded_decimal(raw[2:])
         if maximum < 1:
             raise ValueError("R6: gap maximum must be positive")
         return Gap(maximum)
@@ -100,8 +102,8 @@ def _element(token: str) -> Fixed | Slot | Gap:
     head = re.fullmatch(r"([A-Za-z][A-Za-z0-9_]*)(?::([0-9]+)\.\.([0-9]+))?", parts[0])
     if head is None:
         raise ValueError("syntax: invalid slot")
-    minimum = int(head[2]) if head[2] is not None else 1
-    maximum = int(head[3]) if head[3] is not None else 20
+    minimum = bounded_decimal(head[2]) if head[2] is not None else 1
+    maximum = bounded_decimal(head[3]) if head[3] is not None else 20
     if minimum < 1 or maximum < minimum:
         raise ValueError("R6: invalid slot length range")
     forbidden: list[str] = []
@@ -114,7 +116,7 @@ def _element(token: str) -> Fixed | Slot | Gap:
 
 def parse(expr: str) -> Expression:
     """Parse the MVP grammar and reject violations with their R1–R8 names."""
-    tokens = _tokens(expr)
+    tokens = _tokens(unicode_string(expr, "pattern expression"))
     scopes = [index for index, token in enumerate(tokens) if token.startswith("@")]
     mode = "sentence"
     window: int | None = None
@@ -126,11 +128,13 @@ def parse(expr: str) -> Expression:
             mode = scope[1:]
         elif re.fullmatch(r"@window:[0-9]+", scope):
             mode = "window"
-            window = int(scope.partition(":")[2])
+            window = bounded_decimal(scope.partition(":")[2])
             if window < 1:
                 raise ValueError("R6: window width must be positive")
         else:
             raise ValueError("R7: invalid scope")
+    if len(tokens) > 500:
+        raise ValueError("syntax: at most 500 pattern elements are allowed")
     elements = [_element(token) for token in tokens]
     if not elements or not isinstance(elements[0], Fixed):
         raise ValueError("R1: the first element must be fixed")

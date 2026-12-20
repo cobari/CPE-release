@@ -42,17 +42,17 @@ Use this workflow when checking overlapping Korean classical collections (such a
 
 ### Step-by-Step Tool Sequence
 1. **Inspect available DocuSky profiles**:
-   - Call `get_source_catalog(source_id="docusky")` to inspect exact `source` values and reviewed vs unreviewed status. Select a returned source with `configure_workspace(sources=["docusky:承政院日記"])`; `source_options` accepts only HistoryDB, NAHF, and SHIPS filters (`historydb_site`, `historydb_item`, `nahf_item`, `ships_database`), not a DocuSky profile.
+   - Call `get_source_catalog(source_id="docusky")` to inspect exact `source` values and reviewed vs unreviewed status. Select a returned source with `configure_workspace(sources=["docusky:承政院日記"])`. Omit `source_options` to keep saved HistoryDB, NAHF, Kyujanggak and SHIPS filters (`historydb_site`, `historydb_item`, `nahf_item`, `kyudb_collection`, `ships_database`).
 2. **Run stepped ITKC retrieval** (returns a stepped session ID `itkc_...`):
    - Call `itkc_search(action="start", mode="words", query="甲乙")` (or `mode="pair"`, `first="甲"`, `second="乙"`).
    - Advance one collection at a time (`itkc_search(action="advance", job_id="itkc_...")`) and page results using the returned `revision` (`itkc_search(action="page", job_id="itkc_...", revision=..., group="likely", start=0, page_size=20)`).
    - Stepped `itkc_...` session IDs are accepted only by `itkc_search` (`advance`, `page`, `status`, `cancel`, `clear`). They are **not** accepted by `export_search_snapshot` or `get_search_results`.
 3. **Run DocuSky or exportable one-shot retrieval** (returns a retained `search_...` ID):
-   - Call `search_pattern(source_id="docusky:承政院日記", mode="words", query="甲乙")` for DocuSky alone, or `search_sources(source_ids=["itkc", "docusky:承政院日記"], mode="words", query="甲乙")` when you need a single exportable `search_...` snapshot covering both ITKC and DocuSky. A direct search uses its explicit source ID, independently of the saved source selection.
+   - Call `search_pattern(source_id="docusky:承政院日記", mode="words", query="甲乙")` for DocuSky alone, or `search_sources(source_ids=["itkc", "docusky:承政院日記"], mode="words", query="甲乙")` to collect separate ITKC and DocuSky snapshots in one call. Keep the `search_id` of each successful panel. If a panel has `first_page_omitted`, call `get_search_results` with that ID and `cursor=""`. A panel with `storage_limit` has no snapshot. A direct search uses its explicit source ID, independently of the saved source selection.
    - Keep track of DocuSky `source` coverage counts (`records`, `accepted`, `excluded`) to note records dropped for unknown XML layers.
 4. **Compare citations & snapshot export**:
    - Record per-row provenance: `id`, `title`, `link`, `era`, `matched_field`, `evidence_scope`, and `disclosure.rights_review`.
-   - Export retained rows from a `search_...` ID (returned by `search_pattern`, `search_sources`, `search_dsl`, or `reorder_search` — never an `itkc_...` session ID) without re-querying providers via `export_search_snapshot(search_id="search_...", output_prefix=...)` (`cpe.mcp.snapshot-row/1` JSONL preserves full nested metadata; CSV serializes structured fields as JSON).
+   - Export retained rows from a `search_...` ID (returned by `search_pattern`, `search_sources`, `search_dsl`, or `reorder_search` — never an `itkc_...` session ID) without re-querying providers via `export_search_snapshot(search_id="search_...", output_prefix=...)`. Export each successful panel separately with a distinct output prefix (`cpe.mcp.snapshot-row/1` JSONL preserves full nested metadata; CSV serializes structured fields as JSON).
 
 ---
 
@@ -62,6 +62,7 @@ Use this workflow when comparing Buddhist canon excerpts against Taishō line re
 
 ### Source Scope Reminders
 - **CBETA (`cbeta`)**: Online API excerpts (2 MiB response limit) plus optional selected local P5 XML partial import (`preview_import(provider="cbeta", ...)`). Neither mode performs witness reconstruction.
+- For the four Early Chan works, [Zenodo 1133490](https://zenodo.org/records/1133490) also provides manuscript-specific XML. A researcher can review individual files through `preview_import(provider="dunhuang", address=...)`. Compare saved local fragments by witness label and XML locator. Similar titles do not establish identical readings, and excluded spans cannot be reconstructed from search results.
 - **SAT (`sat`)**: Reads the **first page only** (up to 30 line hits) of SAT Daizōkyō search (`mode="words"` only; pair/regex/boolean expressions are refused).
 - **Overlap & Evidence Caveat**: SAT's Taishō text belongs to the same canonical family already queried via CBETA (`docs/research/sat-search-window.md`). SAT adds Taishō page/line citations (`citation.number`, `citation.pages`, `citation.hits`) rather than independent holdings.
   - `<p name="totalHits">` (`citation.hits`) counts keyword occurrences, **not** distinct works or result rows.

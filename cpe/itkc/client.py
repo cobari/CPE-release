@@ -23,10 +23,9 @@ from typing import Any
 from cpe.cancellation import Checkpoint, pause
 from cpe.http import (
     UnsafeRedirectError,
+    fetch_bounded_get,
     has_unsafe_query_chars,
     has_xml_dtd_or_entity,
-    open_url,
-    read_bounded_response,
 )
 
 API_URL = "http://db.itkc.or.kr/openapi/search"
@@ -72,19 +71,16 @@ class Safeguards:
 
 
 def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
-    query = urllib.parse.urlencode(params)
-    with open_url(
-        f"{url}?{query}",
-        timeout=timeout,
+    return fetch_bounded_get(
+        url,
+        params,
+        timeout,
         allowed_hosts=("db.itkc.or.kr",),
+        max_bytes=MAX_RESPONSE_BYTES,
         require_https=False,
-    ) as response:
-        try:
-            return read_bounded_response(response, MAX_RESPONSE_BYTES)
-        except OverflowError:
-            raise ApiError("ITKC response exceeds the size limit") from None
-        except ValueError:
-            raise ApiError("invalid Content-Length in ITKC response") from None
+        on_overflow=lambda _: ApiError("ITKC response exceeds the size limit"),
+        on_value_error=lambda _: ApiError("invalid Content-Length in ITKC response"),
+    )
 
 
 def _parse_xml(content: bytes) -> ET.Element:
@@ -287,11 +283,22 @@ class ITKCClient:
                 self._counts[keyword] = self.fetch(keyword, 0, 1)[0]
             return self._counts[keyword]
 
-    def iter_docs(self, keyword: str, limit: int) -> Iterator[dict[str, str]]:
+    def iter_docs(
+        self,
+        keyword: str,
+        limit: int,
+        *,
+        on_total: Callable[[int], None] | None = None,
+    ) -> Iterator[dict[str, str]]:
         """Documents up to `limit`, as the original search CLI collected them."""
         start = 0
         while start < limit:
             total, docs = self.fetch(keyword, start, min(self.rows, limit - start))
+            if start == 0:
+                with self._lock:
+                    self._counts[keyword] = total
+                if on_total is not None:
+                    on_total(total)
             if not docs:
                 return
             yield from docs[: limit - start]

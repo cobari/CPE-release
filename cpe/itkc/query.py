@@ -82,8 +82,8 @@ _TOKEN_RE = re.compile(
     r"""
       (?P<lp>\()
     | (?P<rp>\))
-    | (?P<near>NEAR/\d+)(?=[\s()]|$)
-    | (?P<op>AND|OR|NOT)(?=[\s()]|$)
+    | (?P<near>NEAR/\d+)(?=[\s()"]|$)
+    | (?P<op>AND|OR|NOT)(?=[\s()"]|$)
     | (?P<phrase>"[^"]*")
     | (?P<regex>/(?:\\.|[^/\\])+/)
     | (?P<minus>-)(?=\S)
@@ -223,7 +223,7 @@ class _Parser:
                 )
             try:
                 return Regex(re.compile(value[1:-1]))
-            except (re.error, RecursionError) as error:
+            except (re.error, OverflowError, RecursionError) as error:
                 raise QueryError(f"invalid regex {value}: {error}") from None
         if value:
             raise QueryError(f"{value!r} cannot appear here")
@@ -374,4 +374,7 @@ def plan_keywords(node: Node, count: Callable[[str], int]) -> list[str] | None:
     options = [o for o in (plan_keywords(child, count) for child in children) if o]
     if not options:
         return None
-    return min(options, key=lambda keywords: sum(count(k) for k in keywords))
+    unique = list(dict.fromkeys(tuple(option) for option in options))
+    if len(unique) == 1:
+        return list(unique[0])
+    return list(min(unique, key=lambda keywords: sum(count(k) for k in keywords)))

@@ -47,26 +47,31 @@ DB_REGION_IDS: tuple[str, ...] = (
 )
 DB_SOURCE_IDS: tuple[str, ...] = (
     "db-itkc",
+    "db-ndl",
+    "db-cbeta",
     "db-cyberseodang",
+    "db-docusky",
     "db-historydb",
     "db-sillok",
-    "db-nahf",
     "db-nrich",
+    "db-ith",
+    "db-nahf",
+    "db-vietdien",
+    "db-sat",
     "db-aksarchive",
+    "db-ships",
+    "db-engishiki",
+    "db-thdl",
+    "db-csid",
+    "db-cand",
     "db-kyudb",
     "db-woodslip",
     "db-mokkanko",
-    "db-ndl",
-    "db-sat",
-    "db-ships",
-    "db-engishiki",
-    "db-cand",
-    "db-csid",
-    "db-cbeta",
-    "db-docusky",
-    "db-ith",
-    "db-thdl",
-    "db-vietdien",
+    "db-ryuoki",
+    "db-fosizhi",
+    "db-uigwe",
+    "db-nrich_epigraphy",
+    "db-jicheng",
 )
 
 
@@ -894,34 +899,34 @@ def _check_shipped_markdown_links(root: Path, project: dict[str, Any]) -> None:
         return
     repo_root = root.parent.resolve()
     shipped_files: set[Path] = set()
-    for entry in includes:
-        if not isinstance(entry, str):
-            continue
+    entries = [entry for entry in includes if isinstance(entry, str)]
+    # Hatchling includes the metadata README even outside the include patterns.
+    readme = project.get("project", {}).get("readme")
+    if isinstance(readme, dict):
+        readme = readme.get("file")
+    if isinstance(readme, str):
+        entries.append(readme)
+    for entry in entries:
         rel = entry.lstrip("/")
         if "*" in rel or "?" in rel:
-            for match in repo_root.glob(rel):
-                if match.is_file():
-                    shipped_files.add(match.resolve())
-        else:
-            candidate = repo_root / rel
-            if candidate.is_file():
-                shipped_files.add(candidate.resolve())
-            elif candidate.is_dir():
-                for child in candidate.rglob("*"):
-                    if child.is_file():
-                        shipped_files.add(child.resolve())
-
-    shipped_docs = sorted(
-        entry
-        for entry in includes
-        if isinstance(entry, str)
-        and entry.startswith("/docs/")
-        and entry.endswith(".md")
-    )
-    for entry in shipped_docs:
-        doc_path = (repo_root / entry.lstrip("/")).resolve()
-        if not doc_path.is_file():
+            shipped_files.update(
+                match.resolve() for match in repo_root.glob(rel) if match.is_file()
+            )
+            continue
+        candidate = repo_root / rel
+        if candidate.is_file():
+            shipped_files.add(candidate.resolve())
+        elif candidate.is_dir():
+            shipped_files.update(
+                child.resolve() for child in candidate.rglob("*") if child.is_file()
+            )
+        elif candidate.suffix == ".md":
             raise ValueError(f"Missing shipped Markdown doc: {entry}")
+
+    for doc_path in sorted(shipped_files):
+        if doc_path.suffix != ".md":
+            continue
+        entry = doc_path.relative_to(repo_root).as_posix()
         lines: list[str] = []
         in_fence = False
         for line in doc_path.read_text(encoding="utf-8").splitlines():

@@ -7,8 +7,9 @@ import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
+from cpe.backend import native
 from cpe.cancellation import Checkpoint
 
 Provenance = Literal["verified", "editorial", "inferred", "truncated"]
@@ -26,7 +27,7 @@ HALFWIDTH_CLAUSE = HALFWIDTH_SENTENCE | frozenset(",;:")
 CLOSING_QUOTES = frozenset("」』”’")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class Segment:
     """A normalized span `[start, end)` and the provenance of each edge."""
 
@@ -54,6 +55,38 @@ def _boundary_pattern(delimiters: frozenset[str]) -> re.Pattern[str]:
     return re.compile(f"[{delim_chars}][{trail_chars}]*")
 
 
+@lru_cache(maxsize=64)
+def _native_segmenter(delimiters: frozenset[str]) -> Any:
+    assert native is not None
+    return native.Segmenter(
+        [ord(c) for c in "".join(delimiters)], [ord(c) for c in CLOSING_QUOTES]
+    )
+
+
+_SPLIT_CHUNK = 65536
+
+
+def _native_split(
+    text: str, delimiters: frozenset[str], text_start: TextEdge
+) -> tuple[list[Segment], int]:
+    splitter = _native_segmenter(delimiters)
+    segments: list[Segment] = []
+    pending = 0
+    for base in range(0, len(text), _SPLIT_CHUNK):
+        # UTF-32LE preserves one unit per Python code point. Bound transient
+        # copies independently of book length and carry the unfinished start.
+        chunk = text[base : base + _SPLIT_CHUNK].encode("utf-32-le", "surrogatepass")
+        packed, pending = splitter.split(chunk, base, pending)
+        offsets = iter(memoryview(packed).cast("Q"))
+        for start, end in zip(offsets, offsets, strict=True):
+            segments.append(
+                Segment(
+                    start, end, text_start if start == 0 else "editorial", "editorial"
+                )
+            )
+    return segments, pending
+
+
 def split(
     text: str,
     delimiters: frozenset[str],
@@ -70,20 +103,31 @@ def split(
         return []
     if not delimiters:
         return [Segment(0, len(text), text_start, text_end)]
-    segments: list[Segment] = []
-    start = 0
-    for match in _boundary_pattern(delimiters).finditer(text):
-        end = match.start()
-        if end > start:
-            segments.append(
-                Segment(
-                    start,
-                    end,
-                    text_start if start == 0 else "editorial",
-                    "editorial",
+    # Regex avoids transcoding on short texts and has a fast search for a
+    # single delimiter. Larger multi-delimiter scans benefit from batching.
+    if native is not None and len(text) >= 1024 and len(delimiters) > 1:
+        # A few substring probes avoid transcoding unpunctuated books.
+        # Never scan the whole input once for each member of a large set.
+        if len(delimiters) <= 16 and all(
+            len(char) == 1 and char not in text for char in delimiters
+        ):
+            return [Segment(0, len(text), text_start, text_end)]
+        segments, start = _native_split(text, delimiters, text_start)
+    else:
+        segments = []
+        start = 0
+        for match in _boundary_pattern(delimiters).finditer(text):
+            end = match.start()
+            if end > start:
+                segments.append(
+                    Segment(
+                        start,
+                        end,
+                        text_start if start == 0 else "editorial",
+                        "editorial",
+                    )
                 )
-            )
-        start = match.end()
+            start = match.end()
     if start < len(text):
         segments.append(
             Segment(

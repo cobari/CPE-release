@@ -10,6 +10,7 @@ directory links are skipped.
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 from pathlib import Path
@@ -46,6 +47,16 @@ def is_file_link(entry: os.DirEntry[str], path: Path | None = None) -> bool:
         info = entry.stat(follow_symlinks=False)
         return getattr(info, "st_reparse_tag", 0) in _LINK_TAGS
     return False
+
+
+def resolve_path(path: Path) -> Path:
+    """Resolve ``path`` and translate symlink-loop RuntimeError to OSError."""
+    try:
+        return path.resolve()
+    except RuntimeError as error:
+        raise OSError(
+            getattr(errno, "ELOOP", errno.EINVAL), str(error), str(path)
+        ) from None
 
 
 def is_within(root: Path, path: Path) -> bool:

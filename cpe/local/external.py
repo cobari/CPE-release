@@ -16,7 +16,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from cpe.http import (
     DEFAULT_USER_AGENT,
@@ -29,6 +29,8 @@ from cpe.http import (
     open_url,
     read_bounded_response,
 )
+
+_T = TypeVar("_T")
 
 AGENT = DEFAULT_USER_AGENT
 GUTENBERG = "https://gutenberg.pglaf.org/cache/epub/"
@@ -105,16 +107,23 @@ def transport(
         return read_response(response, control)
 
 
-def read_response(response: Any, control: DownloadControl | None = None) -> bytes:
+def read_response(
+    response: Any,
+    control: DownloadControl | None = None,
+    *,
+    max_bytes: int | None = None,
+    report_progress: bool = True,
+) -> bytes:
+    limit = MAX_BYTES if max_bytes is None else max_bytes
     if control is None:
         try:
-            return read_bounded_response(response, MAX_BYTES)
+            return read_bounded_response(response, limit)
         except OverflowError:
             raise ExternalError("external_large") from None
         except (ValueError, http.client.IncompleteRead):
             raise ExternalError("external_network") from None
     try:
-        total = content_length(response.headers.get("Content-Length"), MAX_BYTES)
+        total = content_length(response.headers.get("Content-Length"), limit)
     except OverflowError:
         raise ExternalError("external_large") from None
     except ValueError:
@@ -123,31 +132,22 @@ def read_response(response: Any, control: DownloadControl | None = None) -> byte
     received = 0
     while True:
         control.checkpoint()
-        chunk = response.read(min(64 * 1024, MAX_BYTES + 1 - received))
+        chunk = response.read(min(64 * 1024, limit + 1 - received))
         if not chunk:
             break
         chunks.append(chunk)
         received += len(chunk)
-        if received > MAX_BYTES:
+        if received > limit:
             raise ExternalError("external_large")
-        control.update(phase="downloading", received=received, total=total or 0)
+        if report_progress:
+            control.update(phase="downloading", received=received, total=total or 0)
     if total is not None and received != total:
         raise ExternalError("external_network")
     return b"".join(chunks)
 
 
-@dataclass
-class ExternalClient(RequestBudgetMixin):
-    """One serialized budget for both import sources; failures also spend a call."""
-
-    transport: Transport = transport
-    min_interval: float = 2.0
-    max_calls: int = 200
-    timeout: float = 30.0
-    clock: Callable[[], float] = time.monotonic
-    sleep: Callable[[float], None] = time.sleep
-    streaming: Callable[[str, float, DownloadControl], bytes] | None = None
-    _budget: RequestBudget = field(init=False, repr=False)
+class ControlledDownloadMixin(RequestBudgetMixin):
+    """Shared cooperative wait, request budget, and error-mapping skeleton."""
 
     def _wait_with_control(self, control: DownloadControl) -> Callable[[float], None]:
         def wait(seconds: float) -> None:
@@ -156,9 +156,12 @@ class ExternalClient(RequestBudgetMixin):
 
         return wait
 
-    def get(self, url: str, control: DownloadControl | None = None) -> bytes:
-        if not url.startswith((GUTENBERG, NDL)):
-            raise ExternalError("external_address")
+    def _controlled_request(
+        self,
+        control: DownloadControl | None,
+        fetch: Callable[[], _T],
+        validate: Callable[[_T], _T],
+    ) -> _T:
         with self._lock:
             self._budget.acquire_locked(
                 lambda: ExternalError("external_cap"),
@@ -170,12 +173,7 @@ class ExternalClient(RequestBudgetMixin):
                     phase="requesting", received=0, total=0, requests=self.calls
                 )
             try:
-                if control and self.streaming:
-                    data = self.streaming(url, self.timeout, control)
-                elif control and self.transport is transport:
-                    data = transport(url, self.timeout, control)
-                else:
-                    data = self.transport(url, self.timeout)
+                result = fetch()
             except ExternalError:
                 raise
             except InterruptedError:
@@ -186,11 +184,41 @@ class ExternalClient(RequestBudgetMixin):
                 if control:
                     control.checkpoint()
                 raise ExternalError("external_network") from None
+            return validate(result)
+
+
+@dataclass
+class ExternalClient(ControlledDownloadMixin):
+    """One serialized budget for both import sources; failures also spend a call."""
+
+    transport: Transport = transport
+    min_interval: float = 2.0
+    max_calls: int = 200
+    timeout: float = 30.0
+    clock: Callable[[], float] = time.monotonic
+    sleep: Callable[[float], None] = time.sleep
+    streaming: Callable[[str, float, DownloadControl], bytes] | None = None
+    _budget: RequestBudget = field(init=False, repr=False)
+
+    def get(self, url: str, control: DownloadControl | None = None) -> bytes:
+        if not url.startswith((GUTENBERG, NDL)):
+            raise ExternalError("external_address")
+
+        def fetch() -> bytes:
+            if control and self.streaming:
+                return self.streaming(url, self.timeout, control)
+            if control and self.transport is transport:
+                return transport(url, self.timeout, control)
+            return self.transport(url, self.timeout)
+
+        def validate(data: bytes) -> bytes:
             if len(data) > MAX_BYTES:
                 raise ExternalError("external_large")
             if control:
                 control.checkpoint()
             return data
+
+        return self._controlled_request(control, fetch, validate)
 
 
 @dataclass(frozen=True)

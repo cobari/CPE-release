@@ -6,7 +6,11 @@ from collections.abc import Callable
 from typing import Any
 
 from cpe.cyberseodang.adapter import mark_occurrences
-from cpe.gui.search_support import single_term
+from cpe.gui.search_support import (
+    reference_row,
+    run_single_term_search,
+    single_term_response,
+)
 from cpe.gui.service import snippet_edges
 from cpe.thdl.search import CORPUS, PAGE_ITEMS, ThdlCapReached, ThdlClient, ThdlError
 
@@ -16,43 +20,32 @@ def search_thdl(
     client: ThdlClient,
     checkpoint: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    query, error = single_term(request, "thdl_query")
-    if error:
-        return {"error": error}
-    try:
-        fetched = client.search(query, checkpoint)
-    except ThdlCapReached:
-        return {"error": "source_cap"}
-    except ThdlError as error:
-        return {
-            "error": "thdl_query" if str(error) == "search_query" else "source_failed"
-        }
-    if checkpoint:
-        checkpoint()
+    query, fetched, failure = run_single_term_search(
+        request,
+        "thdl_query",
+        lambda term: client.search(term, checkpoint),
+        cap_error=ThdlCapReached,
+        source_error=ThdlError,
+        checkpoint=checkpoint,
+    )
+    if failure is not None:
+        return failure
+    assert fetched is not None
     rows = [
-        {
-            "id": f"thdl:{CORPUS}:{item.file_id}#{index}",
-            "text_id": f"thdl:{CORPUS}:{item.file_id}",
-            "title": item.title,
-            "link": item.url,
-            "era": None,
-            "kind": "occurrence",
-            "before": "",
-            "after": "",
-            "segment": mark_occurrences(item.snippet, [query]),
-            **snippet_edges(item.truncated, marked=False),
-            "a": "",
-            "b": [],
-            "reasons": ["candidate_reference"],
-            "citation": {"thdl_reference": item.reference, "thdl_file": item.file_id},
-        }
+        reference_row(
+            row_id=f"thdl:{CORPUS}:{item.file_id}#{index}",
+            text_id=f"thdl:{CORPUS}:{item.file_id}",
+            title=item.title,
+            link=item.url,
+            segment=mark_occurrences(item.snippet, [query]),
+            edges=snippet_edges(item.truncated, marked=False),
+            citation={"thdl_reference": item.reference, "thdl_file": item.file_id},
+        )
         for index, item in enumerate(fetched.items, 1)
     ]
-    return {
-        "mode": "words",
-        "likely": rows,
-        "less": [],
-        "source": {
+    return single_term_response(
+        rows,
+        {
             "name": "thdl",
             "corpus": CORPUS,
             "phrase": query,
@@ -61,4 +54,5 @@ def search_thdl(
             "first_page_only": True,
             "page_items": PAGE_ITEMS,
         },
-    }
+        bucket="likely",
+    )

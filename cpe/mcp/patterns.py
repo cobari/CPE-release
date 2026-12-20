@@ -16,6 +16,8 @@ def search(
     pattern_content: bytes | None = None,
     checkpoint: Checkpoint = None,
     include_records: bool = True,
+    defer_records: bool = False,
+    references_only: bool = False,
 ) -> dict[str, Any]:
     answer = shared_search(
         library,
@@ -24,12 +26,17 @@ def search(
         checkpoint=checkpoint,
         inline_id="mcp-pattern",
         include_records=include_records,
+        defer_records=defer_records,
+        references_only=references_only,
     )
-    answer.pop("patterns", None)
-    # MCP presentation predates these GUI labels; its existing row shape and
-    # canonical pattern IDs remain stable for retained snapshots and exports.
+    patterns = answer.pop("patterns", ())
+    # File order includes patterns with no hits. A host can withhold the
+    # researcher-supplied labels while still identifying each pattern.
+    numbers = {p["id"]: i for i, p in enumerate(patterns, start=1)}
     for group in ("likely", "less"):
         for row in answer.get(group, []):
-            row.pop("pattern_id", None)
+            identifier = row.pop("pattern_id", None)
+            if len(numbers) > 1:
+                row["pattern_number"] = numbers[identifier]
             row.pop("pattern", None)
     return answer

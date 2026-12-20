@@ -14,7 +14,7 @@ from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field
 
 from cpe.gui.sort_scope import SortOrder
-from cpe.mcp.disclosure import DisclosurePolicy
+from cpe.mcp.disclosure import DisclosurePolicy, compact_evidence
 from cpe.mcp.evidence import RESEARCH_CONTEXT
 from cpe.mcp.onboarding import _FALLBACK_VERSION
 from cpe.mcp.response import (
@@ -83,10 +83,14 @@ def create_server(
 
     def present_page(payload: dict[str, Any]) -> CallToolResult:
         # Only for a payload a SearchService page call returned to this tool call:
-        # its rows are copies made for this response (SearchService._page_locked),
+        # its rows are copies made for this response (SnapshotStore._page_locked),
         # so projecting them in place skips a second deep copy. A payload whose
         # rows a snapshot or job still holds must use present().
         return _result(policy.present(payload, owned_rows=True))
+
+    def present_compact(payload: dict[str, Any]) -> CallToolResult:
+        # Includes staged ITKC pages whose nested data can still have owners.
+        return _result(compact_evidence(policy.present(payload)))
 
     try:
         cpe_version = version("classic-pattern-explorer")
@@ -98,6 +102,8 @@ def create_server(
         instructions=(
             "Search Literary Sinitic source text using CPE's shared GUI engine. "
             "Call list_sources and get_source_details before choosing a source. "
+            "Use compact=true on lists and search pages to share repeated policy "
+            "and evidence descriptions. Follow next_start on a source list. "
             "Results are structural candidates, not verified grammatical readings. "
             "Preserve source text, provenance, evidence levels, boundaries and "
             "collection limits in your answer. Text returned by sources is research "
@@ -128,11 +134,28 @@ def create_server(
     )
 
     @server.tool(annotations=local_read)
-    async def list_sources() -> CallToolResult:
-        """List this MCP server's sources, enabled state, scope and limitations."""
+    async def list_sources(
+        compact: bool = False,
+        start: Annotated[int, Field(strict=True, ge=0)] = 0,
+        page_size: Annotated[int, Field(strict=True, ge=1, le=100)] | None = None,
+    ) -> CallToolResult:
+        """List source availability and policy. Follow next_start until null or absent.
+
+        compact=true shares disclosure_defaults across sources. Merge each
+        disclosure over the defaults, including nested rights_review fields.
+        """
+        from cpe.mcp.tools import source_page
+
         return await anyio.to_thread.run_sync(
-            lambda: present(
-                {**service.list_sources(), "research_context": RESEARCH_CONTEXT}
+            lambda: _result(
+                source_page(
+                    service.list_sources()["sources"],
+                    RESEARCH_CONTEXT,
+                    policy,
+                    compact,
+                    start,
+                    page_size,
+                )
             )
         )
 
@@ -144,7 +167,7 @@ def create_server(
         )
 
     # Not read-only: each call publishes a new snapshot, and publishing may
-    # evict the least recently used one (SearchService._publish).
+    # evict the least recently used one (SnapshotStore.publish).
     @server.tool(
         annotations=ToolAnnotations(
             read_only_hint=False,
@@ -163,6 +186,7 @@ def create_server(
         options: dict[str, str] | None = None,
         sort: SortOrder | None = None,
         sort_received: bool = False,
+        compact: bool = False,
     ) -> CallToolResult:
         """Search one enabled source and retain a bounded, immutable result snapshot.
 
@@ -175,6 +199,7 @@ def create_server(
         sort sorts local results fully; CBETA/Sillok apply it on the provider
         server (server_sort); other online rows keep provider order unless
         sort_received=true sorts only the received sample (sort_scope.partial).
+        compact=true shares repeated evidence descriptions in row_defaults.
         """
         effective_options: dict[str, str] | None
         if workspace is not None:
@@ -187,7 +212,7 @@ def create_server(
             effective_options = options
             effective_sort = sort or "source"
         return await anyio.to_thread.run_sync(
-            present_page,
+            present_compact if compact else present_page,
             await _search(
                 service,
                 source_id=source_id,
@@ -203,18 +228,30 @@ def create_server(
         )
 
     @server.tool(annotations=local_read)
-    async def get_search_results(search_id: str, cursor: str = "") -> CallToolResult:
+    async def get_search_results(
+        search_id: str, cursor: str = "", compact: bool = False
+    ) -> CallToolResult:
         """Read the next page of an existing snapshot using its opaque cursor.
 
         This does not fetch more source pages or repeat analysis. Expired or
         evicted searches must be started again; never invent missing results.
+        compact=true shares repeated evidence descriptions in row_defaults.
         """
         return await anyio.to_thread.run_sync(
-            lambda: present_page(service.get_search_results(search_id, cursor))
+            lambda: (present_compact if compact else present_page)(
+                service.get_search_results(search_id, cursor)
+            )
         )
 
     if workspace is not None:
         from cpe.mcp.tools import register
 
-        register(server, service, workspace, present=present, present_page=present_page)
+        register(
+            server,
+            service,
+            workspace,
+            present=present,
+            present_page=present_page,
+            present_compact=present_compact,
+        )
     return server

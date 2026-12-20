@@ -1,1 +1,1 @@
-"""NRICH wooden-tablet transcription source."""
+"""NRICH wooden-tablet transcriptions and Korean epigraphy references."""

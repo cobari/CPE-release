@@ -151,7 +151,7 @@ wheels = [
 
 [[package]]
 name = "classic-pattern-explorer"
-version = "4.1"
+version = "5.0"
 source = { editable = "." }
 dependencies = [
     { name = "pywebview" },

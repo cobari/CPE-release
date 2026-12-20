@@ -280,6 +280,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         summary_key="work_finder.work.kyujanggak_archives.summary",
         online=(OnlineMatch("kyudb", "work_finder.match.kyudb_archives"),),
     ),
+    WorkFinderEntry(
+        work_id="oegyujanggak_uigwe",
+        category_key="work_finder.category.korean_registers",
+        title_key="work_finder.work.oegyujanggak_uigwe.title",
+        summary_key="work_finder.work.oegyujanggak_uigwe.summary",
+        online=(OnlineMatch("uigwe", "work_finder.match.oegyujanggak_uigwe"),),
+    ),
     # --- Korean series & source compilations ---
     WorkFinderEntry(
         work_id="itkc_classical",
@@ -449,6 +456,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         external_imports=("ctp",),
     ),
     WorkFinderEntry(
+        work_id="jicheng_classics",
+        category_key="work_finder.category.east_asian_classics",
+        title_key="work_finder.work.jicheng_classics.title",
+        summary_key="work_finder.work.jicheng_classics.summary",
+        online=(OnlineMatch("jicheng", "work_finder.match.jicheng_classics"),),
+    ),
+    WorkFinderEntry(
         work_id="nahf_historical_library",
         category_key="work_finder.category.east_asian_classics",
         title_key="work_finder.work.nahf_historical_library.title",
@@ -471,6 +485,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         summary_key="work_finder.work.nahf_diplomatic_ancient_records.summary",
         online=(OnlineMatch("nahf", "work_finder.match.nahf_collections"),),
         external_imports=("release_local",),
+    ),
+    WorkFinderEntry(
+        work_id="nrich_epigraphy",
+        category_key="work_finder.category.east_asian_classics",
+        title_key="work_finder.work.nrich_epigraphy.title",
+        summary_key="work_finder.work.nrich_epigraphy.summary",
+        online=(OnlineMatch("nrich_epigraphy", "work_finder.match.nrich_epigraphy"),),
     ),
     WorkFinderEntry(
         work_id="csid_stone_inscriptions",
@@ -510,6 +531,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
             ),
         ),
     ),
+    WorkFinderEntry(
+        work_id="buddhist_temple_gazetteers",
+        category_key="work_finder.category.buddhist_canons",
+        title_key="work_finder.work.buddhist_temple_gazetteers.title",
+        summary_key="work_finder.work.buddhist_temple_gazetteers.summary",
+        online=(OnlineMatch("fosizhi", "work_finder.match.fosizhi"),),
+    ),
     # --- Japanese, Taiwan & Vietnam sources ---
     WorkFinderEntry(
         work_id="engishiki",
@@ -531,6 +559,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         title_key="work_finder.work.mokkanko_tablets.title",
         summary_key="work_finder.work.mokkanko_tablets.summary",
         online=(OnlineMatch("mokkanko", "work_finder.match.mokkanko_tablets"),),
+    ),
+    WorkFinderEntry(
+        work_id="rekidai_hoan",
+        category_key="work_finder.category.japanese_taiwan_vietnam",
+        title_key="work_finder.work.rekidai_hoan.title",
+        summary_key="work_finder.work.rekidai_hoan.summary",
+        online=(OnlineMatch("ryuoki", "work_finder.match.rekidai_hoan"),),
     ),
     WorkFinderEntry(
         work_id="japanese_classical_books",

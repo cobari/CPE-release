@@ -227,13 +227,116 @@ class _RunSpans(Sequence[tuple[int, int]]):
         return f"_RunSpans(len={self._length}, runs={len(self._norm_starts)})"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class SourceSpan:
     """A source span `[start, end)` and the deleted source spans inside it."""
 
     start: int
     end: int
     deleted: tuple[tuple[int, int], ...] = ()
+
+
+class RunSpanCursor:
+    """Per-search monotonic cursor over an immutable `_RunSpans` instance."""
+
+    __slots__ = (
+        "_norm_starts",
+        "_src_starts",
+        "_length",
+        "_n_runs",
+        "_run",
+        "_run_start",
+        "_run_end",
+        "_offset",
+        "_end_fallback",
+        "_start_fallback",
+    )
+
+    def __init__(self, runs: _RunSpans) -> None:
+        self._norm_starts = runs._norm_starts
+        self._src_starts = runs._src_starts
+        self._length = runs._length
+        self._n_runs = len(runs._norm_starts)
+        if self._n_runs:
+            self._run = 0
+            self._run_start = runs._norm_starts[0]
+            self._run_end = runs._norm_starts[1] if self._n_runs > 1 else runs._length
+            self._offset = runs._src_starts[0] - self._run_start
+            self._end_fallback = runs._src_starts[-1] + (
+                runs._length - runs._norm_starts[-1]
+            )
+            self._start_fallback = runs._src_starts[0]
+        else:
+            self._run = -1
+            self._run_start = 0
+            self._run_end = 0
+            self._offset = 0
+            self._end_fallback = 0
+            self._start_fallback = 0
+
+    def _locate(self, pos: int) -> int:
+        if self._run_start <= pos < self._run_end:
+            return self._run
+        norm_starts = self._norm_starts
+        n_runs = self._n_runs
+        if pos >= self._run_end:
+            nxt = self._run + 1
+            if nxt < n_runs:
+                nxt_end = norm_starts[nxt + 1] if nxt + 1 < n_runs else self._length
+                if pos < nxt_end:
+                    self._run = nxt
+                    self._run_start = norm_starts[nxt]
+                    self._run_end = nxt_end
+                    self._offset = self._src_starts[nxt] - self._run_start
+                    return nxt
+            run = bisect_right(norm_starts, pos, nxt) - 1
+        else:
+            prev = self._run - 1
+            if prev >= 0 and pos >= norm_starts[prev]:
+                self._run = prev
+                self._run_end = self._run_start
+                self._run_start = norm_starts[prev]
+                self._offset = self._src_starts[prev] - self._run_start
+                return prev
+            run = bisect_right(norm_starts, pos, 0, self._run) - 1
+        self._run = run
+        self._run_start = norm_starts[run]
+        self._run_end = norm_starts[run + 1] if run + 1 < n_runs else self._length
+        self._offset = self._src_starts[run] - self._run_start
+        return run
+
+    def src_start(self, position: int) -> int:
+        if position < self._length:
+            self._locate(position)
+            return position + self._offset
+        return self._end_fallback
+
+    def src_end(self, position: int) -> int:
+        if position > 0:
+            p1 = position - 1
+            self._locate(p1)
+            return p1 + self._offset + 1
+        return self._start_fallback
+
+    def src_span(self, start: int, end: int) -> SourceSpan:
+        if not 0 <= start < end <= self._length:
+            raise ValueError(f"not a non-empty normalized span: [{start}, {end})")
+        start_run = self._locate(start)
+        src_start = start + self._offset
+        if end <= self._run_end:
+            return SourceSpan(src_start, src_start + (end - start), ())
+        norm_starts = self._norm_starts
+        src_starts = self._src_starts
+        next_run = start_run + 1
+        end_run = bisect_right(norm_starts, end - 1, next_run) - 1
+        src_end = src_starts[end_run] + (end - norm_starts[end_run])
+        run_deleted: list[tuple[int, int]] = []
+        for run in range(next_run, end_run + 1):
+            prev_end = src_starts[run - 1] + (norm_starts[run] - norm_starts[run - 1])
+            next_start = src_starts[run]
+            if next_start > prev_end:
+                run_deleted.append((prev_end, next_start))
+        return SourceSpan(src_start, src_end, tuple(run_deleted))
 
 
 @dataclass(frozen=True)

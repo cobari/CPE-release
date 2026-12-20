@@ -9,7 +9,6 @@ here decides a pass or fail from a point estimate alone (decision U2).
 
 from __future__ import annotations
 
-import bisect
 import io
 import json
 import math
@@ -19,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from cpe.eval import baselines
+from cpe.eval.adjacency import adjacent_usage
+from cpe.eval.reference._dsl import Slot
 
 Record = dict[str, Any]
 Runner = Callable[[dict[str, Any]], list[Record]]
@@ -339,6 +340,12 @@ class PatternReport:
         }
 
 
+def _record_sort_key(record: Record) -> str:
+    # Gold editors may reorder JSON keys. Both sides need the same sort order
+    # or two equal collections of placements can compare unequal.
+    return json.dumps(record, sort_keys=True)
+
+
 def structure(records: list[Record]) -> list[dict[str, Any]]:
     """Projection of records compared with `expected` (as tests/test_g1.py does)."""
     projected = [
@@ -353,7 +360,7 @@ def structure(records: list[Record]) -> list[dict[str, Any]]:
         }
         for record in records
     ]
-    return sorted(projected, key=json.dumps)
+    return sorted(projected, key=_record_sort_key)
 
 
 def _key(fixed: list[list[int]]) -> tuple[tuple[int, int], ...]:
@@ -370,38 +377,22 @@ def _adjacent_layer(
     literals: list[set[str]],
     ctx: baselines.Context | None = None,
 ) -> bool:
-    """Whether a usage is the pattern's own fixed elements touching (以爲 layer).
+    """Whether the pattern's own fixed elements touch across a slot (以爲 layer).
 
     Touching spans of other words (such as 無不 for 非A不B) are ordinary usages.
     """
+    if ctx is not None:
+        sources = ctx.text.sources
+        return adjacent_usage(
+            ctx.text.value,
+            sources.__getitem__ if sources is not None else None,
+            fixed,
+            [element.options for element in ctx.expression.fixed],
+            [isinstance(item, Slot) for item in ctx.expression.between],
+        )
     ordered = sorted(fixed)
     if len(ordered) != len(literals):
         return False
-    if ctx is not None:
-        sources = ctx.text.sources
-        norm_text = ctx.text.value
-        if sources is None:
-            norm_spans = [(start, end) for start, end in ordered]
-        else:
-            norm_spans = [
-                (bisect.bisect_left(sources, start), bisect.bisect_left(sources, end))
-                for start, end in ordered
-            ]
-        matched = True
-        for (n_start, n_end), options in zip(norm_spans, literals, strict=True):
-            allowed = set(options)
-            for opt in options:
-                try:
-                    allowed.add(ctx.cfg.literal(opt))
-                except ValueError:
-                    pass
-            if norm_text[n_start:n_end] not in allowed:
-                matched = False
-                break
-        if matched and any(
-            a[1] == b[0] for a, b in zip(norm_spans, norm_spans[1:], strict=False)
-        ):
-            return True
     if any(
         text[start:end] not in options
         for (start, end), options in zip(ordered, literals, strict=True)
@@ -447,7 +438,7 @@ def evaluate(
         ):
             # A limit hit stays in the denominator as a failure (plan 8.3).
             report.interrupted.append(entry["id"])
-        elif structure(records) == sorted(entry["expected"], key=json.dumps):
+        elif structure(records) == sorted(entry["expected"], key=_record_sort_key):
             report.structural_agree += 1
         else:
             report.structural_mismatches.append(entry["id"])
@@ -482,14 +473,15 @@ def evaluate(
                         ctx, [f["src"] for f in record["fixed"]], alternatives
                     ),
                 )
+        ordinary = []
+        fallback = literals(entry) if ctx is None else []
         for usage in entry["usages"]:
             found = by_fixed.get(_key(usage["fixed_offsets"]), [])
-            if _adjacent_layer(
-                entry["text"], usage["fixed_offsets"], literals(entry), ctx
-            ):
+            if _adjacent_layer(entry["text"], usage["fixed_offsets"], fallback, ctx):
                 report.adjacent_usages.n += 1
                 report.adjacent_usages.k += any(r["kind"] == "adjacent" for r in found)
                 continue
+            ordinary.append(usage)
             if usage["label"] != "valid":
                 continue
             report.recall.n += 1
@@ -511,7 +503,7 @@ def evaluate(
             report.recall.k += 1
             _slots(report, normal, usage)
         if ctx is not None:
-            _compare(report, entry, ctx, literals(entry))
+            _compare(report, entry, ctx, ordinary)
     return reports
 
 
@@ -549,13 +541,8 @@ def _compare(
     report: PatternReport,
     entry: dict[str, Any],
     ctx: baselines.Context,
-    literals: list[set[str]],
+    usages: list[dict[str, Any]],
 ) -> None:
-    usages = [
-        u
-        for u in entry["usages"]
-        if not _adjacent_layer(entry["text"], u["fixed_offsets"], literals, ctx)
-    ]
     alternatives = [u["fixed_offsets"] for u in entry["usages"]]
     methods = {
         "regex_first_match": ("placement", baselines.regex_candidates(ctx)),

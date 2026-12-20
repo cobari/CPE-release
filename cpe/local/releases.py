@@ -36,7 +36,7 @@ from cpe.http import MAX_XML_DEPTH as MAX_XML_DEPTH
 from cpe.http import XmlDepthError
 from cpe.http import parse_xml_bounded as parse_xml_bounded
 from cpe.local.file_lock import FileBusyError, exclusive
-from cpe.local.paths import is_directory_link
+from cpe.local.paths import is_directory_link, resolve_path
 from cpe.local.txt import (
     BUNDLE_SUFFIX,
     MANIFEST_SUFFIX,
@@ -91,7 +91,7 @@ def _target_lock_key(target: Path) -> str:
     each other.
     """
     try:
-        parent = target.parent.resolve()
+        parent = resolve_path(target.parent)
     except OSError:
         parent = target.parent.absolute()
     key = os.path.normcase(str(parent / target.name))
@@ -466,10 +466,12 @@ def save_bundles(
     *,
     report: str | None = None,
     keep_existing: bool = False,
+    excluded_ids: frozenset[str] = frozenset(),
 ) -> None:
     """Stage and validate all volumes and the report before replacing the work.
 
     Existing unrelated files and volumes absent from this input are retained.
+    Their IDs must be disjoint from both accepted and explicitly excluded IDs.
     Legacy article files have no ownership receipt, so conflicting IDs are refused.
     `keep_existing` makes an existing target that already holds exactly these bytes
     a no-op and any other existing target a conflict; the check runs under the same
@@ -525,6 +527,7 @@ def save_bundles(
         None,
         flat_records=flat,
         ordered_expected=ordered_ids,
+        excluded_ids=excluded_ids,
     )
 
 
@@ -534,6 +537,7 @@ def save_streamed_bundles(
     id_prefix: str,
     *,
     volume_ids: dict[str, set[str]] | None = None,
+    excluded_ids: frozenset[str] = frozenset(),
     report: str | None = None,
     keep_existing: bool = False,
     checkpoint: Checkpoint = None,
@@ -553,7 +557,13 @@ def save_streamed_bundles(
     if report is not None:
         contents["import-report.json"] = report
     _save_prepared_bundles(
-        target, contents, id_prefix, expected, keep_existing, checkpoint
+        target,
+        contents,
+        id_prefix,
+        expected,
+        keep_existing,
+        checkpoint,
+        excluded_ids=excluded_ids,
     )
 
 
@@ -567,6 +577,7 @@ def _save_prepared_bundles(
     *,
     flat_records: bool = False,
     ordered_expected: Mapping[str, tuple[str, ...]] | None = None,
+    excluded_ids: frozenset[str] = frozenset(),
 ) -> None:
     """Copy and validate new bytes before taking the publication lock."""
     if checkpoint:
@@ -618,6 +629,11 @@ def _save_prepared_bundles(
                     raise ReleaseError("release_existing_conflict")
                 groups[name] = found
                 prewarm.append((content_digest, content_size, tuple(ordered_found)))
+        # Reserve excluded IDs for the locked check of all retained files.
+        # A preflight scan would miss a volume restored from the backup.
+        if not ids.isdisjoint(excluded_ids):
+            raise ReleaseError("release_existing_conflict")
+        ids.update(excluded_ids)
         with _target_locks((target,)):
             try:
                 with exclusive(target.with_name(f".{target.name}.lock")):
@@ -1314,8 +1330,11 @@ def _check_article_files(target: Path, ids: set[str]) -> None:
         for name in (*directories, *files):
             if not os.path.normcase(name).endswith(suffix):
                 continue
+            stem = name[: -len(MANIFEST_SUFFIX)]
+            if not stem or stem in {".", ".."}:
+                continue
             manifest = Path(parent) / name
-            text = manifest.with_name(manifest.name.removesuffix(MANIFEST_SUFFIX))
+            text = manifest.with_name(stem)
             try:
                 content = parse_manifest_bytes(manifest, manifest.read_bytes())
             except (OSError, InputError):

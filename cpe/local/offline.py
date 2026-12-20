@@ -1,4 +1,4 @@
-"""Source-preserving subsets of local CBETA P5 and NIKH volume XML.
+"""Source-preserving subsets of local CBETA P5, NIKH and Dunhuang XML.
 
 Encoding evidence: docs/research/offline-editorial-options.md. No apparatus
 reading is selected and no unsupported container is joined around missing text.
@@ -212,9 +212,14 @@ def fetch_file(
         raise ExternalError("external_offline_format")
     if control:
         control.update(phase="reading")
+    limit = MAX_BYTES
+    if provider == "dunhuang":
+        from cpe.local.dunhuang import member_size, witness
+
+        limit = min(limit, member_size(path.name))
     try:
         with path.open("rb") as stream:
-            raw = stream.read(MAX_BYTES + 1)
+            raw = stream.read(limit + 1)
     except OSError:
         raise ExternalError("external_offline_unreadable") from None
     if len(raw) > MAX_BYTES:
@@ -223,6 +228,8 @@ def fetch_file(
         control.update(phase="parsing", received=len(raw), total=len(raw))
     id_ = hashlib.sha256(raw).hexdigest()[:24]
     try:
+        if provider == "dunhuang":
+            return witness(raw, id_, path.name, control)
         if provider == "cbeta":
             return _cbeta(raw, id_, revision.strip(), path.name, control)
         if provider != "nikh-partial":

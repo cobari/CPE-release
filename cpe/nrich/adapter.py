@@ -24,13 +24,12 @@ from cpe.http import (
     DEFAULT_USER_AGENT,
     RequestBudget,
     RequestBudgetMixin,
-    UnsafeRedirectError,
+    fetch_bounded_get,
     has_xml_dtd_or_entity,
-    open_url,
     parse_xml_bounded,
-    read_bounded_response,
 )
 from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
+from cpe.nrich import portal
 
 API_URL = "https://portal.nrich.go.kr/kor/openapi.do"
 DATASET_IDX = "67"
@@ -213,45 +212,30 @@ class SafeRedirectHandler(_HttpSafeRedirectHandler):
     """Only same-host HTTPS redirects are followed; everything else is rejected."""
 
     def __init__(self) -> None:
-        super().__init__(allowed_hosts=("portal.nrich.go.kr",), require_https=True)
-
-    def redirect_request(
-        self,
-        req: Any,
-        fp: Any,
-        code: int,
-        msg: str,
-        headers: Any,
-        newurl: str,
-    ) -> urllib.request.Request | None:
-        try:
-            return super().redirect_request(req, fp, code, msg, headers, newurl)
-        except UnsafeRedirectError:
-            return None
+        super().__init__(
+            allowed_hosts=("portal.nrich.go.kr",),
+            require_https=True,
+            reject_as_none=True,
+        )
 
 
 def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
     if not url.startswith("https://portal.nrich.go.kr/"):
         raise NrichError("HTTPS to portal.nrich.go.kr is required")
-    request = urllib.request.Request(
-        f"{url}?{urllib.parse.urlencode(params)}",
+    return fetch_bounded_get(
+        url,
+        params,
+        timeout,
+        allowed_hosts=("portal.nrich.go.kr",),
+        max_bytes=MAX_BYTES,
+        require_https=True,
         headers={"User-Agent": AGENT},
+        redirect_handler=SafeRedirectHandler,
+        on_overflow=lambda _: NrichError("response exceeded size limit"),
+        on_http_error=lambda error: NrichError(str(error)),
+        on_value_error=lambda error: NrichError(str(error)),
+        on_os_error=lambda error: NrichError(str(error)),
     )
-    try:
-        with open_url(
-            request,
-            timeout=timeout,
-            allowed_hosts=("portal.nrich.go.kr",),
-            require_https=True,
-            redirect_handler=SafeRedirectHandler,
-        ) as response:
-            return read_bounded_response(response, MAX_BYTES)
-    except InterruptedError:
-        raise
-    except OverflowError:
-        raise NrichError("response exceeded size limit") from None
-    except (OSError, http.client.HTTPException, ValueError) as error:
-        raise NrichError(str(error)) from None
 
 
 @dataclass
@@ -290,31 +274,34 @@ class NrichClient(RequestBudgetMixin):
             if progress is None:
                 progress = self._progress = _Progress()
             while not progress.stopped_short and len(progress.rows) < MAX_ROWS:
-                self._budget.acquire_locked(
-                    lambda: NrichCapReached("request cap reached"),
-                    checkpoint=checkpoint,
-                )
                 start = len(progress.rows) + 1
                 end = min(start + PAGE_ROWS - 1, MAX_ROWS)
-                try:
-                    raw = self.transport(
-                        API_URL,
-                        {
-                            "idx": DATASET_IDX,
-                            "firstindex": start,
-                            "recordcountperpage": end,
-                        },
-                        self.timeout,
+                with portal.requests.slot(
+                    self, checkpoint, network=self.transport is urllib_transport
+                ):
+                    self._budget.acquire_locked(
+                        lambda: NrichCapReached("request cap reached"),
+                        checkpoint=checkpoint,
                     )
-                except InterruptedError:
-                    raise
-                except (
-                    OSError,
-                    http.client.HTTPException,
-                    ValueError,
-                    OverflowError,
-                ) as error:
-                    raise NrichError(str(error)) from None
+                    try:
+                        raw = self.transport(
+                            API_URL,
+                            {
+                                "idx": DATASET_IDX,
+                                "firstindex": start,
+                                "recordcountperpage": end,
+                            },
+                            self.timeout,
+                        )
+                    except InterruptedError:
+                        raise
+                    except (
+                        OSError,
+                        http.client.HTTPException,
+                        ValueError,
+                        OverflowError,
+                    ) as error:
+                        raise NrichError(str(error)) from None
                 page = _page(raw, start, end)
                 if any(row.stable_id in progress.seen for row in page):
                     # The server's paging no longer matches the stored pages

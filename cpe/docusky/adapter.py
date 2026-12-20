@@ -13,8 +13,6 @@ import re
 import ssl
 import time
 import unicodedata
-import urllib.parse
-import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -25,11 +23,10 @@ from cpe.http import (
     DEFAULT_USER_AGENT,
     RequestBudget,
     RequestBudgetMixin,
+    fetch_bounded_get,
     has_xml_dtd_or_entity,
     load_json_response,
-    open_url,
     parse_xml_bounded,
-    read_bounded_response,
     relaxed_tls_context,
 )
 from cpe.local.txt import LocalText
@@ -601,22 +598,19 @@ def urllib_transport(
     limit: int | None = None,
 ) -> bytes:
     bound = MAX_BYTES if limit is None else limit
-    request = urllib.request.Request(
-        f"{url}?{urllib.parse.urlencode(params)}", headers={"User-Agent": AGENT}
-    )
-    with open_url(
-        request,
-        timeout=timeout,
+    return fetch_bounded_get(
+        url,
+        params,
+        timeout,
         allowed_hosts=("docusky.org.tw",),
+        max_bytes=bound,
         require_https=True,
+        headers={"User-Agent": AGENT},
         context=tls_context(),
-    ) as response:
-        try:
-            return read_bounded_response(response, bound)
-        except OverflowError:
-            raise DocuskyError("response byte limit exceeded") from None
-        except (http.client.HTTPException, ValueError) as error:
-            raise DocuskyError(str(error)) from None
+        on_overflow=lambda _: DocuskyError("response byte limit exceeded"),
+        on_http_error=lambda error: DocuskyError(str(error)),
+        on_value_error=lambda error: DocuskyError(str(error)),
+    )
 
 
 def literal_phrase(phrase: str) -> bool:

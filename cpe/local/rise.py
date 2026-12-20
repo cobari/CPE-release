@@ -9,7 +9,6 @@ content unit instead of being flattened or guessed.
 from __future__ import annotations
 
 import hashlib
-import http.client
 import re
 import time
 import urllib.request
@@ -20,13 +19,17 @@ from typing import Any
 from cpe.http import (
     NoRedirectHandler,
     RequestBudget,
-    RequestBudgetMixin,
-    content_length,
     load_json_response,
     open_url,
-    read_bounded_response,
 )
-from cpe.local.external import Download, DownloadControl, ExternalError, Unit
+from cpe.local.external import (
+    ControlledDownloadMixin,
+    Download,
+    DownloadControl,
+    ExternalError,
+    Unit,
+    read_response,
+)
 
 BASE = "https://rise.mpiwg-berlin.mpg.de/api"
 COLLECTION = "efda876c-2191-4b43-8ce7-fd1223562fdf"
@@ -68,34 +71,9 @@ def urllib_transport(
         max_redirects=0,
         redirect_handler=_NoRedirect,
     ) as response:
-        if control is None:
-            try:
-                body = read_bounded_response(response, MAX_JSON)
-            except OverflowError:
-                raise ExternalError("external_large") from None
-            except (ValueError, http.client.IncompleteRead):
-                raise ExternalError("external_network") from None
-        else:
-            try:
-                total = content_length(response.headers.get("Content-Length"), MAX_JSON)
-            except OverflowError:
-                raise ExternalError("external_large") from None
-            except ValueError:
-                raise ExternalError("external_network") from None
-            chunks: list[bytes] = []
-            received = 0
-            while True:
-                control.checkpoint()
-                chunk = response.read(min(64 * 1024, MAX_JSON + 1 - received))
-                if not chunk:
-                    break
-                chunks.append(chunk)
-                received += len(chunk)
-                if received > MAX_JSON:
-                    raise ExternalError("external_large")
-            if total is not None and received != total:
-                raise ExternalError("external_network")
-            body = b"".join(chunks)
+        body = read_response(
+            response, control, max_bytes=MAX_JSON, report_progress=False
+        )
         headers = {
             str(key).lower(): str(value) for key, value in response.headers.items()
         }
@@ -103,7 +81,7 @@ def urllib_transport(
 
 
 @dataclass
-class RiseClient(RequestBudgetMixin):
+class RiseClient(ControlledDownloadMixin):
     """One serialized budget for every SHINE call in this session."""
 
     transport: Transport = urllib_transport
@@ -114,41 +92,16 @@ class RiseClient(RequestBudgetMixin):
     sleep: Callable[[float], None] = time.sleep
     _budget: RequestBudget = field(init=False, repr=False)
 
-    def _wait_with_control(self, control: DownloadControl) -> Callable[[float], None]:
-        def wait(seconds: float) -> None:
-            control.update(phase="waiting")
-            control.wait(seconds, self.sleep)
-
-        return wait
-
     def get(self, url: str, control: DownloadControl | None = None) -> Response:
         if not url.startswith(ALLOWED):
             raise ExternalError("external_address")
-        with self._lock:
-            self._budget.acquire_locked(
-                lambda: ExternalError("external_cap"),
-                checkpoint=control.checkpoint if control else None,
-                sleep=self._wait_with_control(control) if control else None,
-            )
-            if control:
-                control.update(
-                    phase="requesting", received=0, total=0, requests=self.calls
-                )
-            try:
-                if self.transport is urllib_transport:
-                    answer = urllib_transport(url, self.timeout, control)
-                else:
-                    answer = self.transport(url, self.timeout)
-            except ExternalError:
-                raise
-            except InterruptedError:
-                if control:
-                    control.checkpoint()
-                raise
-            except (OSError, http.client.HTTPException, ValueError):
-                if control:
-                    control.checkpoint()
-                raise ExternalError("external_network") from None
+
+        def fetch() -> Response:
+            if self.transport is urllib_transport:
+                return urllib_transport(url, self.timeout, control)
+            return self.transport(url, self.timeout)
+
+        def validate(answer: Response) -> Response:
             if len(answer.body) > MAX_JSON:
                 raise ExternalError("external_large")
             if control:
@@ -160,6 +113,8 @@ class RiseClient(RequestBudgetMixin):
                 )
             headers = {key.lower(): value for key, value in answer.headers.items()}
             return Response(answer.body, headers)
+
+        return self._controlled_request(control, fetch, validate)
 
 
 def _json(answer: Response) -> Any:

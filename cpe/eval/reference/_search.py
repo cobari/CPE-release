@@ -1,8 +1,9 @@
 """Reference word search with an independent parser and exhaustive leaf spans.
 
-The wire has query, mode (sentence or clause), texts and settings. Text and
-normalization fields use the structural reference wire's names and defaults;
-only delimiter sets and long_segment_threshold apply to this search.
+The wire has query, mode (sentence or clause), texts and settings. Word search
+reads each source from the "text" field. Structural search uses "reference".
+Both honor the text's note markers and the run's normalization settings.
+Word search also uses delimiter sets and long_segment_threshold.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from ._inputs import bounded_decimal, unicode_string
 from ._text import Options, Text, normalize, options
 
 
@@ -58,9 +60,11 @@ def _tokens(query: str) -> list[tuple[str, str]]:
                     end += 1
             if i + 1 < end < len(query):
                 value = query[i + 1 : end]
+                if len(value) > 4_096:
+                    raise ValueError("regular expression exceeds 4096 characters")
                 try:
                     re.compile(value)
-                except re.error as error:
+                except (re.error, OverflowError, RecursionError) as error:
                     raise ValueError("invalid regex") from error
                 result.append(("regex", value))
                 i = end + 1
@@ -88,16 +92,18 @@ def parse(query: str, cfg: Options) -> Query:
     tokens = _tokens(query)
     position = 0
 
-    def expression(minimum: int) -> Query:
+    def expression(minimum: int, depth: int) -> Query:
         nonlocal position
+        if depth > 100:
+            raise ValueError("query nesting exceeds 100 levels")
         if position == len(tokens):
             raise ValueError("query ended unexpectedly")
         kind, value = tokens[position]
         position += 1
         if kind == "NOT":
-            node = Query("not", children=(expression(30),))
+            node = Query("not", children=(expression(30, depth + 1),))
         elif kind == "(":
-            node = expression(0)
+            node = expression(0, depth + 1)
             if position == len(tokens) or tokens[position][0] != ")":
                 raise ValueError("unclosed parenthesis")
             position += 1
@@ -109,6 +115,10 @@ def parse(query: str, cfg: Options) -> Query:
             node = Query(kind, value)
         else:
             raise ValueError("expected a query term")
+        # A flat AND or OR list has no nesting cost. A binary chain would
+        # exhaust the evaluator's recursion limit on valid long queries.
+        operator = ""
+        operands: list[Query] = []
         while position < len(tokens):
             kind, value = tokens[position]
             implicit = kind in ("word", "regex", "NOT", "(")
@@ -119,23 +129,26 @@ def parse(query: str, cfg: Options) -> Query:
                 break
             if not implicit:
                 position += 1
-            right = expression(precedence + 1)
+            right = expression(precedence + 1, depth)
             if kind == "NEAR":
                 if node.kind not in ("word", "regex") or right.kind not in (
                     "word",
                     "regex",
                 ):
                     raise ValueError("NEAR requires two leaves")
-                try:
-                    distance = int(value[5:])
-                except ValueError as error:
-                    raise ValueError("invalid NEAR distance") from error
+                distance = bounded_decimal(value[5:])
                 node = Query("near", children=(node, right), distance=distance)
             else:
-                node = Query("or" if kind == "OR" else "and", children=(node, right))
-        return node
+                connective = "or" if kind == "OR" else "and"
+                if connective != operator:
+                    if operands:
+                        node = Query(operator, children=tuple(operands))
+                    operator = connective
+                    operands = [node]
+                operands.append(right)
+        return Query(operator, children=tuple(operands)) if operands else node
 
-    tree = expression(0)
+    tree = expression(0, 0)
     if position != len(tokens):
         raise ValueError("unexpected query token")
     return tree
@@ -224,7 +237,7 @@ def _choice(value: Any, allowed: tuple[str, ...], name: str) -> str:
 
 def search(wire: dict[str, Any]) -> list[dict[str, Any]]:
     """Produce ordered occurrence records without importing any production code."""
-    query = _string(wire["query"], "query")
+    query = unicode_string(wire["query"], "query")
     mode = _choice(wire.get("mode", "sentence"), ("sentence", "clause"), "mode")
     raw = wire.get("settings", {})
     if not isinstance(raw, dict) or not isinstance(wire.get("texts"), list):
@@ -258,7 +271,7 @@ def search(wire: dict[str, Any]) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     seen: set[str] = set()
     for item in texts:
-        identifier = _string(item["text_id"], "text_id")
+        identifier = unicode_string(item["text_id"], "text_id")
         if not identifier or identifier in seen:
             raise ValueError("text_id must be nonempty and unique")
         seen.add(identifier)
@@ -271,7 +284,7 @@ def search(wire: dict[str, Any]) -> list[dict[str, Any]]:
             _choice(item.get(key, "truncated"), ("verified", "truncated"), key)
             for key in ("boundary_start", "boundary_end")
         )
-        text = normalize(_string(item["text"], "text"), cfg)
+        text = normalize(unicode_string(item["text"], "text"), cfg.for_text(item))
         halfwidth = item.get("halfwidth_punctuation", False)
         text_sentence = sentence + (".?!｡" if halfwidth else "")
         text_clause = clause + (".?!｡,;:" if halfwidth else "")

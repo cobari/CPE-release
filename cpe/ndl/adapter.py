@@ -16,8 +16,6 @@ from __future__ import annotations
 import html
 import http.client
 import time
-import urllib.parse
-import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,10 +27,9 @@ from cpe.http import (
     DEFAULT_USER_AGENT,
     RequestBudget,
     RequestBudgetMixin,
+    fetch_bounded_get,
     has_unsafe_query_chars,
     load_json_response,
-    open_url,
-    read_bounded_response,
 )
 from cpe.local.txt import LocalText
 
@@ -53,21 +50,18 @@ class NdlError(RuntimeError):
 
 
 def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
-    request = urllib.request.Request(
-        f"{url}?{urllib.parse.urlencode(params)}", headers={"User-Agent": AGENT}
-    )
-    with open_url(
-        request,
-        timeout=timeout,
+    return fetch_bounded_get(
+        url,
+        params,
+        timeout,
         allowed_hosts=("lab.ndl.go.jp",),
+        max_bytes=MAX_RESPONSE_BYTES,
         require_https=True,
-    ) as response:
-        try:
-            return read_bounded_response(response, MAX_RESPONSE_BYTES)
-        except OverflowError:
-            raise NdlError("response exceeds 32 MB") from None
-        except (http.client.HTTPException, ValueError) as error:
-            raise NdlError(str(error)) from None
+        headers={"User-Agent": AGENT},
+        on_overflow=lambda _: NdlError("response exceeds 32 MB"),
+        on_http_error=lambda error: NdlError(str(error)),
+        on_value_error=lambda error: NdlError(str(error)),
+    )
 
 
 @dataclass

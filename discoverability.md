@@ -10,9 +10,9 @@ to confirm deployment. Search Console ownership verification is a separate step.
 
 ## GitHub About box
 
-The public repository lists these settings for v4.1.
+The following repository settings describe the v5.0 candidate.
 
-- **Description**: `Classic Pattern Explorer (CPE): Desktop, CLI, and MCP pattern search for Literary Sinitic (Classical Chinese), with 21 online source connections and local text imports.`
+- **Description**: `Classic Pattern Explorer (CPE): Desktop, CLI, and MCP pattern search for Literary Sinitic (Classical Chinese), with 26 online source connections and local text imports.`
 - **Topics** (10): `literary-sinitic`, `classical-chinese`, `digital-humanities`,
   `itkc`, `cbeta`, `korean-studies`, `sinology`, `corpus-linguistics`, `hanja`,
   `python`.
@@ -25,7 +25,7 @@ The public repository lists these settings for v4.1.
   with no Jekyll build.
 - **Files**: 24 indexable HTML pages across six languages (`en` at `/`, `ko/`, `ja/`, `zh-hans/`, `zh-hant/`, `vi/`) and four routes per language:
   - Landing page: `docs/index.html` (`x-default` for landing), `docs/{ko,ja,zh-hans,zh-hant,vi}/index.html` (`SoftwareApplication` + `WebSite` JSON-LD, pointing `codeRepository`/`sameAs` to the public `https://github.com/cobari/CPE-release`)
-  - Connected databases guide: `docs/databases/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/databases/index.html` (`TechArticle` + `BreadcrumbList` JSON-LD; all 21 source cards carry `.source-meta` badges and verified official provider links)
+  - Connected databases guide: `docs/databases/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/databases/index.html` (`TechArticle` + `BreadcrumbList` JSON-LD; all 26 source cards carry `.source-meta` badges and links to the providers)
   - Pattern search & FAQ guide: `docs/patterns/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/patterns/index.html` (`TechArticle` + `BreadcrumbList` + `FAQPage` JSON-LD; covers 2–4 witness textual collation / 이본 대조·교감 / 異本対照・校勘 / 异本对校与校勘 / 異本對校與校勘 / đối chiếu dị bản & khảo dị with Markdown export, copyable Pattern DSL recipes, synchronized `@clause`/`classification_unreviewed` FAQ, and seven pinned G1 examples)
   - Local MCP server guide: `docs/mcp/index.html`, `docs/{ko,ja,zh-hans,zh-hant,vi}/mcp/index.html` (`TechArticle` + `BreadcrumbList` + `FAQPage` JSON-LD matching visible FAQ items)
   - Shared assets: `docs/assets/style.css`, localized GUI previews and Open Graph images, `docs/404.html` (`noindex, follow`), `docs/robots.txt`, and `docs/sitemap.xml` (24 URLs with per-section reciprocal `xhtml:link` alternates).
@@ -35,8 +35,8 @@ The public repository lists these settings for v4.1.
   If the repository is renamed or a custom domain is added, every page and the
   sitemap must be changed together, or search engines are pointed at missing pages.
 - **What the pages say**:
-  - The 24 static pages, `SoftwareApplication` JSON-LD, and `CITATION.cff` describe `v4.1` (six interface languages, 21 online sources including Digital Engishiki, SHIPS 7-database selector, Pattern DSL visual builder, Review Notebook, performance optimizations, hardened parsers and export safety, and accessibility improvements). [The published GitHub Release](https://github.com/cobari/CPE-release/releases/tag/v4.1) is recorded in [`release.json`](release.json) with the release date, source snapshot, and binary SHA-256 hashes.
-  - The landing-page titles, meta descriptions, and topic guides highlight flagship database coverage (ITKC, Sillok, Kyujanggak, NDL OCR, SAT, CBETA, DocuSky, Việt Điển) and `v4.1` capabilities (Mokkanko and Juyan Han Slips, SHIPS 7-database selector, Pattern DSL builder and copyable DSL recipes, Review Notebook, performance optimizations, parser/export hardening, and accessibility improvements) while preserving provider limits and non-affiliation notices.
+  - The 24 pages, structured metadata and citation describe the 5.0 candidate. Both Windows executables include the Rust engine. The standard Python wheel needs no Rust compiler.
+  - The six database guides list 26 connections by region, including Oegyujanggak Uigwe, NRICH inscriptions, Rekidai Hoan, DILA temple gazetteers and Jicheng. SHIPS, Digital Engishiki and Jicheng open browser searches. The other connections expose provider records or excerpts within the limits on each card.
   - Local full texts, provider-returned excerpts and source-linked references remain distinct; a source connection is not complete corpus coverage. Indexing of a page is requested only after that page answers 200.
 - **Page assets** use system fonts and local styles and images.
   Links point to downloads, documentation, host setup guides, and source providers.
@@ -94,7 +94,7 @@ The public repository lists these settings for v4.1.
 
 ## Release updates and Zenodo DOI checklist
 
-`release.json` records v4.1 as published on 2026-12-18 with 21 online sources.
+The candidate manifest records the v5.0 source snapshot and executable hashes. Keep the publication flag false until the release is public.
 Use this checklist when preparing a subsequent release.
 
 1. Update `pyproject.toml`, `release.json`, and `discoverability.md` with the new version, tag, publication status, binary SHA-256 hashes and source snapshot.

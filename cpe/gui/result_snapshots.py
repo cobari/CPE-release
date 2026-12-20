@@ -12,7 +12,9 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, NamedTuple
 
+from cpe.export.deferred import DEFERRED_RECORD_TYPES, DeferredRecord
 from cpe.export.evidence import restore_row_evidence, shallow_compact_row
+from cpe.export.record_size import snapshot_strings
 from cpe.gui.search_session import GROUPS, PAGE_ROWS
 from cpe.gui.sort_scope import SORTS, era_year
 
@@ -23,8 +25,10 @@ class _RowRef(NamedTuple):
     row_id: str | None
     group: str
     year: int | float | None
-    chunk_index: int
-    item_index: int
+    display_start: int
+    display_end: int
+    record_start: int
+    record_end: int
 
 
 def _sort_refs(refs: Sequence[_RowRef], order: str) -> list[_RowRef]:
@@ -106,18 +110,21 @@ def _json_size(value: Any) -> int:
 class PreparedSnapshot:
     """One isolated snapshot built outside any lock and committed at most once.
 
-    Building encodes compact rows once into immutable UTF-8 JSON chunks and
-    measures the panel from those chunk lengths, avoiding both per-row deep
-    copies and throwaway sizing dumps. Callers build it before taking the store
-    lock (or their own lock around a generation check), so Stop and other
-    panels' reads do not wait on that work. A second commit would retain one
-    snapshot_id for two results, so commit refuses it.
+    Building encodes compact rows once into immutable UTF-8 display and record
+    byte buffers indexed by per-row offsets, and measures the panel from those
+    lengths, avoiding both per-row deep copies and throwaway sizing dumps.
+    Callers build it before taking the store lock (or their own lock around a
+    generation check), so Stop and other panels' reads do not wait on that work.
+    A second commit would retain one snapshot_id for two results, so commit
+    refuses it.
     """
 
     __slots__ = (
         "committed",
+        "deferred_records",
+        "display_buffer",
         "pagination",
-        "row_chunks",
+        "record_buffer",
         "row_index",
         "size",
         "snapshot",
@@ -130,14 +137,18 @@ class PreparedSnapshot:
         snapshot: dict[str, Any],
         size: int,
         *,
-        row_chunks: tuple[bytes, ...] = (),
+        display_buffer: bytes = b"",
+        record_buffer: bytes = b"",
+        deferred_records: tuple[DeferredRecord, ...] = (),
         row_index: tuple[_RowRef, ...] = (),
         pagination: dict[str, Any] | None = None,
     ) -> None:
         self.snapshot_id = snapshot_id
         self.snapshot = snapshot
         self.size = size
-        self.row_chunks = row_chunks
+        self.display_buffer = display_buffer
+        self.record_buffer = record_buffer
+        self.deferred_records = deferred_records
         self.row_index = row_index
         self.pagination: dict[str, Any] = (
             pagination
@@ -155,7 +166,9 @@ class PreparedSnapshot:
 class _Entry:
     snapshot: dict[str, Any]
     size: int
-    row_chunks: tuple[bytes, ...] = ()
+    display_buffer: bytes = b""
+    record_buffer: bytes = b""
+    deferred_records: tuple[DeferredRecord, ...] = ()
     row_index: tuple[_RowRef, ...] = ()
     pagination: dict[str, Any] = field(default_factory=dict)
     pins: int = 0
@@ -238,8 +251,9 @@ class ResultSnapshotStore:
                 raw_items.append((group, item))
 
         # Copy non-row metadata once; rows are compacted shallowly and encoded
-        # once into immutable 100-row UTF-8 JSON byte chunks so preparation
-        # neither deep-copies row trees nor runs a second throwaway sizing dump.
+        # once into immutable offset-indexed UTF-8 display and record buffers so
+        # preparation neither deep-copies row trees nor runs a second sizing
+        # dump, and era-sorted pages decode only the requested display rows.
         skip_keys = {"rows", "likely", "less"}
         if request is not None:
             skip_keys.add("query")
@@ -253,44 +267,72 @@ class ResultSnapshotStore:
         if not isinstance(source, dict) or not isinstance(query, Mapping):
             raise SnapshotError("bad_request")
 
-        row_chunks_list: list[bytes] = []
+        display_parts: list[bytes] = []
+        record_parts: list[bytes] = []
+        deferred_list: list[DeferredRecord] = []
         row_refs: list[_RowRef] = []
         group_counts = {"likely": 0, "less": 0}
         dated_counts = {"likely": 0, "less": 0}
         era_kinds: set[str] = set()
+        display_offset = 0
+        record_offset = 0
         row_bytes = 0
-        for start in range(0, len(raw_items), PAGE_ROWS):
-            chunk_index = len(row_chunks_list)
-            batch_rows: list[dict[str, Any]] = []
-            for item_index, (group, item) in enumerate(
-                raw_items[start : start + PAGE_ROWS]
-            ):
-                compacted = shallow_compact_row(item, group)
-                batch_rows.append(compacted)
-                group_counts[group] += 1
-                year = era_year(compacted)
-                if year is not None:
-                    dated_counts[group] += 1
-                    era_obj = compacted.get("era")
-                    if isinstance(era_obj, Mapping):
-                        kind = era_obj.get("kind")
-                        if isinstance(kind, str) and kind:
-                            era_kinds.add(kind)
-                raw_id = compacted.get("id")
-                row_refs.append(
-                    _RowRef(
-                        row_id=raw_id if isinstance(raw_id, str) else None,
-                        group=group,
-                        year=year,
-                        chunk_index=chunk_index,
-                        item_index=item_index,
-                    )
+        measure = snapshot_strings()
+        for index, (group, item) in enumerate(raw_items):
+            compacted = shallow_compact_row(item, group)
+            group_counts[group] += 1
+            year = era_year(compacted)
+            if year is not None:
+                dated_counts[group] += 1
+                era_obj = compacted.get("era")
+                if isinstance(era_obj, Mapping):
+                    kind = era_obj.get("kind")
+                    if isinstance(kind, str) and kind:
+                        era_kinds.add(kind)
+            raw_id = compacted.get("id")
+            has_record = "record" in compacted
+            if has_record:
+                record_value = compacted.pop("record")
+                if isinstance(record_value, DEFERRED_RECORD_TYPES):
+                    record_start = -2
+                    record_end = len(deferred_list)
+                    deferred_list.append(record_value)
+                    record_size = record_value.serialized_bytes(measure)
+                else:
+                    record_bytes = _JSON_ENCODER.encode(record_value).encode("utf-8")
+                    record_parts.append(record_bytes)
+                    record_start = record_offset
+                    record_offset += len(record_bytes)
+                    record_end = record_offset
+                    record_size = len(record_bytes)
+            else:
+                record_start = -1
+                record_end = -1
+                record_size = 0
+            display_bytes = _JSON_ENCODER.encode(compacted).encode("utf-8")
+            display_parts.append(display_bytes)
+            display_start = display_offset
+            display_offset += len(display_bytes)
+            display_end = display_offset
+            row_refs.append(
+                _RowRef(
+                    row_id=raw_id if isinstance(raw_id, str) else None,
+                    group=group,
+                    year=year,
+                    display_start=display_start,
+                    display_end=display_end,
+                    record_start=record_start,
+                    record_end=record_end,
                 )
-            chunk = _JSON_ENCODER.encode(batch_rows).encode("utf-8")
-            row_chunks_list.append(chunk)
-            row_bytes += len(chunk) - 2
-            if chunk_index:
+            )
+            row_bytes += len(display_bytes)
+            if has_record:
+                row_bytes += (10 if len(display_bytes) > 2 else 9) + record_size
+            if index:
                 row_bytes += 1
+        display_buffer = b"".join(display_parts)
+        record_buffer = b"".join(record_parts)
+        deferred_records = tuple(deferred_list)
 
         snapshot.update(
             source_id=source_id,
@@ -330,7 +372,9 @@ class ResultSnapshotStore:
             snapshot_id,
             snapshot,
             meta_size + row_bytes,
-            row_chunks=tuple(row_chunks_list),
+            display_buffer=display_buffer,
+            record_buffer=record_buffer,
+            deferred_records=deferred_records,
             row_index=tuple(row_refs),
             pagination=pagination,
         )
@@ -341,7 +385,9 @@ class ResultSnapshotStore:
         self._entries[prepared.snapshot_id] = _Entry(
             prepared.snapshot,
             prepared.size,
-            row_chunks=prepared.row_chunks,
+            display_buffer=prepared.display_buffer,
+            record_buffer=prepared.record_buffer,
+            deferred_records=prepared.deferred_records,
             row_index=prepared.row_index,
             pagination=prepared.pagination,
             displayed=displayed,
@@ -476,7 +522,9 @@ class ResultSnapshotStore:
                 return {"error": "snapshot_not_found"}
             self._entries.move_to_end(snapshot_id)
             retained = entry.snapshot
-            row_chunks = entry.row_chunks
+            display_buffer = entry.display_buffer
+            record_buffer = entry.record_buffer
+            deferred_records = entry.deferred_records
             row_index = entry.row_index
         # Replacement and eviction never mutate an acquired payload. Decoding
         # and copying here keeps unrelated reads and retirement lock-free.
@@ -490,17 +538,43 @@ class ResultSnapshotStore:
             }
         else:
             snapshot = {key: value for key, value in retained.items() if key != "rows"}
-        decoded_chunks = [json.loads(chunk) for chunk in row_chunks]
-        ordered_rows: list[dict[str, Any]] = []
+        ordered_refs: list[_RowRef] = []
         for group in ("likely", "less"):
-            group_refs = _sort_refs(
-                [ref for ref in row_index if ref.group == group], sort
+            ordered_refs.extend(
+                _sort_refs([ref for ref in row_index if ref.group == group], sort)
             )
-            for ref in group_refs:
-                row = decoded_chunks[ref.chunk_index][ref.item_index]
-                if not include_records:
-                    row.pop("record", None)
-                ordered_rows.append(restore_row_evidence(row, deep_copy=deep_copy))
+        ordered_rows: list[dict[str, Any]] = []
+        if ordered_refs:
+            display_payload = (
+                b"["
+                + b",".join(
+                    display_buffer[ref.display_start : ref.display_end]
+                    for ref in ordered_refs
+                )
+                + b"]"
+            )
+            decoded_display = json.loads(display_payload)
+            if include_records:
+                rec_indices: list[int] = []
+                rec_slices: list[bytes] = []
+                for idx, ref in enumerate(ordered_refs):
+                    if ref.record_start >= 0:
+                        rec_indices.append(idx)
+                        rec_slices.append(
+                            record_buffer[ref.record_start : ref.record_end]
+                        )
+                    elif ref.record_start == -2:
+                        decoded_display[idx]["record"] = deferred_records[
+                            ref.record_end
+                        ].materialize()
+                if rec_slices:
+                    decoded_records = json.loads(b"[" + b",".join(rec_slices) + b"]")
+                    for idx, record in zip(rec_indices, decoded_records, strict=True):
+                        decoded_display[idx]["record"] = record
+            ordered_rows = [
+                restore_row_evidence(row, deep_copy=deep_copy)
+                for row in decoded_display
+            ]
         snapshot["rows"] = ordered_rows
         snapshot["sort"] = sort
         return snapshot
@@ -511,6 +585,23 @@ class ResultSnapshotStore:
     def export_view(self, snapshot_id: str, sort: str = "source") -> dict[str, Any]:
         """Return a sorted view of a pinned snapshot without copying the payload."""
         return self._view(snapshot_id, sort, include_records=True, deep_copy=False)
+
+    def continuation_metadata(self, snapshot_id: str) -> dict[str, Any] | None:
+        """Copy the active cursor and search inputs without decoding any rows."""
+        with self._lock:
+            entry = self._entries.get(snapshot_id)
+            if entry is None or entry.retired:
+                return None
+            retained = entry.snapshot
+        keys = (
+            "source_id",
+            "generation",
+            "query",
+            "continuation",
+            "normalization",
+            "settings",
+        )
+        return {key: copy.deepcopy(retained.get(key)) for key in keys}
 
     def continuation_identities(self, snapshot_id: str) -> tuple[str, ...]:
         """Return stored continuation identity strings without copying row payloads."""
@@ -546,7 +637,7 @@ class ResultSnapshotStore:
                 return {"error": "snapshot_not_found"}
             self._entries.move_to_end(snapshot_id)
             cached = entry.page_orders.get(group)
-            row_chunks = entry.row_chunks
+            display_buffer = entry.display_buffer
             row_index = entry.row_index
         if cached is not None and cached[0] == sort:
             ordered_refs = cached[1]
@@ -556,18 +647,24 @@ class ResultSnapshotStore:
             )
             with self._lock:
                 # Keep only the last order for each group; refs are tiny tuples
-                # pointing into immutable UTF-8 JSON row chunks.
+                # pointing into the immutable UTF-8 display buffer.
                 if self._entries.get(snapshot_id) is entry:
                     entry.page_orders[group] = (sort, ordered_refs)
         slice_refs = ordered_refs[start : start + PAGE_ROWS]
-        needed_chunks = {ref.chunk_index for ref in slice_refs}
-        decoded = {idx: json.loads(row_chunks[idx]) for idx in needed_chunks}
-        page_rows: list[dict[str, Any]] = []
-        for ref in slice_refs:
-            row = decoded[ref.chunk_index][ref.item_index]
-            row.pop("record", None)
-            page_rows.append(restore_row_evidence(row, deep_copy=True))
-        return {"rows": page_rows}
+        if not slice_refs:
+            return {"rows": []}
+        payload = (
+            b"["
+            + b",".join(
+                display_buffer[ref.display_start : ref.display_end]
+                for ref in slice_refs
+            )
+            + b"]"
+        )
+        decoded_rows = json.loads(payload)
+        return {
+            "rows": [restore_row_evidence(row, deep_copy=True) for row in decoded_rows]
+        }
 
     def select_row(
         self, snapshot_id: str, row_id: str, *, context_only: bool = False
@@ -579,13 +676,19 @@ class ResultSnapshotStore:
                 return {"error": "snapshot_not_found"}
             self._entries.move_to_end(snapshot_id)
             retained = entry.snapshot
-            row_chunks = entry.row_chunks
+            display_buffer = entry.display_buffer
+            record_buffer = entry.record_buffer
+            deferred_records = entry.deferred_records
         ref = entry.row_refs_by_id.get(row_id)
         if ref is None:
             return {"error": "snapshot_not_found"}
-        row = json.loads(row_chunks[ref.chunk_index])[ref.item_index]
-        record = row.get("record")
         if context_only:
+            if ref.record_start == -2:
+                record: Any = deferred_records[ref.record_end].context_record()
+            elif ref.record_start >= 0:
+                record = json.loads(record_buffer[ref.record_start : ref.record_end])
+            else:
+                record = None
             text_id = record.get("text_id") if isinstance(record, Mapping) else None
             inputs = (
                 entry.inputs_by_id.get(text_id, []) if isinstance(text_id, str) else []
@@ -595,6 +698,11 @@ class ResultSnapshotStore:
                 "rows": [{"record": record}],
                 "inputs": copy.deepcopy(inputs),
             }
+        row = json.loads(display_buffer[ref.display_start : ref.display_end])
+        if ref.record_start == -2:
+            row["record"] = deferred_records[ref.record_end].materialize()
+        elif ref.record_start >= 0:
+            row["record"] = json.loads(record_buffer[ref.record_start : ref.record_end])
         selected: dict[str, Any] = {
             key: retained[key]
             for key in (

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from cpe.export.jsonl import to_record
@@ -100,6 +101,10 @@ def _text(entry: dict[str, Any], options: Options) -> TextInput:
     halfwidth = entry.get("halfwidth_punctuation", False)
     if not isinstance(halfwidth, bool):
         raise WireError(f"halfwidth_punctuation must be true or false: {halfwidth!r}")
+    opening, closing = entry.get("note_open"), entry.get("note_close")
+    if opening is not None or closing is not None:
+        # Validate the pair together, including conflicts with run annotations.
+        options = replace(options, note_open=opening, note_close=closing)
     return TextInput(
         entry["text_id"],
         normalize(entry["reference"], options),

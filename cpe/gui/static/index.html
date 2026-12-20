@@ -88,12 +88,18 @@
         </div>
       </div>
       <div class="pattern-options" id="pattern-options">
-        <div class="reading-row">
-            <button type="button" class="open pattern-tool-btn" id="pattern-add-step" data-i18n="search.pattern.add_step"></button>
-          <button type="button" class="link-button" id="advanced-toggle" aria-controls="pattern-advanced" aria-expanded="false" data-i18n="workspace.advanced"></button>
-          <span id="advanced-active" data-i18n="workspace.active" hidden></span>
+        <div class="reading-row pattern-tools">
+          <button type="button" class="open pattern-tool-btn" id="pattern-add-step" data-i18n="search.pattern.add_step"></button>
+          <button type="button" class="link-button pattern-disclosure" id="advanced-toggle" aria-controls="pattern-advanced" aria-expanded="false" aria-describedby="advanced-active" data-i18n="workspace.advanced"></button>
+          <button type="button" class="link-button pattern-disclosure" id="pattern-library-toggle" aria-controls="pattern-library" aria-expanded="false" data-i18n="workspace.pattern_library"></button>
+          <button type="button" class="link-button pattern-disclosure" id="pattern-preview-toggle" aria-controls="pattern-preview" aria-expanded="false" data-i18n="reading.expression" hidden></button>
+          <span id="advanced-active" hidden></span>
         </div>
-        <div id="pattern-advanced" hidden>
+        <div class="pattern-file-chip is-hidden" id="pattern-file-chip">
+          <span id="pattern-file-label"></span>
+          <button type="button" class="link-button" id="pattern-file-clear" data-i18n="search.pattern.clear_file"></button>
+        </div>
+        <div class="pattern-panel" id="pattern-advanced" role="group" aria-labelledby="advanced-toggle" hidden>
           <div class="pattern-toolbar">
             <div class="pattern-scope-control">
               <label for="pattern-scope" data-i18n="search.pattern.scope_label"></label>
@@ -105,21 +111,25 @@
               <input id="pattern-window" class="pattern-window-input is-hidden" type="number" min="1" step="1" value="20" inputmode="numeric" data-i18n-aria="search.pattern.window_aria">
             </div>
             <button type="button" class="open pattern-tool-btn pattern-exclusion-btn" id="pattern-toggle-exclusions" aria-expanded="false" aria-controls="pattern-exclusions"><span data-i18n="search.pattern.exclusions_toggle"></span><span class="pattern-exclusion-count is-hidden" id="pattern-exclusion-count" aria-hidden="true"></span></button>
-            <div class="pattern-file-controls">
-              <button type="button" class="open" id="pattern-file-pick" data-i18n="search.pattern.pick_file"></button>
-              <span class="pattern-file-chip is-hidden" id="pattern-file-chip"><span id="pattern-file-label"></span><button type="button" class="link-button" id="pattern-file-clear" data-i18n="search.pattern.clear_file"></button></span>
-            </div>
           </div>
-          <div class="pattern-presets-bar" id="pattern-presets-bar">
+          <div class="pattern-exclusions is-hidden" id="pattern-exclusions"></div>
+        </div>
+        <div class="pattern-panel" id="pattern-library" role="group" aria-labelledby="pattern-library-toggle" hidden>
+          <div class="pattern-presets-bar" id="pattern-presets-bar" hidden>
             <label class="pattern-preset-control">
               <span data-i18n="search.pattern.presets_label"></span>
               <select id="pattern-preset-select" data-i18n-aria="search.pattern.presets_label">
                 <option value="" data-i18n="search.pattern.preset_placeholder"></option>
               </select>
             </label>
-            <button type="button" class="open pattern-tool-btn" id="pattern-preset-load" data-i18n="search.pattern.preset_load" disabled></button>
+            <button type="button" class="open pattern-tool-btn" id="pattern-preset-load" data-i18n="search.pattern.preset_load" hidden disabled></button>
+            <button type="button" class="open pattern-tool-btn" id="pattern-preset-delete" data-i18n="search.pattern.preset_delete" hidden disabled></button>
+          </div>
+          <p id="pattern-preset-start" data-i18n="search.pattern.preset_start" hidden></p>
+          <div class="pattern-file-controls">
             <button type="button" class="open pattern-tool-btn" id="pattern-preset-save-toggle" aria-expanded="false" aria-controls="pattern-preset-save-row" data-i18n="search.pattern.preset_save"></button>
-            <button type="button" class="open pattern-tool-btn" id="pattern-preset-delete" data-i18n="search.pattern.preset_delete" disabled></button>
+            <button type="button" class="open" id="pattern-file-pick" data-i18n="search.pattern.pick_file" aria-describedby="pattern-file-hint"></button>
+            <span id="pattern-file-hint" data-i18n="search.pattern.file_hint"></span>
           </div>
           <div class="pattern-preset-save-row is-hidden" id="pattern-preset-save-row">
             <label for="pattern-preset-name" data-i18n="search.pattern.preset_name_placeholder"></label>
@@ -128,12 +138,12 @@
             <button type="button" class="open pattern-tool-btn" id="pattern-preset-save-cancel" data-i18n="dialog.cancel"></button>
           </div>
           <p class="status" id="pattern-preset-status" role="status" aria-live="polite"></p>
-          <div id="pattern-preview" class="reading-row" hidden>
-            <input readonly id="expression" data-i18n-aria="reading.expression">
-            <button type="button" class="open" id="copy-pattern" data-i18n="reading.copy"></button>
-            <span role="status" id="copy-status"></span>
-          </div>
-          <div class="pattern-exclusions is-hidden" id="pattern-exclusions"></div>
+        </div>
+        <div id="pattern-preview" class="reading-row pattern-panel" role="group" aria-labelledby="pattern-preview-toggle" hidden>
+          <input readonly id="expression" data-i18n-aria="reading.expression">
+          <button type="button" class="open" id="copy-pattern" data-i18n="reading.copy"></button>
+          <p id="pattern-preview-error" hidden></p>
+          <span role="status" id="copy-status"></span>
         </div>
       </div>
       <div class="search-actions">
@@ -246,7 +256,10 @@
       </div>
       <p class="local-status" id="local-status" role="status" aria-live="polite"></p>
       <details class="local-norm-panel" id="local-norm-panel">
-        <summary data-i18n="norm.heading"></summary>
+        <summary>
+          <span data-i18n="norm.heading"></span>
+          <span id="norm-pending" data-i18n="norm.pending" hidden></span>
+        </summary>
         <p class="local-norm-note" data-i18n="norm.note"></p>
         <div class="local-norm-grid">
           <label class="local-norm-field">
@@ -272,7 +285,7 @@
           </label>
           <label class="local-norm-field">
             <span data-i18n="norm.notes"></span>
-            <select id="norm-notes">
+            <select id="norm-notes" aria-describedby="norm-notes-help">
               <option value="barrier" data-i18n="norm.barrier"></option>
               <option value="join" data-i18n="norm.join"></option>
             </select>
@@ -286,15 +299,19 @@
             <input type="text" id="norm-note-close" maxlength="8" autocomplete="off" data-i18n-placeholder="norm.note_close_placeholder">
           </label>
         </div>
+        <p class="local-norm-note" id="norm-notes-help" data-i18n="norm.notes_help"></p>
         <div class="local-norm-variants">
-          <span class="local-norm-variants-label" data-i18n="norm.variants_label"></span>
-          <span class="local-norm-variants-name" id="norm-variants-name" data-i18n="norm.variants_none"></span>
-          <button type="button" class="open" id="norm-variants-pick" data-i18n="norm.variants_pick"></button>
-          <button type="button" class="link-button is-hidden" id="norm-variants-clear" data-i18n="norm.variants_clear"></button>
+          <label class="local-norm-toggle">
+            <input type="checkbox" role="switch" id="norm-variants-enabled" aria-controls="norm-variants-pick norm-variants-name">
+            <span data-i18n="norm.variants_label"></span>
+          </label>
+          <button type="button" class="open" id="norm-variants-pick" aria-describedby="norm-variants-name" data-i18n="norm.variants_pick" hidden></button>
+          <span class="local-norm-variants-name" id="norm-variants-name" role="status" hidden></span>
         </div>
         <div class="local-norm-actions">
           <button type="button" class="go" id="norm-apply" data-i18n="norm.apply"></button>
           <button type="button" class="open" id="norm-reset" data-i18n="norm.reset"></button>
+          <button type="button" class="open" id="norm-discard" data-i18n="norm.discard" hidden></button>
         </div>
         <p class="status" id="norm-status" role="status" aria-live="polite"></p>
       </details>
@@ -379,6 +396,10 @@
         </button>
         <button type="button" class="import-provider" data-external-provider="cbeta">
           <span><strong data-i18n="external.cbeta"></strong><span data-i18n="import.cbeta.help"></span></span>
+          <span class="import-chev" aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="import-provider" data-external-provider="dunhuang">
+          <span><strong data-i18n="external.dunhuang"></strong><span data-i18n="import.dunhuang.help"></span></span>
           <span class="import-chev" aria-hidden="true">›</span>
         </button>
         <button type="button" class="import-provider" data-external-provider="rise">
@@ -470,7 +491,14 @@
     <p id="external-offline-help" data-i18n="external.offline.help"></p>
   </details>
   <label class="ctp-field" id="external-provider-field"><span data-i18n="external.provider"></span>
-    <select id="external-provider"><option value="gutenberg" data-i18n="external.gutenberg"></option><option value="ndl" data-i18n="external.ndl"></option><option value="cbeta" data-i18n="external.cbeta"></option><option value="nikh-partial" data-i18n="external.nikh"></option><option value="rise" data-i18n="external.rise"></option></select>
+    <select id="external-provider">
+      <option value="gutenberg" data-i18n="external.gutenberg"></option>
+      <option value="ndl" data-i18n="external.ndl"></option>
+      <option value="cbeta" data-i18n="external.cbeta"></option>
+      <option value="dunhuang" data-i18n="external.dunhuang"></option>
+      <option value="nikh-partial" data-i18n="external.nikh"></option>
+      <option value="rise" data-i18n="external.rise"></option>
+    </select>
   </label>
   <div class="external-input">
     <label class="ctp-field" id="external-address-field"><span id="external-address-label" data-i18n="external.address"></span>
@@ -521,8 +549,10 @@
   <section id="external-preview" class="is-hidden">
     <h3 class="step-title" id="external-book" tabindex="-1"></h3>
     <p id="external-coverage" class="step-hint"></p>
-    <p id="external-excluded-summary" class="step-hint"></p>
-    <ul id="external-excluded" class="external-history-parts"></ul>
+    <details id="external-omissions" class="dialog-help is-hidden">
+      <summary id="external-excluded-summary"></summary>
+      <ul id="external-excluded" class="external-history-parts"></ul>
+    </details>
     <button type="button" class="open is-hidden" id="external-report" data-i18n="external.report.save"></button>
     <textarea id="external-availability" class="external-text is-hidden" readonly data-i18n-aria="external.availability"></textarea>
     <div id="external-selection" class="is-hidden">
@@ -558,7 +588,7 @@
   <div class="dialog-actions">
     <span class="dialog-actions-end">
       <button type="button" class="open" id="external-fetch" data-i18n="external.fetch"></button>
-      <button type="button" class="go" id="external-import" data-i18n="external.import" disabled></button>
+      <button type="button" class="go is-hidden" id="external-import" data-i18n="external.import" disabled></button>
     </span>
   </div>
 </dialog>
@@ -643,7 +673,7 @@
     </span>
   </div>
 </dialog>
-<dialog class="source-dialog" id="review-dialog" aria-labelledby="review-heading">
+<dialog class="source-dialog" id="review-dialog" aria-labelledby="review-heading" aria-describedby="review-unsaved">
   <div class="dialog-head">
     <h2 id="review-heading" class="dialog-title" data-i18n="review.open"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
@@ -703,6 +733,7 @@
       <div class="review-list" id="review-searches"></div>
     </section>
   </div>
+  <p id="review-unsaved" role="status" aria-atomic="true"></p>
 </dialog>
 <dialog class="source-dialog" id="review-compare-dialog" aria-labelledby="review-compare-heading">
   <div class="dialog-head">
@@ -812,7 +843,7 @@
 </dialog>
 <dialog class="source-dialog" id="export-overwrite-dialog" aria-labelledby="export-overwrite-title" aria-describedby="export-overwrite-message">
   <div class="dialog-head">
-    <h2 class="dialog-title" id="export-overwrite-title" data-i18n="export.button"></h2>
+    <h2 class="dialog-title" id="export-overwrite-title" data-i18n="export.overwrite_title"></h2>
     <form method="dialog"><button class="dialog-close" data-i18n-aria="dialog.close" data-i18n-title="dialog.close">×</button></form>
   </div>
   <div class="dialog-scroll" tabindex="0" role="region" aria-labelledby="export-overwrite-title">
@@ -821,7 +852,7 @@
   <div class="dialog-actions">
     <span class="dialog-actions-end">
       <form method="dialog"><button class="open" value="cancel" data-i18n="dialog.cancel"></button></form>
-      <button type="button" class="go danger" id="export-overwrite-confirm" data-i18n="export.button"></button>
+      <button type="button" class="go danger" id="export-overwrite-confirm" data-i18n="export.overwrite_confirm"></button>
     </span>
   </div>
 </dialog>
@@ -888,12 +919,14 @@
     <header><span class="num"></span><a class="src" href="#"></a><span class="era"></span><span class="pattern-id is-hidden"></span><span class="reasons"></span></header>
     <p class="text" lang="lzh"><span class="ctx before" lang="lzh"></span><span class="seg" lang="lzh"></span><span class="ctx after" lang="lzh"></span></p>
     <details class="card-details">
-      <summary data-i18n-title="workspace.details"></summary>
+      <summary data-i18n-title="workspace.details"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg></summary>
       <p class="citation is-hidden"></p>
       <footer><span class="slot a"><span class="slot-label"></span><span class="v" lang="lzh"></span></span><span class="slot b"><span class="slot-label"></span><span class="v" lang="lzh"></span></span></footer>
     </details>
   </article>
 </template>
+<script src="search-lifecycle.js"></script>
+<script src="result-state.js"></script>
 <script src="app.js"></script>
 <script src="review.js"></script>
 <script src="reading.js"></script>

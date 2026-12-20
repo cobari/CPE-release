@@ -21,7 +21,7 @@ What is source text (checked on the 2026-08 삼국사기 file):
   text joins characters the source keeps apart; a <newChar> in apparatus that is left
   out anyway changes nothing (checked on the 해동고승전 and 조선왕조실록 15053647
   files and the seven listed releases); an import whose left-out article an earlier
-  import kept in a bundle it would not overwrite is refused (check_existing);
+  import kept in a retained bundle is refused under the publication lock;
 - articles whose id ends in $<n>int, $<n>rem or $<n>exp are the modern printed
   edition's preface (序), explanatory notes (凡例) and introduction (解題), written in
   Korean by the institute (checked on the 각사등록 file), and are left out. Other $
@@ -49,6 +49,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterable
 from contextlib import ExitStack, closing
 from dataclasses import dataclass, field
+from itertools import chain
 from pathlib import Path
 from typing import IO, Any
 
@@ -56,7 +57,6 @@ from cpe.cancellation import Checkpoint
 from cpe.local.releases import (
     ReleaseDocument,
     ReleaseError,
-    bundle_name,
     documents,
     parse,
     save_bundles,
@@ -64,7 +64,6 @@ from cpe.local.releases import (
     strip_xml_indentation,
     unpack_document,
 )
-from cpe.local.txt import BUNDLE_SUFFIX, InputError, iter_bundle_ids
 
 ARTICLE_LINK = "https://db.history.go.kr/id/"
 # Interlinear-note markers written into the text and declared in each manifest; chosen
@@ -290,6 +289,11 @@ def _labelled_variant(element: ET.Element, *, saryo: bool) -> str:
     return PROOF_OPEN + kind + PROOF_CLOSE + " " + variant
 
 
+def _omitted_inline(tag: str, *, saryo: bool) -> bool:
+    """Provider references and layout marks stay outside every text layer."""
+    return tag in ("br", "reference") or (saryo and tag == "number")
+
+
 def _proofreading_text(element: ET.Element, *, saryo: bool = False) -> str:
     """Variant text inside a proofreading element, with nested variants labelled.
 
@@ -303,7 +307,7 @@ def _proofreading_text(element: ET.Element, *, saryo: bool = False) -> str:
             parts.append(_labelled_variant(child, saryo=saryo))
         elif child.tag == NEW_CHARACTER:
             raise _Unresolved
-        elif child.tag in ("br", "reference") or (saryo and child.tag == "number"):
+        elif _omitted_inline(child.tag, saryo=saryo):
             pass
         elif child.tag == "annotation":
             if child.get("type") in ORIGINAL_NOTES:
@@ -327,9 +331,7 @@ def _paragraph_text(element: ET.Element, *, saryo: bool = False) -> str:
             if child.get("type") in ORIGINAL_NOTES:
                 note = child.find("noteContent")
                 parts.append(NOTE_OPEN + _note_text(note, saryo=saryo) + NOTE_CLOSE)
-        elif child.tag in ("br", "reference"):
-            pass
-        elif saryo and child.tag == "number":
+        elif _omitted_inline(child.tag, saryo=saryo):
             pass
         elif child.tag == NEW_CHARACTER:
             raise _Unresolved
@@ -348,8 +350,8 @@ def _note_text(note: ET.Element | None, *, saryo: bool = False) -> str:
             raise _Unresolved
         if child.tag == "proofreading":
             parts.append(_labelled_variant(child, saryo=saryo))
-        elif child.tag not in ("illustration", "annotation") and not (
-            saryo and child.tag == "number"
+        elif child.tag not in ("illustration", "annotation") and not _omitted_inline(
+            child.tag, saryo=saryo
         ):
             parts.append(_paragraph_text(child, saryo=saryo))
         parts.append(child.tail or "")
@@ -442,6 +444,33 @@ def _articles(
             _articles(child, here, release, document, strict, saryo)
 
 
+def _read_document(
+    root: ET.Element, seen: set[str], *, strict: bool, saryo: bool
+) -> Release:
+    """Read one volume and reserve every identity the release will report."""
+    if root.tag == "item":
+        book = root.get("name", "")
+        levels = [child for child in root if _LEVEL.match(child.tag)]
+    elif _LEVEL.match(root.tag):
+        book = ""
+        levels = [root]
+    else:
+        raise ReleaseError("release_unknown")
+    release = Release("", book, [])
+    for level in levels:
+        _articles(level, [], release, level.get("id", ""), strict, saryo)
+    # A repeated ID would make a citation ambiguous even if only one copy
+    # is searchable. Excluded-only previews need the same identity guarantees.
+    for entry in chain[Article | Skipped](release.articles, release.skipped):
+        article_id = entry.article_id
+        if not article_id or article_id != article_id.strip():
+            raise ReleaseError("release_unknown")
+        if article_id in seen:
+            raise ReleaseError("duplicate_text_id")
+        seen.add(article_id)
+    return release
+
+
 def read_release(path: Path) -> tuple[str, str, list[Article]]:
     """The id prefix, book name and articles of a release ZIP, or of one XML file."""
     return read_documents(documents(path))
@@ -471,18 +500,12 @@ def read_all(
     """
     release = Release("", "", [])
     book = ""
+    seen: set[str] = set()
     for document in found:
-        root = parse(document)
-        if root.tag == "item":
-            # The release's descriptor (sg_000.xml for 삼국사기) names the book.
-            book = root.get("name", "") or book
-            for child in root:
-                if _LEVEL.match(child.tag):
-                    _articles(child, [], release, child.get("id", ""), strict, saryo)
-            continue
-        if not _LEVEL.match(root.tag):
-            raise ReleaseError("release_unknown")
-        _articles(root, [], release, root.get("id", ""), strict, saryo)
+        part = _read_document(parse(document), seen, strict=strict, saryo=saryo)
+        book = part.book or book
+        release.articles.extend(part.articles)
+        release.skipped.extend(part.skipped)
     if not release.articles and (not allow_excluded_only or not release.skipped):
         raise ReleaseError(
             "release_new_character" if release.skipped else "release_empty"
@@ -496,35 +519,8 @@ def target_folder(folder: Path, prefix: str) -> Path:
     return folder / f"nikh-{re.sub(r'[^a-z0-9]+', '-', prefix.lower()).strip('-')}"
 
 
-def check_existing(target: Path, release: Release) -> None:
-    """Refuse a partial import whose left-out articles an earlier import kept.
-
-    An article left out this time stays searchable if an earlier import wrote it into
-    a bundle this import does not overwrite (its whole volume is left out now), and
-    the report would then wrongly say it was left out. Nothing is deleted: the
-    release is refused (release_existing_conflict) before anything is written, and
-    the researcher imports into a new folder. A bundle that does not read as a bundle
-    is not searched (the folder skips it) and is ignored here.
-    """
-    overwritten = {bundle_name(article.volume) for article in release.articles}
-    _check_existing(target, overwritten, release.skipped)
-
-
-def _check_existing(
-    target: Path, overwritten: set[str], skipped: list[Skipped]
-) -> None:
-    if not skipped or not target.is_dir():
-        return
-    left_out = {"nikh:" + item.article_id for item in skipped}
-    for bundle in target.glob("*" + BUNDLE_SUFFIX):
-        if bundle.name in overwritten:
-            continue
-        try:
-            ids = set(iter_bundle_ids(bundle))
-        except InputError:
-            continue
-        if ids & left_out:
-            raise ReleaseError("release_existing_conflict")
+def _excluded_ids(skipped: list[Skipped]) -> frozenset[str]:
+    return frozenset("nikh:" + item.article_id for item in skipped)
 
 
 def _article_record(article: Article, book: str) -> dict[str, Any]:
@@ -554,6 +550,7 @@ def save(
     book: str,
     *,
     report: str | None = None,
+    excluded_ids: frozenset[str] = frozenset(),
 ) -> Path:
     """One text bundle per volume under folder/nikh-<prefix>/ (spec 7.1)."""
     target = target_folder(folder, prefix)
@@ -561,7 +558,7 @@ def save(
     for article in articles:
         record = _article_record(article, book)
         groups.setdefault(article.volume, []).append(record)
-    save_bundles(target, groups, "nikh:", report=report)
+    save_bundles(target, groups, "nikh:", report=report, excluded_ids=excluded_ids)
     return target
 
 
@@ -593,13 +590,13 @@ def import_documents(
     found: Iterable[bytes], folder: Path, *, saryo: bool = False
 ) -> dict[str, object]:
     release = read_all(found, saryo=saryo)
-    check_existing(target_folder(folder, release.prefix), release)
     target = save(
         release.prefix,
         release.articles,
         folder,
         release.book,
         report=_report_content(release),
+        excluded_ids=_excluded_ids(release.skipped),
     )
     report = target / REPORT_NAME
     return {
@@ -651,16 +648,8 @@ def import_documents_streamed(
                 checkpoint()
             _, root = unpack_document(document)
             del document
-            release = Release("", "", [])
-            if root.tag == "item":
-                book = root.get("name", "") or book
-                for child in root:
-                    if _LEVEL.match(child.tag):
-                        _articles(child, [], release, child.get("id", ""), True, saryo)
-            elif _LEVEL.match(root.tag):
-                _articles(root, [], release, root.get("id", ""), True, saryo)
-            else:
-                raise ReleaseError("release_unknown")
+            release = _read_document(root, article_ids, strict=True, saryo=saryo)
+            book = release.book or book
             skipped.extend(release.skipped)
             with ExitStack() as streams_stack:
                 open_streams: dict[str, IO[str]] = {}
@@ -668,9 +657,6 @@ def import_documents_streamed(
                     if checkpoint:
                         checkpoint()
                     text_id = "nikh:" + article.article_id
-                    if text_id in article_ids:
-                        raise ReleaseError("release_existing_conflict")
-                    article_ids.add(text_id)
                     if not prefix:
                         prefix = article.article_id.split("_")[0] or "nikh"
                     vol = article.volume
@@ -702,6 +688,7 @@ def import_documents_streamed(
             # Release the last parsed XML tree and article bodies before reading
             # the next compressed member; their lifetime must not span the ZIP.
             del root, release
+        del article_ids
         if not accepted:
             raise ReleaseError("release_new_character" if skipped else "release_empty")
         for volume, path in list(volume_files.items()):
@@ -746,9 +733,6 @@ def import_documents_streamed(
             else:
                 volume_files[volume] = destination
         target = target_folder(folder, prefix)
-        _check_existing(
-            target, {bundle_name(volume) for volume in volume_files}, skipped
-        )
         report = (
             json.dumps(
                 {
@@ -776,6 +760,7 @@ def import_documents_streamed(
             volume_files,
             "nikh:",
             volume_ids=volume_ids,
+            excluded_ids=_excluded_ids(skipped),
             report=report,
             checkpoint=checkpoint,
         )

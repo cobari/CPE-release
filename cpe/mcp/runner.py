@@ -11,6 +11,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from cpe.gui.sort_scope import SORTS
+from cpe.local.import_providers import IMPORT_PROVIDERS
 from cpe.mcp.onboarding import DEFAULT_CTP_KEY_ENV
 
 
@@ -72,21 +73,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--enable-import",
         action="append",
         default=[],
-        choices=(
-            "portal",
-            "ctp",
-            "gutenberg",
-            "ndl",
-            "rise",
-            "cbeta",
-            "nikh-partial",
-            "all",
-        ),
+        choices=(*IMPORT_PROVIDERS, "all"),
         help=(
-            "allow an import provider or all (network ones need Internet; "
-            "cbeta and nikh-partial read host-readable XML files; local "
-            "file/directory/Word imports use --read-root/--write-root); "
-            "no imports enabled by default"
+            "allow an import provider or all. Network providers need Internet. "
+            "cbeta, nikh-partial and dunhuang read host-readable XML files. "
+            "Local file/directory/Word imports use --read-root/--write-root. "
+            "No imports enabled by default"
         ),
     )
     parser.add_argument(
@@ -247,11 +239,11 @@ def _serve(args: argparse.Namespace) -> int:
             )
             workspace.attach_registry(registry)
             service = SearchService(
-                workspace.api._library,
+                workspace.libraries.current,
                 registry=registry,
                 enabled_online=config.online,
                 itkc_log=config.itkc_log,
-                library_provider=workspace.library,
+                library_provider=workspace.library_slot,
                 local_status=workspace.library_status,
                 external_retained=lambda: workspace._itkc_bytes,
                 disclosure=config.disclosure,

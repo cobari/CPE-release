@@ -133,6 +133,46 @@ _ROUTES = (
         module_name="cpe.gui.mokkanko",
         uses_settings=False,
     ),
+    OnlineRoute(
+        "ryuoki",
+        "japan",
+        22,
+        ("cpe.ryuoki.search", "RyuokiClient"),
+        module_name="cpe.gui.ryuoki",
+        uses_settings=False,
+    ),
+    OnlineRoute(
+        "fosizhi",
+        "taiwan",
+        23,
+        ("cpe.fosizhi.search", "FosizhiClient"),
+        module_name="cpe.gui.fosizhi",
+        uses_settings=False,
+    ),
+    OnlineRoute(
+        "uigwe",
+        "korea",
+        24,
+        ("cpe.uigwe.search", "UigweClient"),
+        module_name="cpe.gui.uigwe",
+        uses_settings=False,
+    ),
+    OnlineRoute(
+        "nrich_epigraphy",
+        "korea",
+        25,
+        ("cpe.nrich.epigraphy", "NrichEpigraphyClient"),
+        module_name="cpe.gui.nrich_epigraphy",
+        uses_settings=False,
+    ),
+    OnlineRoute(
+        "jicheng",
+        "taiwan",
+        26,
+        module_name="cpe.gui.external",
+        uses_settings=False,
+        external_only=True,
+    ),
 )
 ONLINE_ROUTES = {route.source_id: route for route in _ROUTES}
 if len(ONLINE_ROUTES) != len(_ROUTES):
@@ -242,6 +282,20 @@ def dispatch_online_search(
     except Exception:
         # A failed adapter cannot supply evidence for an empty search.
         return {"error": "source_internal"}
+
+
+def kyudb_catalog(labels: dict[str, str]) -> dict[str, Any]:
+    """Return verified collection codes without contacting Kyujanggak."""
+    from cpe.kyudb.search import COLLECTIONS
+
+    return {
+        "option": "kyudb_collection",
+        "default": "GMS",
+        "items": [
+            {"id": code, "label": labels[f"source.kyudb.collection.{code}"]}
+            for code in COLLECTIONS
+        ],
+    }
 
 
 def nahf_catalog() -> dict[str, Any]:

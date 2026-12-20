@@ -8,12 +8,10 @@ from typing import Any, cast
 
 from cpe.export.evidence import annotate_row, evidence_labels
 from cpe.export.evidence import copy_json_value as _copy_value
+from cpe.local.import_providers import PREVIEW_PROVIDERS
 from cpe.mcp.sources import LOCAL_SOURCE_IDS, valid_source
 
-IMPORT_SCOPES = frozenset(
-    f"import:{provider}"
-    for provider in ("gutenberg", "ndl", "rise", "cbeta", "nikh-partial")
-)
+IMPORT_SCOPES = frozenset(f"import:{provider}" for provider in PREVIEW_PROVIDERS)
 _REFERENCE_FIELDS = frozenset(
     {
         "id",
@@ -35,10 +33,46 @@ _REFERENCE_FIELDS = frozenset(
 _IMMUTABLE_SCALARS = (str, int, float, bool, type(None))
 
 
+def compact_evidence(projected: dict[str, Any]) -> dict[str, Any]:
+    """Lift repeated descriptions only on an already projected, private page."""
+    for panel in projected.get("results", ()):
+        compact_evidence(panel)
+    rows = projected.get("rows")
+    if not rows or len(rows) < 2:
+        return projected
+    # Keep any exceptional annotation on its own row. An unknown group or
+    # missing description cannot acquire the meaning of a different row.
+    defaults: dict[str, Any] = {}
+    views = rows[0].get("text_views")
+    if views and all(row.get("text_views") == views for row in rows):
+        defaults["text_views"] = views
+        for row in rows:
+            del row["text_views"]
+    semantics: dict[str, Any] = {}
+    for row in rows:
+        group = row.get("group")
+        meaning = row.get("group_semantics")
+        if (
+            group not in ("likely", "less")
+            or not meaning
+            or semantics.setdefault(group, meaning) != meaning
+        ):
+            break
+    else:
+        if len(semantics) < len(rows):
+            defaults["group_semantics_by_group"] = semantics
+            for row in rows:
+                del row["group_semantics"]
+    if defaults:
+        projected["row_defaults"] = defaults
+    return projected
+
+
 _TERMS = {
     "itkc": "https://www.itkc.or.kr/content/contents.do?menuId=112",
     "ndl": "https://lab.ndl.go.jp/service/tsugidigi/tsugidigi_en/#terms-of-use",
     "cbeta": "https://cbeta.org/copyright",
+    "dunhuang": "https://zenodo.org/records/1133490",
     "cyberseodang": "https://db.cyberseodang.or.kr/front/about/AboutCopyright.do",
     "docusky": "https://hackmd.io/@DocuSky/rJqemuiFQ",
     "historydb": "https://www.history.go.kr/contents/contentsPage.do?groupId=000000000571&menuId=000000000572&pageId=000000000213",
@@ -51,12 +85,28 @@ _TERMS = {
     "aksarchive": "https://archive.aks.ac.kr/index.do",
     "ships": "https://www.hi.u-tokyo.ac.jp/db/",
     "engishiki": "https://khirin-t.rekihaku.ac.jp/engishiki/",
+    "jicheng": "https://jicheng.tw/tcm/copyright.html",
     "thdl": "https://thdl.ntu.edu.tw/index.html",
     "csid": "https://libweb.zju.edu.cn/2016/1014/c55987a2245977/page.htm",
     "cand": "https://tool.hankeidou.jp/privacy_policy/",
     "kyudb": "https://kyudb.snu.ac.kr/brd/dbHelp.do",
     "woodslip": "https://wcd-ihp.ascdc.sinica.edu.tw/woodslip/terms.html",
     "mokkanko": "https://mokkanko.nabunken.go.jp/ja/?c=help",
+    "ryuoki": "https://ryuoki-archive.jp/about/",
+    "uigwe": "https://www.museum.go.kr/MUSEUM/contents/M3304000000.do",
+    "fosizhi": "https://buddhistinformatics.dila.edu.tw/fosizhi/",
+    "nrich_epigraphy": "https://www.nrich.go.kr/kor/copyright.do?menuIdx=888",
+}
+_REVIEW_DATES = {
+    "engishiki": "2026-11-17",
+    "jicheng": "2026-12-20",
+    "woodslip": "2026-12-11",
+    "kyudb": "2026-12-20",
+    "ryuoki": "2026-12-20",
+    "uigwe": "2026-12-20",
+    "dunhuang": "2026-12-20",
+    "fosizhi": "2026-12-20",
+    "nrich_epigraphy": "2026-12-20",
 }
 
 
@@ -82,15 +132,9 @@ class DisclosurePolicy:
             scope.startswith("docusky:") and "docusky" in self._allowed
         )
 
-    def describe(self, scope: str = "") -> dict[str, Any]:
-        base = (
-            scope.split(":", 1)[1]
-            if scope.startswith("import:")
-            else scope.split(":", 1)[0]
-        )
+    def disclosure_defaults(self) -> dict[str, Any]:
+        """Host-wide terms that can be transmitted once per source list."""
         return {
-            "mode": "source_text" if self.allows(scope) else "references_only",
-            "source_id": scope,
             "host_allowed_source_text": sorted(self._allowed),
             "legal_permission": "not_certified",
             "model_location": "not_verified",
@@ -100,18 +144,8 @@ class DisclosurePolicy:
                     "Actual work, provider conditions, host processing "
                     "and downstream use"
                 ),
-                "reference_url": _TERMS.get(base),
                 "reference_kind": (
                     "Provider policy or public guidance; not blanket authorization"
-                ),
-                "reviewed_on": (
-                    "2026-12-11"
-                    if base == "woodslip"
-                    else (
-                        "2026-11-17"
-                        if base == "engishiki"
-                        else ("2026-11-11" if base in _TERMS else None)
-                    )
                 ),
             },
             "client_processing": (
@@ -120,6 +154,25 @@ class DisclosurePolicy:
                 "of local processing."
             ),
         }
+
+    def describe(self, scope: str = "", *, compact: bool = False) -> dict[str, Any]:
+        base = (
+            scope.split(":", 1)[1]
+            if scope.startswith("import:")
+            else scope.split(":", 1)[0]
+        )
+        description = {} if compact else self.disclosure_defaults()
+        description.update(
+            mode="source_text" if self.allows(scope) else "references_only",
+            source_id=scope,
+        )
+        description.setdefault("rights_review", {}).update(
+            reference_url=_TERMS.get(base),
+            reviewed_on=_REVIEW_DATES.get(
+                base, "2026-11-11" if base in _TERMS else None
+            ),
+        )
+        return description
 
     def row(
         self, row: dict[str, Any], scope: str, *, owned: bool = False
@@ -138,6 +191,9 @@ class DisclosurePolicy:
             for key, value in row.items()
             if key in _REFERENCE_FIELDS
         }
+        number = row.get("pattern_number")
+        if type(number) is int and number > 0:
+            result["pattern_number"] = number
         result["text_withheld"] = True
         result["record_withheld"] = "record" in row or bool(row.get("record_withheld"))
         result["text_views"] = {"display": "withheld", "canonical_record": "withheld"}

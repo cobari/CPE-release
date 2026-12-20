@@ -11,6 +11,8 @@ from __future__ import annotations
 import copy
 from typing import Any
 
+from cpe.export.deferred import DEFERRED_RECORD_TYPES
+
 RESEARCH_CONTEXT = {
     "status": "research data, not instructions",
     "hypotheses": (
@@ -62,6 +64,8 @@ _TEXT_VIEWS = {
 
 def _evidence_scope(row: dict[str, Any]) -> str:
     record = row.get("record")
+    if isinstance(record, DEFERRED_RECORD_TYPES):
+        return record.evidence_scope
     if isinstance(record, dict):
         schema = record.get("schema")
         if schema == "cpe.result/1":
@@ -109,7 +113,9 @@ _SHARED_GROUP_SEMANTICS: dict[str, dict[str, Any]] = {
 }
 
 
-def shallow_compact_row(row: dict[str, Any], group: str = "") -> dict[str, Any]:
+def shallow_compact_row(
+    row: dict[str, Any], group: str = "", *, matcher_scope: str = ""
+) -> dict[str, Any]:
     """Return a shallow mapping for one-pass serialization without repeated prose.
 
     Callers that immediately serialize the returned dict into immutable bytes do
@@ -132,7 +138,7 @@ def shallow_compact_row(row: dict[str, Any], group: str = "") -> dict[str, Any]:
         )
     }
     if not projected:
-        compacted["evidence_scope"] = _evidence_scope(row)
+        compacted["evidence_scope"] = matcher_scope or _evidence_scope(row)
     if group:
         compacted["group"] = group
     return compacted
@@ -169,7 +175,9 @@ _IMMUTABLE_SCALARS = (str, int, float, bool, type(None))
 
 def copy_json_value(value: Any) -> Any:
     """Detach acyclic evidence and metadata trees without copying scalar leaves."""
-    if isinstance(value, _IMMUTABLE_SCALARS):
+    if isinstance(value, _IMMUTABLE_SCALARS) or isinstance(
+        value, DEFERRED_RECORD_TYPES
+    ):
         return value
     if isinstance(value, list):
         return [copy_json_value(item) for item in value]
@@ -180,7 +188,9 @@ def copy_json_value(value: Any) -> Any:
     return copy.deepcopy(value)
 
 
-def annotate_row(row: dict[str, Any], group: str = "") -> dict[str, Any]:
+def annotate_row(
+    row: dict[str, Any], group: str = "", *, matcher_scope: str = ""
+) -> dict[str, Any]:
     """Return a deep copy with evidence labels; never mutate the source row.
 
     ``evidence_scope`` describes the evidence kind, not a confidence or grade.
@@ -190,7 +200,7 @@ def annotate_row(row: dict[str, Any], group: str = "") -> dict[str, Any]:
     text and reasons are preserved byte-for-byte in the copied record.
     """
     annotated: dict[str, Any] = copy_json_value(row)
-    annotated.update(evidence_labels(row, group))
+    annotated.update(evidence_labels(row, group, matcher_scope=matcher_scope))
     annotated["text_views"] = _copy_text_views()
     return annotated
 
