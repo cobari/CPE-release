@@ -129,6 +129,28 @@ function measure({ language, section, enlarged }) {
   return errors;
 }
 
+async function checkSourceLinks(page, language) {
+  const permalink = {
+    en: /Permalink to/, ko: /항목 링크/, ja: /への固定リンク/,
+    "zh-hans": /的永久链接/, "zh-hant": /的永久連結/, vi: /Liên kết đến mục/,
+  }[language];
+  const cards = await page.locator(".source-card").evaluateAll(items => items.map(card => ({
+    id: card.id,
+    name: [card.querySelector(".source-provider-link a"), card.querySelector("h3")]
+      .map(node => node.innerText.trim()).join(" ").replace(/\s+/g, " "),
+  })));
+  const anchors = page.locator(".source-anchor").and(page.getByRole("link", { name: permalink }));
+  if (!cards.length || await anchors.count() !== cards.length) {
+    throw new Error("Missing localized permalink label at " + page.url());
+  }
+  for (const { id, name } of cards) {
+    const provider = page.locator("#" + id + " .source-provider-link");
+    if (await provider.getByRole("link", { name, exact: true }).count() !== 1) {
+      throw new Error("Provider link needs its visible label and heading at " + page.url() + "#" + id);
+    }
+  }
+}
+
 async function checkFilter(page) {
   const form = page.locator(".source-filter");
   const total = await page.locator(".source-card").count();
@@ -183,7 +205,10 @@ async function main() {
             checks++;
           }
         }
-        if (section === "databases") await checkFilter(page);
+        if (section === "databases") {
+          await checkSourceLinks(page, language);
+          await checkFilter(page);
+        }
       }
     }
   } finally {

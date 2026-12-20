@@ -146,8 +146,13 @@ were checked with the local v3.3 preflight.
 The overview cards link to the MCP guide in the same locale. Each database
 guide exposes a permalink for every source card and keeps its existing
 source and section IDs. The browser marks the target card or section heading
-when opened from a direct link. An independent model reviewed the permalink
-labels in all six locales against the visible source names.
+when opened from a direct link. Each provider link uses its visible label
+followed by the card heading as its accessible name. Both references are in
+the HTML so assistive tools can identify the source without JavaScript.
+An independent model reviewed the localized permalink labels and the provider
+link structure. Offline Chrome exposed distinct names for all 52 links per
+guide with JavaScript disabled. Native-speaker and screen reader testing
+remain open.
 
 ## Official references
 
