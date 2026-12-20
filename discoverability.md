@@ -10,7 +10,7 @@ to confirm deployment. Search Console ownership verification is a separate step.
 
 ## GitHub About box
 
-The following repository settings describe the v5.0 candidate.
+The repository description, topics and website for v5.0 are listed below.
 
 - **Description**: `Classic Pattern Explorer (CPE): Desktop, CLI, and MCP pattern search for Literary Sinitic (Classical Chinese), with 26 online source connections and local text imports.`
 - **Topics** (10): `literary-sinitic`, `classical-chinese`, `digital-humanities`,
@@ -35,7 +35,7 @@ The following repository settings describe the v5.0 candidate.
   If the repository is renamed or a custom domain is added, every page and the
   sitemap must be changed together, or search engines are pointed at missing pages.
 - **What the pages say**:
-  - The 24 pages, structured metadata and citation describe the 5.0 candidate. Both Windows executables include the Rust engine. The standard Python wheel needs no Rust compiler.
+  - The 24 pages, structured metadata and citation describe CPE 5.0. Both Windows executables include the Rust engine. The standard Python wheel needs no Rust compiler.
   - The six database guides list 26 connections by region, including Oegyujanggak Uigwe, NRICH inscriptions, Rekidai Hoan, DILA temple gazetteers and Jicheng. SHIPS, Digital Engishiki and Jicheng open browser searches. The other connections expose provider records or excerpts within the limits on each card.
   - Local full texts, provider-returned excerpts and source-linked references remain distinct; a source connection is not complete corpus coverage. Indexing of a page is requested only after that page answers 200.
 - **Page assets** use system fonts and local styles and images.
@@ -94,7 +94,9 @@ The following repository settings describe the v5.0 candidate.
 
 ## Release updates and Zenodo DOI checklist
 
-The candidate manifest records the v5.0 source snapshot and executable hashes. Keep the publication flag false until the release is public.
+[CPE 5.0](https://github.com/cobari/CPE-release/releases/tag/v5.0) was released on 2026-12-20.
+The [release manifest](release.json) records the source snapshot, Windows
+verification scope and executable hashes.
 Use this checklist when preparing a subsequent release.
 
 1. Update `pyproject.toml`, `release.json`, and `discoverability.md` with the new version, tag, publication status, binary SHA-256 hashes and source snapshot.

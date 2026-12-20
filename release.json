@@ -12,7 +12,7 @@
     "en"
   ],
   "online_source_connections": 26,
-  "published": false,
+  "published": true,
   "source_working_tree_modified": false,
   "source_snapshot": {
     "CITATION.cff": "01aeab174d456dfe106bbc0f63c2c1da81b47e26c50ef41b62aae49460bdc13f",
@@ -231,7 +231,7 @@
     "scripts/build_native.py": "76ca385daf7017bad3f1b0d45883827b7570a607a1eaa1ba094237ac8c579005"
   },
   "native_launch_tested": true,
-  "native_test_scope": "Windows x64 executables built with CPython 3.12.15 and Rust 1.100.1. Verified the embedded native extension, GUI help and Korean WebView2 startup, MCP version, 13 offline doctor checks and stdio workflows. Windows source checks with CPython 3.14.8 passed 5,546 tests with 12 skipped. Node passed 394 tests and Cargo passed 17. A separate Rust-required run with CPython 3.12 passed 735 tests. Verified wheel installation on Windows with CPython 3.11 and 3.12. No live provider requests. Linux and macOS checks are pending.",
+  "native_test_scope": "Windows x64 executables built with CPython 3.12.15 and Rust 1.100.1. Verified the embedded native extension, GUI help and Korean WebView2 startup, MCP version, 13 offline doctor checks and stdio workflows. Windows source checks with CPython 3.14.8 passed 5,546 tests with 12 skipped. Node passed 394 tests and Cargo passed 17. A separate Rust-required run with CPython 3.12 passed 735 tests. Verified wheel installation on Windows with CPython 3.11 and 3.12. No live provider requests. Linux and macOS were not verified for this release.",
   "development_config_snapshot": {
     "pyproject.toml": "de01bbaf5c529335506a7885b7c847a29edda38f73b83ec8966bb2bec5bb03ef",
     "uv.lock": "bc9af81766727ed1deceea0da8664f7ec897abc7238d8ccffa70897ec6e78046"
@@ -290,7 +290,7 @@
   },
   "binary_source_commit": "4f60c38108425d467f894a37a73bb7599b8c080a",
   "release_url": "https://github.com/cobari/CPE-release/releases/tag/v5.0",
-  "released_on": null,
+  "released_on": "2026-12-20",
   "executables": {
     "cpe-gui.exe": {
       "sha256": "1d51a579df90f6ad5f476c331cd3dd26efee3885ed975c7d3aab1feb29526046",
