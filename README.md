@@ -193,7 +193,7 @@ Standalone Windows packages also include cpe-mcp.exe, which accepts the same sta
 
 **Q1. My text files do not open or cannot be read.**
 
-A. This program reads only plain text files (`.txt`, `.md`) encoded in UTF-8. Renaming Word (`.docx`), HWP, or PDF files to `.txt` does not convert them into plain text. Please save your documents as UTF-8 plain text files from their respective applications.
+A. Local folder slots directly read only UTF-8 plain text files (`.txt`, `.md`) and `.texts.jsonl` bundles saved by CPE importers. Renaming Word (`.docx`), HWP, or PDF files to `.txt` does not convert them into plain text. For `.docx` files containing Literary Sinitic original text typed with hanto (懸吐), open **Sources** in the desktop app and choose **Import Word documents** to convert them into `.texts.jsonl` without modifying the original `.docx`. Save other Word, HWP, or PDF documents as UTF-8 plain text files from their respective applications.
 
 **Q2. No results are returned from my search.**
 

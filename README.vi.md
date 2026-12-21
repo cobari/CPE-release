@@ -193,7 +193,7 @@ Các gói phân phối Windows độc lập cũng kèm theo tệp cpe-mcp.exe ch
 
 **Q1. Tệp văn bản của tôi không mở được hoặc không thể đọc.**
 
-A. Chương trình này chỉ đọc các tệp văn bản thuần túy (`.txt`, `.md`) được mã hóa UTF-8. Việc đổi phần mở rộng của tệp Word (`.docx`), HWP hoặc PDF thành `.txt` không biến chúng thành văn bản thuần túy. Vui lòng lưu tài liệu dưới dạng văn bản thuần túy UTF-8 từ các ứng dụng tương ứng.
+A. Khe thư mục cục bộ chỉ đọc trực tiếp tệp văn bản thuần túy (`.txt`, `.md`) mã hóa UTF-8 và gói `.texts.jsonl` do trình nhập của CPE tạo. Việc đổi phần mở rộng của tệp Word (`.docx`), HWP hoặc PDF thành `.txt` không biến chúng thành văn bản thuần túy. Với tệp `.docx` chứa nguyên văn chữ Hán kèm hyeonto (懸吐), bạn có thể mở **Nguồn** trong ứng dụng máy tính và chọn **Nhập tài liệu Word** để chuyển sang `.texts.jsonl` mà không làm thay đổi tệp `.docx` gốc. Với các tài liệu Word khác, HWP hoặc PDF, vui lòng lưu dưới dạng văn bản thuần túy UTF-8 từ ứng dụng tương ứng.
 
 **Q2. Tìm kiếm không trả về kết quả nào.**
 

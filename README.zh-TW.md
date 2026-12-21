@@ -193,7 +193,7 @@ uv run --extra mcp cpe mcp path/to/texts --print-config
 
 **Q1. 文字檔案無法開啟或無法讀取。**
 
-A. 本程式僅讀取 UTF-8 編碼的純文字檔案（`.txt`、`.md`）。直接將 Word（`.docx`）、HWP 或 PDF 的副檔名改為 `.txt` 無法轉換為純文字，請在相應軟體中重新另存為 UTF-8 文字檔案。
+A. 本機資料夾僅直接讀取 UTF-8 編碼的純文字檔案（`.txt`、`.md`）以及程式匯入產生的 `.texts.jsonl` 文字集。直接將 Word（`.docx`）、HWP 或 PDF 的副檔名改為 `.txt` 無法轉換為純文字。對於您自行輸入的帶懸吐（韓文吐）原文 `.docx` 檔案，可在桌面應用程式的 **檢索來源** 中選擇 **匯入 Word 文件**，將其轉換為 `.texts.jsonl` 而不會變更原始 `.docx`。其他 Word、HWP 或 PDF 文件請在相應軟體中重新另存為 UTF-8 文字檔案。
 
 **Q2. 檢索結果沒有任何顯示。**
 
