@@ -79,8 +79,8 @@
       <p class="lead">Kết nối CPE với một ứng dụng AI để vừa trò chuyện vừa tìm trong văn bản của bạn và dùng 35 cơ sở dữ liệu Hán văn trực tuyến.</p>
       <p class="meta-note">Mặc định chỉ trả về tham chiếu và siêu dữ liệu (text_withheld: true). Muốn trả về văn bản cục bộ hoặc đoạn trích trực tuyến, phải chỉ định <code class="syntax">--allow-source-text</code> khớp với từng nguồn.</p>
       <p class="meta-note">Dùng <code>list_sources(compact=true)</code> để rút gọn danh sách nguồn. Dùng giá trị <code>next_start</code> để lấy các mục tiếp theo. Quyền truy cập nguyên văn vẫn giữ nguyên.</p>
-      <p class="meta-note">Trước hết, dùng <code>list_sources</code> và <code>get_source_details</code> để xem phạm vi tìm kiếm. CBETA có thể trả đoạn trích quanh chỗ khớp, còn NDL trả đoạn trích OCR. Cả hai đều cần được bật kết nối trực tuyến. Mở liên kết nguồn để kiểm tra ngữ cảnh. CPE cung cấp 20 công cụ qua <code>stdin</code>/<code>stdout</code> cục bộ bằng Python MCP SDK v2 chính thức.</p>
-      <nav class="jump-nav" aria-label="Mục lục trang"><a href="#mcp-preflight">Cài đặt và kiểm tra trước khi chạy</a><a href="#mcp-config">Mẫu cấu hình máy khách (mặc định chỉ trả tham chiếu)</a><a href="#mcp-source-faq">Câu hỏi về kết quả tìm kiếm qua MCP</a><a href="#mcp-startup-flags">Tham số khởi động và ranh giới quyền</a><a href="#tools">20 công cụ có cấu trúc thuộc 5 nhóm</a><a href="#publication">Phạm vi phát hành và giới hạn hệ sinh thái</a></nav>
+      <p class="meta-note">Trước hết, dùng <code>list_sources</code> và <code>get_source_details</code> để xem phạm vi tìm kiếm. CBETA có thể trả đoạn trích quanh chỗ khớp, còn NDL trả đoạn trích OCR. Cả hai đều cần được bật kết nối trực tuyến. Mở liên kết nguồn để kiểm tra ngữ cảnh. CPE cung cấp 24 công cụ qua <code>stdin</code>/<code>stdout</code> cục bộ bằng Python MCP SDK v2 chính thức.</p>
+      <nav class="jump-nav" aria-label="Mục lục trang"><a href="#mcp-preflight">Cài đặt và kiểm tra trước khi chạy</a><a href="#mcp-config">Mẫu cấu hình máy khách (mặc định chỉ trả tham chiếu)</a><a href="#mcp-source-faq">Câu hỏi về kết quả tìm kiếm qua MCP</a><a href="#mcp-startup-flags">Tham số khởi động và ranh giới quyền</a><a href="#tools">24 công cụ có cấu trúc thuộc 5 nhóm</a><a href="#publication">Phạm vi phát hành và giới hạn hệ sinh thái</a></nav>
     </section>
     <section>
       <h2 id="mcp-preflight">Cài đặt và kiểm tra trước khi chạy</h2>
@@ -162,28 +162,28 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <p>Khi chọn ITKC hoặc tất cả các nguồn (all), hãy chỉ định thêm đường dẫn đến tệp nhật ký yêu cầu. <code class="syntax">"--itkc-log",</code> <code class="syntax">"itkc-requests.jsonl"</code></p>
     </section>
     <section>
-      <h2 id="tools">20 công cụ có cấu trúc thuộc 5 nhóm</h2>
+      <h2 id="tools">24 công cụ có cấu trúc thuộc 5 nhóm</h2>
       <p class="meta-note">Mọi công cụ đều giữ nguyên nhãn phạm vi bằng chứng, giới hạn tần suất truy vấn và ngân sách phiên của CPE (giới hạn trang 256 KiB, lưu tối đa 8 snapshot / 64 MiB).</p>
       <div class="steps-grid">
         <article class="step-item">
-          <h3>Không gian làm việc &amp; khám phá (6)</h3>
-          <p><code>get_workspace</code>, <code>list_sources</code>, <code>get_source_details</code>, <code>get_source_catalog</code>, <code>configure_workspace</code>, <code>manage_library</code>.</p>
+          <h3>Không gian làm việc &amp; khám phá (7)</h3>
+          <p><code>get_workspace</code>, <code>list_sources</code>, <code>get_source_details</code>, <code>find_work_sources</code> (tìm nguồn theo tên tác phẩm), <code>get_source_catalog</code>, <code>configure_workspace</code>, <code>manage_library</code>.</p>
         </article>
         <article class="step-item">
           <h3>Tìm kiếm cốt lõi (4)</h3>
           <p><code>search_pattern</code> (cặp/đơn), <code>search_sources</code> (tối đa 4 khung), <code>search_dsl</code> (Mẫu DSL cục bộ), <code>itkc_search</code> (từng bước GO_AA → MO_AA → KP_AA).</p>
         </article>
         <article class="step-item">
-          <h3>Điều hướng snapshot &amp; phiên (3)</h3>
-          <p><code>get_search_results</code> (phân trang bằng con trỏ không truy vấn lại), <code>reorder_search</code>, <code>manage_searches</code>.</p>
+          <h3>Đọc &amp; so sánh kết quả (5)</h3>
+          <p><code>get_search_results</code> (phân trang bằng con trỏ không truy vấn lại), <code>read_local_context</code> (đọc thêm nguyên văn quanh kết quả cục bộ), <code>compare_texts</code> (so sánh từng chữ), <code>reorder_search</code>, <code>manage_searches</code>.</p>
         </article>
         <article class="step-item">
           <h3>Nhập &amp; xử lý văn bản (5)</h3>
           <p><code>get_import_catalog</code>, <code>import_local_release</code>, <code>import_remote_release</code>, <code>preview_import</code>, <code>manage_import</code>.</p>
         </article>
         <article class="step-item">
-          <h3>Xuất dữ liệu nghiên cứu (2)</h3>
-          <p><code>run_cli_export</code> (CSV, JSONL chuẩn và .run.json) và <code>export_search_snapshot</code> (xuất snapshot tuân thủ quyền tiết lộ).</p>
+          <h3>Xuất dữ liệu nghiên cứu (3)</h3>
+          <p><code>run_cli_export</code> (CSV, JSONL chuẩn và .run.json), <code>export_search_snapshot</code> (xuất snapshot tuân thủ quyền tiết lộ) và <code>export_comparison</code> (xuất bảng so sánh).</p>
         </article>
       </div>
     </section>

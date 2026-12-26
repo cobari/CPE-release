@@ -79,8 +79,8 @@
       <p class="lead">Connect CPE to an AI app to search your own texts and use 35 online databases of Literary Sinitic from a conversation.</p>
       <p class="meta-note">By default, all search and import responses return references and metadata only (text_withheld: true). Source text requires a matching <code class="syntax">--allow-source-text</code> grant.</p>
       <p class="meta-note">To shorten the source list, use <code>list_sources(compact=true)</code>. Follow <code>next_start</code> for more entries. This option keeps the same access rules.</p>
-      <p class="meta-note">Start with <code>list_sources</code> and <code>get_source_details</code>. CBETA can return excerpts around search hits, and NDL returns OCR snippets. Both require explicit online opt-in. Open each source link to confirm the candidate in context. CPE provides 20 tools over local <code>stdin</code>/<code>stdout</code> with the official Python MCP SDK v2.</p>
-      <nav class="jump-nav" aria-label="On this page"><a href="#mcp-preflight">Installation &amp; preflight checks</a><a href="#mcp-config">Client configuration template (references-only default)</a><a href="#mcp-source-faq">Questions about MCP search results</a><a href="#mcp-startup-flags">Startup flags &amp; permission boundaries</a><a href="#tools">20 structured tools across 5 groups</a><a href="#publication">Publication &amp; ecosystem boundaries</a></nav>
+      <p class="meta-note">Start with <code>list_sources</code> and <code>get_source_details</code>. CBETA can return excerpts around search hits, and NDL returns OCR snippets. Both require explicit online opt-in. Open each source link to confirm the candidate in context. CPE provides 24 tools over local <code>stdin</code>/<code>stdout</code> with the official Python MCP SDK v2.</p>
+      <nav class="jump-nav" aria-label="On this page"><a href="#mcp-preflight">Installation &amp; preflight checks</a><a href="#mcp-config">Client configuration template (references-only default)</a><a href="#mcp-source-faq">Questions about MCP search results</a><a href="#mcp-startup-flags">Startup flags &amp; permission boundaries</a><a href="#tools">24 structured tools across 5 groups</a><a href="#publication">Publication &amp; ecosystem boundaries</a></nav>
     </section>
     <section>
       <h2 id="mcp-preflight">Installation &amp; preflight checks</h2>
@@ -162,28 +162,28 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <p>For ITKC or all sources, also provide a request log path. <code class="syntax">"--itkc-log",</code> <code class="syntax">"itkc-requests.jsonl"</code></p>
     </section>
     <section>
-      <h2 id="tools">20 structured tools across 5 groups</h2>
+      <h2 id="tools">24 structured tools across 5 groups</h2>
       <p class="meta-note">Every tool preserves CPE&#x27;s evidence scope labels, request pacing, and session budgets (256 KiB page envelope, 8 snapshots / 64 MiB retention).</p>
       <div class="steps-grid">
         <article class="step-item">
-          <h3>Workspace &amp; discovery (6)</h3>
-          <p><code>get_workspace</code>, <code>list_sources</code>, <code>get_source_details</code>, <code>get_source_catalog</code>, <code>configure_workspace</code>, <code>manage_library</code>.</p>
+          <h3>Workspace &amp; discovery (7)</h3>
+          <p><code>get_workspace</code>, <code>list_sources</code>, <code>get_source_details</code>, <code>find_work_sources</code> (find a source by work title), <code>get_source_catalog</code>, <code>configure_workspace</code>, <code>manage_library</code>.</p>
         </article>
         <article class="step-item">
           <h3>Core search (4)</h3>
           <p><code>search_pattern</code> (compound/single), <code>search_sources</code> (up to 4 panels), <code>search_dsl</code> (local Pattern DSL), <code>itkc_search</code> (stepped GO_AA → MO_AA → KP_AA).</p>
         </article>
         <article class="step-item">
-          <h3>Snapshot navigation (3)</h3>
-          <p><code>get_search_results</code> (cursor paging without re-querying), <code>reorder_search</code>, <code>manage_searches</code>.</p>
+          <h3>Reading &amp; comparing results (5)</h3>
+          <p><code>get_search_results</code> (cursor paging without re-querying), <code>read_local_context</code> (more original text around a local result), <code>compare_texts</code> (character comparison), <code>reorder_search</code>, <code>manage_searches</code>.</p>
         </article>
         <article class="step-item">
           <h3>Text import &amp; ingestion (5)</h3>
           <p><code>get_import_catalog</code>, <code>import_local_release</code>, <code>import_remote_release</code>, <code>preview_import</code>, <code>manage_import</code>.</p>
         </article>
         <article class="step-item">
-          <h3>Research export (2)</h3>
-          <p><code>run_cli_export</code> (canonical CSV, JSONL, .run.json) and <code>export_search_snapshot</code> (snapshot CSV/JSONL honoring disclosure grants).</p>
+          <h3>Research export (3)</h3>
+          <p><code>run_cli_export</code> (canonical CSV, JSONL, .run.json), <code>export_search_snapshot</code> (snapshot CSV/JSONL honoring disclosure grants) and <code>export_comparison</code> (comparison table).</p>
         </article>
       </div>
     </section>

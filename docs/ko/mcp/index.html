@@ -79,7 +79,7 @@
       <p class="lead">CPE를 AI 앱에 연결하면 대화하면서 내 컴퓨터의 텍스트를 검색하고 35개 온라인 한문 DB를 이용할 수 있습니다.</p>
       <p class="meta-note">기본 설정에서는 출처와 자료 정보만 AI 앱에 전달됩니다. 원문이나 발췌문을 전달하려면 자료원별로 직접 허용해야 합니다.</p>
       <p class="meta-note">자료원 목록을 간단히 보려면 <code>list_sources(compact=true)</code>&#8288;를 사용하세요. 다음 항목은 <code>next_start</code> 값으로 이어서 조회합니다. 원문 접근 권한은 그대로 유지됩니다.</p>
-      <nav class="jump-nav" aria-label="이 페이지의 목차"><a href="#mcp-windows-config">Windows 빠른 연결</a><a href="#mcp-startup-flags">원문 전달 허용 설정</a><a href="#mcp-source-faq">자주 묻는 질문</a><a href="#tools">AI 앱에서 쓸 수 있는 기능 (20가지)</a><a href="#mcp-advanced">고급 안내 (Python·uv)</a><a href="#publication">유의사항</a></nav>
+      <nav class="jump-nav" aria-label="이 페이지의 목차"><a href="#mcp-windows-config">Windows 빠른 연결</a><a href="#mcp-startup-flags">원문 전달 허용 설정</a><a href="#mcp-source-faq">자주 묻는 질문</a><a href="#tools">AI 앱에서 쓸 수 있는 기능 (24가지)</a><a href="#mcp-advanced">고급 안내 (Python·uv)</a><a href="#publication">유의사항</a></nav>
     </section>
     <section>
       <h2 id="mcp-windows-config">Windows <span class="nb">실행 파일로</span> 바로 연결하기</h2>
@@ -134,28 +134,28 @@
       </div>
     </section>
     <section>
-      <h2 id="tools">AI 앱에서 <span class="nb">쓸 수 있는</span> 기능 (20가지)</h2>
+      <h2 id="tools">AI 앱에서 <span class="nb">쓸 수 있는</span> 기능 (24가지)</h2>
       <p class="meta-note">AI 앱에서 호출하는 모든 검색도 일반 프로그램과 동일하게 출처 범위 표기, 요청 간격 제한, 응답 크기 보호 규칙을 그대로 따릅니다.</p>
       <div class="steps-grid">
         <article class="step-item">
-          <h3>자료원 확인과 폴더 관리 (6가지)</h3>
-          <p>등록된 폴더와 온라인 DB 목록을 확인하고, 자료원별 검색 제한을 조회하거나 폴더를 바꿉니다(<code>get_workspace</code>, <code>list_sources</code>, <code>get_source_details</code>, <code>get_source_catalog</code>, <code>configure_workspace</code>, <code>manage_library</code>).</p>
+          <h3>자료원 확인과 폴더 관리 (7가지)</h3>
+          <p>등록된 폴더와 온라인 DB 목록을 확인하고, 작품 이름으로 자료원을 찾거나 자료원별 검색 제한을 조회하고 폴더를 바꿉니다(<code>get_workspace</code>, <code>list_sources</code>, <code>get_source_details</code>, <code>find_work_sources</code>, <code>get_source_catalog</code>, <code>configure_workspace</code>, <code>manage_library</code>).</p>
         </article>
         <article class="step-item">
           <h3>한문 검색 (4가지)</h3>
           <p><span class="nb">단일·</span>복합 검색, 최대 4개 자료원 동시 검색, 패턴 DSL 문형 검색, ITKC 단계별 검색을 실행합니다(<code>search_pattern</code>, <code>search_sources</code>, <code>search_dsl</code>, <code>itkc_search</code>).</p>
         </article>
         <article class="step-item">
-          <h3>검색 결과 살펴보기 (3가지)</h3>
-          <p>다시 검색 요청을 보내지 않고 결과 페이지를 넘기거나 정렬 순서를 바꾸고 이전 검색 기록을 정리합니다(<code>get_search_results</code>, <code>reorder_search</code>, <code>manage_searches</code>).</p>
+          <h3>검색 결과 읽기와 비교 (5가지)</h3>
+          <p>다시 검색하지 않고 결과 페이지를 넘기거나 정렬 순서를 바꿉니다. 내 폴더의 검색 결과는 앞뒤 원문을 더 읽을 수 있고, 여러 결과의 글자를 비교할 수도 있습니다(<code>get_search_results</code>, <code>read_local_context</code>, <code>compare_texts</code>, <code>reorder_search</code>, <code>manage_searches</code>).</p>
         </article>
         <article class="step-item">
           <h3>자료 <span class="nb">가져오기·</span>변환 (5가지)</h3>
           <p>지원하는 공식 배포본 목록을 확인하고, <span class="nb">공공데이터·</span><span class="nb">XML·</span>외부 자료를 미리 보거나 검색용 파일로 변환합니다(<code>get_import_catalog</code>, <code>import_local_release</code>, <code>import_remote_release</code>, <code>preview_import</code>, <code>manage_import</code>).</p>
         </article>
         <article class="step-item">
-          <h3>검색 결과 파일 저장 (2가지)</h3>
-          <p>검색 결과를 <span class="nb">CSV·</span>JSONL 파일로 저장하거나 현재 허용 설정에 맞춰 검색 결과를 내보냅니다(<code>run_cli_export</code>, <code>export_search_snapshot</code>).</p>
+          <h3>검색 결과 파일 저장 (3가지)</h3>
+          <p>검색 결과를 <span class="nb">CSV·</span>JSONL 파일로 저장하거나 현재 허용 설정에 맞춰 검색 결과와 글자 비교표를 내보냅니다(<code>run_cli_export</code>, <code>export_search_snapshot</code>, <code>export_comparison</code>).</p>
         </article>
       </div>
     </section>
