@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="Search Literary Sinitic sentence patterns, run 2-4 witness textual collation with variant tables and Markdown export, and inspect attested examples and FAQ.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-en.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer search screen in English.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Classical Chinese Pattern Search and FAQ","description":"Search Literary Sinitic sentence patterns, run 2-4 witness textual collation with variant tables and Markdown export, and inspect attested examples and FAQ.","url":"https://cobari.github.io/CPE-release/patterns/","inLanguage":"en","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-21","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/patterns/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Classical Chinese Pattern Search and FAQ","description":"Search Literary Sinitic sentence patterns, run 2-4 witness textual collation with variant tables and Markdown export, and inspect attested examples and FAQ.","url":"https://cobari.github.io/CPE-release/patterns/","inLanguage":"en","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-en.png","datePublished":"2026-11-28","dateModified":"2026-12-26","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Overview","item":"https://cobari.github.io/CPE-release/"},{"@type":"ListItem","position":2,"name":"Pattern search & FAQ","item":"https://cobari.github.io/CPE-release/patterns/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Why did an online database return zero results or reject spaces?","acceptedAnswer":{"@type":"Answer","text":"Many public search windows (such as Sillok, HistoryDB, NAHF, NRICH, ITH, SAT, AKS Archive, THDL, CSID, CanD, Kyujanggak, SHIPS, and Engishiki) accept only a single continuous term without spaces, quotes, or operators. Also, NDL requires at least two characters. An empty result reflects the returned page slice, not corpus absence."}},{"@type":"Question","name":"Does 'likely' or 'less likely' mean a grammatical judgment?","acceptedAnswer":{"@type":"Answer","text":"No. In Compound search, 'likely' and 'less likely' (and 'Matched' / 'Needs review' in Pattern DSL) only reflect structural signals such as skipping a nearer second element or crossing clause punctuation. Always open the source link and verify the reading yourself."}},{"@type":"Question","name":"Does changing the UI language convert Classical Chinese characters?","acceptedAnswer":{"@type":"Answer","text":"No. Switching between English, Korean, Japanese, Simplified Chinese, Traditional Chinese, and Vietnamese changes only interface labels and never converts source characters, punctuation, or variants."}},{"@type":"Question","name":"Why does my .docx or .pdf file not load in a local folder?","acceptedAnswer":{"@type":"Answer","text":"Local library slots directly scan only UTF-8 plain text (.txt, .md) and .texts.jsonl bundles saved by CPE importers. For .docx files containing Literary Sinitic original text typed with hanto (懸吐), open Sources in the desktop app and choose Import Word documents to convert them into .texts.jsonl without modifying the original .docx. Export other Word, HWP, or PDF files as UTF-8 .txt first."}},{"@type":"Question","name":"Can I export search results for citation and further analysis?","acceptedAnswer":{"@type":"Answer","text":"Yes. In the desktop app, choose Export to save the displayed results as CSV or JSONL with a .meta.json file that records their sources. To include saved notes and review status, select candidates in the Review notebook and choose Export selected as JSONL. The cpe match command writes its own results to CSV and JSONL and records the run in a .run.json file. It does not read notebook notes."}},{"@type":"Question","name":"How do I look for alternative forms of an element?","acceptedAnswer":{"@type":"Answer","text":"In the local Pattern DSL builder, separate alternatives for one element with |. Leave slot limits and scope set for the passage you want to examine. Check the matched form in the source."}},{"@type":"Question","name":"Why can one passage yield several candidates?","acceptedAnswer":{"@type":"Answer","text":"The matcher can find several placements of the fixed characters. In the example from the Zhongyong, compare the first 不 with the later occurrences of 不. Read the surrounding text before keeping a candidate."}},{"@type":"Question","name":"When should I use @clause instead of @sentence, and what does classification_unreviewed under Needs review mean?","acceptedAnswer":{"@type":"Answer","text":"Use @clause when you want matches confined within a single clause without crossing clause punctuation such as commas (for example, to avoid cross-pairings in parallel clauses), and use @sentence when a construction may span across a clause break within the same sentence. Under Needs review, classification_unreviewed means the pattern shape (such as alternatives, non-capturing gaps, exclusions, or three or more elements) lies outside the reviewed two-element structural heuristics; it is an absence-of-review marker, not a claim that a candidate is less likely."}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../assets/icon-32.png">
@@ -78,14 +78,14 @@
       <h1>Search Classical Chinese patterns such as <span class="pattern" lang="lzh">以…爲</span> and <span class="pattern" lang="lzh">雖…而</span></h1>
       <p class="lead">Combine local full-text matching and online excerpt search to locate candidate passages, inspect A/B slots and structural cues, and keep your own review notes without altering original characters.</p>
       <p class="meta-note">In Pattern DSL, enter the words first. Use <strong>Search options</strong> to set boundaries and exclusions, <strong>Manage patterns</strong> to save a pattern or open a file, and <strong>Pattern preview</strong> to check the expression.</p>
-      <nav class="jump-nav" aria-label="On this page"><a href="#search-modes">Three search modes</a><a href="#dsl-example">Pattern DSL syntax (.toml &amp; visual builder)</a><a href="#evidence">Reviewing evidence &amp; preserving source text</a><a href="#attested-examples">Seven G1 examples</a><a href="#custom-patterns">Two custom searches</a><a href="#questions">Frequently asked questions</a></nav>
+      <nav class="jump-nav" aria-label="On this page"><a href="#search-modes">Three search modes</a><a href="#dsl-example">Pattern DSL syntax (.toml &amp; visual builder)</a><a href="#evidence">Reviewing evidence &amp; preserving source text</a><a href="#compare">Compare editions character by character</a><a href="#attested-examples">Seven G1 examples</a><a href="#custom-patterns">Two custom searches</a><a href="#questions">Frequently asked questions</a></nav>
     </section>
     <section>
       <h2 id="search-modes">Three search modes</h2>
       <div class="steps-grid">
         <article class="step-item">
           <h3>1. Single search</h3>
-          <p>Search a word or phrase. Local folders support Boolean <code>AND</code>, <code>OR</code>, <code>NOT</code>, exact <code>"phrase"</code>, and character distance <code>NEAR/n</code>. Online adapters follow each provider's native query rules.</p>
+          <p>Search a word or phrase. Local folders support Boolean <code class="syntax">AND</code>, <code class="syntax">OR</code>, <code class="syntax">NOT</code>, exact <code class="syntax">"phrase"</code>, and character distance <code class="syntax">NEAR/n</code>. Online adapters follow each provider's native query rules.</p>
         </article>
         <article class="step-item">
           <h3>2. Compound search</h3>
@@ -93,7 +93,7 @@
         </article>
         <article class="step-item">
           <h3>3. Pattern DSL</h3>
-          <p>Build multi-step local queries visually in v5.0 (word boxes with <code>|</code> alternatives, min/max character gaps, exclusions, and sentence/clause/window scopes) or load a UTF-8 <code>.toml</code> pattern file.</p>
+          <p>Build multi-step local queries visually in v5.0 (word boxes with <code class="syntax">|</code> alternatives, min/max character gaps, exclusions, and sentence/clause/window scopes) or load a <span class="nb">UTF-8</span> <code>.toml</code> pattern file.</p>
         </article>
       </div>
     </section>
@@ -117,12 +117,12 @@ id = &quot;fei-bu&quot;
 expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
 </code></pre>
         <ul>
-          <li><code>{A:1..20}</code> captures 1 to 20 characters into named slot <code>A</code>; add exclusions such as <code>{A:1..20 not 是}</code> when needed.</li>
-          <li><code>{..3}</code> specifies a non-capturing distance gap of up to 3 characters (empty or <code>0</code> in the visual builder matches adjacent elements).</li>
-          <li><code>@sentence</code>, <code>@clause</code>, and <code>@window:N</code> control the matching boundary; non-pair DSL shapes are placed under <strong>Needs review</strong> (<code>classification_unreviewed</code>).</li>
+          <li><code class="syntax">{A:1..20}</code> captures 1 to 20 characters into named slot <code class="syntax">A</code>; add exclusions such as <code class="syntax">{A:1..20 not 是}</code> when needed.</li>
+          <li><code class="syntax">{..3}</code> specifies a non-capturing distance gap of up to 3 characters (empty or <code class="syntax">0</code> in the visual builder matches adjacent elements).</li>
+          <li><code class="syntax">@sentence</code>, <code class="syntax">@clause</code>, and <code class="syntax">@window:N</code> control the matching boundary; non-pair DSL shapes are placed under <strong>Needs review</strong> (<code>classification_unreviewed</code>).</li>
         </ul>
         <h3 id="dsl-recipes">Pattern DSL recipes (alternatives, exclusions, gaps, window scope)</h3>
-        <p>Combine alternatives <code>(爲|為)</code>, slot exclusions <code>not</code>, non-capturing gaps <code>{..3}</code>, and character windows <code>@window:40</code> in a <code>.toml</code> pattern file:</p>
+        <p>Combine alternatives <code class="syntax">(爲|為)</code>, slot exclusions <code class="syntax">not</code>, non-capturing gaps <code class="syntax">{..3}</code>, and character windows <code class="syntax">@window:40</code> in a <code>.toml</code> pattern file:</p>
         <button type="button" class="copy-code" hidden data-success="Copied" data-fallback="Select and copy manually">Copy code</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="dsl-recipes"><code>schema = 1
 
@@ -157,18 +157,37 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
         </article>
       </div>
     </section>
+    <section class="compare-card" aria-labelledby="compare">
+      <div class="compare-copy">
+        <h2 id="compare">Compare editions character by character</h2>
+        <p>Paste two to four versions of a passage into <strong>Compare pasted texts</strong>. CPE compares each version with the first, marks every character that differs, and lists the differences in a table.</p>
+        <ol>
+          <li>Open <strong>Compare pasted texts</strong> and paste your base text into #1.</li>
+          <li>Paste the other versions into the remaining boxes and select <strong>Compare</strong>. To leave punctuation and spaces out of the comparison, select <strong>Ignore punctuation and whitespace</strong>.</li>
+          <li>Check the marked characters and the table of differences, then save them with <strong>Export Markdown</strong> or <strong>Export CSV</strong>.</li>
+        </ol>
+        <p>Export the result as Markdown or CSV. The pasted texts themselves are not saved.</p>
+      </div>
+      <figure class="shot">
+          <picture>
+            <source media="(max-width: 640px)" srcset="../assets/compare-en-narrow.png" width="646" height="1252">
+            <img src="../assets/compare-en.png" srcset="../assets/compare-en.png 940w, ../assets/compare-en-2x.png 1880w" sizes="(min-width: 1000px) calc(95vw - 30rem), 90vw" alt="Two versions of Laozi chapter 2 compared in Classic Pattern Explorer, with the differing characters highlighted in each text." width="940" height="632" loading="lazy" decoding="async">
+          </picture>
+          <figcaption>Chapter 2 of <span lang="lzh">《老子》</span> in the Wang Bi text (#1, base) and the Fu Yi text (#2). Red marks <span lang="lzh">較</span>, found only in #1; green marks the characters found only in #2. Text and punctuation from Wikisource: <a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93_(%E7%8E%8B%E5%BC%BC%E6%9C%AC)&amp;oldid=14096719">Wang Bi</a>, <a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93%E5%8F%A4%E6%9C%AC%E7%AF%87&amp;oldid=11135762">Fu Yi</a>.</figcaption>
+        </figure>
+    </section>
     <section aria-labelledby="attested-examples">
       <h2 id="attested-examples">Attested Literary Sinitic examples (G1 verified)</h2>
       <div class="prose-card">
-        <p>Every example below is verbatim from a pinned public-domain revision verified in CPE's G1 benchmark. Save any passage as UTF-8 <code>.txt</code> and test it with <a href="https://github.com/cobari/CPE-release/blob/main/patterns/mvp.toml"><code>patterns/mvp.toml</code></a>, adjusting slot bounds, exclusions (<code>not</code>), alternatives (<code>|</code>), or scope (<code>@sentence</code>, <code>@clause</code>, <code>@window:N</code>).</p>
+        <p>Every example below is verbatim from a pinned public-domain revision verified in CPE's G1 benchmark. Save any passage as <span class="nb">UTF-8</span> <code>.txt</code> and test it with <a href="https://github.com/cobari/CPE-release/blob/main/patterns/mvp.toml"><code>patterns/mvp.toml</code></a>, adjusting slot bounds, exclusions (<code class="syntax">not</code>), alternatives (<code class="syntax">|</code>), or scope (<code class="syntax">@sentence</code>, <code class="syntax">@clause</code>, <code class="syntax">@window:N</code>).</p>
         <ul>
-          <li><span class="pattern" lang="lzh">以…爲</span> <em>Basic usage:</em> <span lang="lzh">狂屈聞之，以黃帝爲知言。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
-          <li><span class="pattern" lang="lzh">以…爲</span> <em>One-character slots:</em> <span lang="lzh">用一之道，以名爲首。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E9%9F%93%E9%9D%9E%E5%AD%90%2F%E6%8F%9A%E6%AC%8A&amp;oldid=2327675" lang="lzh">《韓非子》〈揚權〉</a></li>
-          <li><span class="pattern" lang="lzh">以…爲</span> <em>Parallel cross-pairings (compare <code>@sentence</code> vs <code>@clause</code>):</em> <span lang="lzh">以刑爲體，以禮爲翼，以知爲時，以德爲循。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A7%E5%AE%97%E5%B8%AB&amp;oldid=11117689" lang="lzh">《莊子》〈大宗師〉</a></li>
-          <li><span class="pattern" lang="lzh">雖…而</span> <em>Concession across a clause break:</em> <span lang="lzh">其辭雖參差，而諔詭可觀。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
-          <li><span class="pattern" lang="lzh">雖…而</span> <em>Contrasting subjects within one clause:</em> <span lang="lzh">是故君子雖自卑而民敬尊之。」</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E8%A1%A8%E8%A8%98&amp;oldid=11117441" lang="lzh">《禮記》〈表記〉</a></li>
-          <li><span class="pattern" lang="lzh">非…不</span> <em>Multiple candidate placements:</em> <span lang="lzh">非天子不議禮，不制度，不考文。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
-          <li><span class="pattern" lang="lzh">非…不</span> <em>Parallel necessary conditions:</em> <span lang="lzh">五十非帛不暖，七十非肉不飽。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E7%9B%A1%E5%BF%83%E4%B8%8A&amp;oldid=2637007" lang="lzh">《孟子》〈盡心上〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> <em>Basic usage:</em> <span lang="lzh">狂屈聞之，以黃帝爲知言。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> <em>One-character slots:</em> <span lang="lzh">用一之道，以名爲首。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E9%9F%93%E9%9D%9E%E5%AD%90%2F%E6%8F%9A%E6%AC%8A&amp;oldid=2327675" lang="lzh">《韓非子》〈揚權〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> <em>Parallel cross-pairings (compare <code class="syntax">@sentence</code> vs <code class="syntax">@clause</code>):</em> <span lang="lzh">以刑爲體，以禮爲翼，以知爲時，以德爲循。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A7%E5%AE%97%E5%B8%AB&amp;oldid=11117689" lang="lzh">《莊子》〈大宗師〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> <em>Concession across a clause break:</em> <span lang="lzh">其辭雖參差，而諔詭可觀。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> <em>Contrasting subjects within one clause:</em> <span lang="lzh">是故君子雖自卑而民敬尊之。」</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E8%A1%A8%E8%A8%98&amp;oldid=11117441" lang="lzh">《禮記》〈表記〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> <em>Multiple candidate placements:</em> <span lang="lzh">非天子不議禮，不制度，不考文。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> <em>Parallel necessary conditions:</em> <span lang="lzh">五十非帛不暖，七十非肉不飽。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E7%9B%A1%E5%BF%83%E4%B8%8A&amp;oldid=2637007" lang="lzh">《孟子》〈盡心上〉</a></li>
         </ul>
       </div>
     </section>
@@ -177,7 +196,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
       <div class="prose-card">
         <p>These two searches locate characters in the order you specify. Check each passage in context before deciding how to read it.</p>
         <ol>
-          <li>Save the two passages below in a UTF-8 <code>.txt</code> file, keeping the punctuation. Save the code in a separate UTF-8 <code>.toml</code> file.</li>
+          <li>Save the two passages below in a <span class="nb">UTF-8</span> <code>.txt</code> file, keeping the punctuation. Save the code in a separate <span class="nb">UTF-8</span> <code>.toml</code> file.</li>
           <li>Select the local folder containing the text. In <strong>Pattern DSL</strong>, choose <strong>Manage patterns</strong> → <strong>Open pattern file</strong>. Open the <code>.toml</code> file and search with the default settings.</li>
           <li>After editing a query, save and reopen the pattern file before searching again.</li>
         </ol>
@@ -196,13 +215,13 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
       <div class="method-grid">
         <article class="method-item">
           <h3><span class="pattern" lang="lzh">若…則</span> across a comma</h3>
-          <p><span lang="lzh">若非所獻，則不敢以入於宗子之門，不敢以貴富加於父兄宗族。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E5%85%A7%E5%89%87&amp;oldid=11117410" lang="lzh">《禮記》〈內則〉</a></p>
-          <p>With <code>@sentence</code>, slot A contains <code lang="lzh">非所獻，</code> including the comma. Change the first query to <code>@clause</code> and the comma separates the two terms, so this candidate disappears.</p>
+          <p><span lang="lzh">若非所獻，則不敢以入於宗子之門，不敢以貴富加於父兄宗族。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E5%85%A7%E5%89%87&amp;oldid=11117410" lang="lzh">《禮記》〈內則〉</a></p>
+          <p>With <code class="syntax">@sentence</code>, slot A contains <code lang="lzh">非所獻，</code> including the comma. Change the first query to <code class="syntax">@clause</code> and the comma separates the two terms, so this candidate disappears.</p>
         </article>
         <article class="method-item">
           <h3><span class="pattern" lang="lzh">豈…哉</span> within one clause</h3>
-          <p><span lang="lzh">予雖然，豈舍王哉？</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E5%85%AC%E5%AD%AB%E4%B8%91%E4%B8%8B&amp;oldid=8750853" lang="lzh">《孟子》〈公孫丑下〉</a></p>
-          <p>With <code>@clause</code>, slot A contains the two characters <code lang="lzh">舍王</code>. Change the slot in the second query to <code>{A:1..1}</code> to allow just one character. This candidate disappears.</p>
+          <p><span lang="lzh">予雖然，豈舍王哉？</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E5%85%AC%E5%AD%AB%E4%B8%91%E4%B8%8B&amp;oldid=8750853" lang="lzh">《孟子》〈公孫丑下〉</a></p>
+          <p>With <code class="syntax">@clause</code>, slot A contains the two characters <code lang="lzh">舍王</code>. Change the slot in the second query to <code class="syntax">{A:1..1}</code> to allow just one character. This candidate disappears.</p>
         </article>
       </div>
     </section>
@@ -223,7 +242,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
         </article>
         <article class="faq-item">
           <h3>Why does my .docx or .pdf file not load in a local folder?</h3>
-          <p>Local library slots directly scan only UTF-8 plain text (.txt, .md) and .texts.jsonl bundles saved by CPE importers. For .docx files containing Literary Sinitic original text typed with hanto (懸吐), open Sources in the desktop app and choose Import Word documents to convert them into .texts.jsonl without modifying the original .docx. Export other Word, HWP, or PDF files as UTF-8 .txt first.</p>
+          <p>Local library slots directly scan only <span class="nb">UTF-8</span> plain text (.txt, .md) and .texts.jsonl bundles saved by CPE importers. For .docx files containing Literary Sinitic original text typed with hanto (懸吐), open Sources in the desktop app and choose Import Word documents to convert them into .texts.jsonl without modifying the original .docx. Export other Word, HWP, or PDF files as <span class="nb">UTF-8</span> .txt first.</p>
         </article>
         <article class="faq-item">
           <h3>Can I export search results for citation and further analysis?</h3>
@@ -231,7 +250,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
         </article>
         <article class="faq-item">
           <h3>How do I look for alternative forms of an element?</h3>
-          <p>In the local Pattern DSL builder, separate alternatives for one element with <code>|</code>. Leave slot limits and scope set for the passage you want to examine. Check the matched form in the source.</p>
+          <p>In the local Pattern DSL builder, separate alternatives for one element with <code class="syntax">|</code>. Leave slot limits and scope set for the passage you want to examine. Check the matched form in the source.</p>
         </article>
         <article class="faq-item">
           <h3>Why can one passage yield several candidates?</h3>
@@ -239,7 +258,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
         </article>
         <article class="faq-item">
           <h3>When should I use @clause instead of @sentence, and what does classification_unreviewed under Needs review mean?</h3>
-          <p>Use <code>@clause</code> when you want matches confined within a single clause without crossing clause punctuation such as commas (for example, to avoid cross-pairings in parallel clauses), and use <code>@sentence</code> when a construction may span across a clause break within the same sentence. Under <strong>Needs review</strong>, <code>classification_unreviewed</code> means the pattern shape (such as alternatives, non-capturing gaps, exclusions, or three or more elements) lies outside the reviewed two-element structural heuristics; it is an absence-of-review marker, not a claim that a candidate is less likely.</p>
+          <p>Use <code class="syntax">@clause</code> when you want matches confined within a single clause without crossing clause punctuation such as commas (for example, to avoid cross-pairings in parallel clauses), and use <code class="syntax">@sentence</code> when a construction may span across a clause break within the same sentence. Under <strong>Needs review</strong>, <code>classification_unreviewed</code> means the pattern shape (such as alternatives, non-capturing gaps, exclusions, or three or more elements) lies outside the reviewed two-element structural heuristics; it is an absence-of-review marker, not a claim that a candidate is less likely.</p>
         </article>
       </div>
     </section>
@@ -257,7 +276,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
   </main>
   <footer class="site-foot">
     <p>Version 5.0 (tag v5.0). MIT License. An independent personal project, not affiliated with any of the institutions or databases it connects to. No database corpus, modern translation or raw API response is bundled.</p>
-    <p>Source and releases on GitHub · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
+    <p>Source and releases on GitHub&nbsp;· <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">Feedback and requests (Google Forms)</a></p>
   </footer>
 </body>

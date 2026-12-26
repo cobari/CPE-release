@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="Kết nối Claude Desktop hoặc Cursor với máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn trên tệp cục bộ và CBETA, NDL, ITKC (mặc định chỉ trả tham chiếu).">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-vi.png">
   <meta name="twitter:image:alt" content="Màn hình tìm kiếm Classic Pattern Explorer bằng tiếng Việt.">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn","description":"Kết nối Claude Desktop hoặc Cursor với máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn trên tệp cục bộ và CBETA, NDL, ITKC (mặc định chỉ trả tham chiếu).","url":"https://cobari.github.io/CPE-release/vi/mcp/","inLanguage":"vi","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-vi.png","datePublished":"2026-11-28","dateModified":"2026-12-20","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/vi/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn","description":"Kết nối Claude Desktop hoặc Cursor với máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn trên tệp cục bộ và CBETA, NDL, ITKC (mặc định chỉ trả tham chiếu).","url":"https://cobari.github.io/CPE-release/vi/mcp/","inLanguage":"vi","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-vi.png","datePublished":"2026-11-28","dateModified":"2026-12-26","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/vi/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Tổng quan","item":"https://cobari.github.io/CPE-release/vi/"},{"@type":"ListItem","position":2,"name":"Máy chủ MCP","item":"https://cobari.github.io/CPE-release/vi/mcp/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Vì sao ứng dụng khách chỉ hiển thị tham chiếu mà không có đoạn trích?","acceptedAnswer":{"@type":"Answer","text":"Theo mặc định, CPE chỉ trả về tham chiếu và siêu dữ liệu. Dùng list_sources để xem nguồn đã bật và get_source_details để xem chế độ tìm kiếm của từng nguồn. Để nhận đoạn trích CBETA, dùng \"--enable-online\", \"cbeta\" để cho phép gửi yêu cầu và \"--allow-source-text\", \"cbeta\" để cho phép trả văn bản về ứng dụng khách."}},{"@type":"Question","name":"Kiểm tra kết quả từ CBETA hoặc NDL như thế nào?","acceptedAnswer":{"@type":"Answer","text":"Với CBETA, mở liên kết đến quyển tương ứng để đọc ngữ cảnh quanh chỗ khớp. Với NDL, nhập một cụm ít nhất hai ký tự liền nhau và đối chiếu đoạn trích OCR với ảnh quét của trang."}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -77,7 +77,7 @@
     <section class="sub-hero">
       <h1>Máy chủ stdio MCP cục bộ cho nghiên cứu Hán văn</h1>
       <p class="lead">Sử dụng Python MCP SDK v2 chính thức để cung cấp 20 công cụ nghiên cứu qua <code>stdin</code>/<code>stdout</code> cục bộ, khóa mặc định việc trả về văn bản gốc cho tới khi máy chủ nhận quyền khởi động tường minh.</p>
-      <p class="meta-note">Mặc định chỉ trả về tham chiếu và siêu dữ liệu (text_withheld: true). Muốn trả về văn bản cục bộ hoặc đoạn trích trực tuyến, phải chỉ định --allow-source-text khớp với từng nguồn.</p>
+      <p class="meta-note">Mặc định chỉ trả về tham chiếu và siêu dữ liệu (text_withheld: true). Muốn trả về văn bản cục bộ hoặc đoạn trích trực tuyến, phải chỉ định <code class="syntax">--allow-source-text</code> khớp với từng nguồn.</p>
       <p class="meta-note">Dùng <code>list_sources(compact=true)</code> để rút gọn danh sách nguồn. Dùng giá trị <code>next_start</code> để lấy các mục tiếp theo. Quyền truy cập nguyên văn vẫn giữ nguyên.</p>
       <p class="meta-note">Trước hết, dùng <code>list_sources</code> và <code>get_source_details</code> để xem phạm vi tìm kiếm. CBETA có thể trả đoạn trích quanh chỗ khớp, còn NDL trả đoạn trích OCR. Cả hai đều cần được bật kết nối trực tuyến. Mở liên kết nguồn để kiểm tra ngữ cảnh.</p>
       <nav class="jump-nav" aria-label="Mục lục trang"><a href="#mcp-preflight">Cài đặt và kiểm tra trước khi chạy</a><a href="#mcp-config">Mẫu cấu hình máy khách (mặc định chỉ trả tham chiếu)</a><a href="#mcp-source-faq">Câu hỏi về kết quả tìm kiếm qua MCP</a><a href="#mcp-startup-flags">Tham số khởi động và ranh giới quyền</a><a href="#tools">20 công cụ có cấu trúc thuộc 5 nhóm</a><a href="#publication">Phạm vi phát hành và giới hạn hệ sinh thái</a></nav>
@@ -97,7 +97,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <section>
       <h2 id="mcp-config">Mẫu cấu hình máy khách (mặc định chỉ trả tham chiếu)</h2>
       <div class="prose-card">
-        <p>Dán đoạn JSON dưới đây vào cấu hình máy chủ stdio MCP. Khi thiếu <code>--allow-source-text</code>, các công cụ chỉ trả về mã định danh, tiêu đề, liên kết và siêu dữ liệu:</p>
+        <p>Dán đoạn JSON dưới đây vào cấu hình máy chủ stdio MCP. Khi thiếu <code class="syntax">--allow-source-text</code>, các công cụ chỉ trả về mã định danh, tiêu đề, liên kết và siêu dữ liệu:</p>
         <p>Mở cấu hình cục bộ từ <code>Developer → Edit Config</code> trong <a href="https://modelcontextprotocol.io/docs/develop/connect-local-servers">Claude Desktop</a>, từ tệp <code>mcp.json</code> trong <a href="https://cursor.com/guides/coding-agent-mcp">Cursor</a> hoặc từ phần cài đặt Cascade MCP trong <a href="https://docs.devin.ai/windsurf/plugins/cascade/mcp">Windsurf</a>. Nếu đã có <code>mcpServers</code>, hãy thêm mục <code>cpe</code> vào đó. Nếu tạo cấu hình mới, hãy dùng toàn bộ ví dụ bên dưới.</p>
         <button type="button" class="copy-code" hidden data-success="Đã sao chép" data-fallback="Hãy chọn và sao chép thủ công">Sao chép mã</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-config"><code>{
@@ -138,7 +138,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <div class="faq-list">
         <article class="faq-item">
           <h3>Vì sao ứng dụng khách chỉ hiển thị tham chiếu mà không có đoạn trích?</h3>
-          <p>Theo mặc định, CPE chỉ trả về tham chiếu và siêu dữ liệu. Dùng <code>list_sources</code> để xem nguồn đã bật và <code>get_source_details</code> để xem chế độ tìm kiếm của từng nguồn. Để nhận đoạn trích CBETA, dùng <code>"--enable-online", "cbeta"</code> để cho phép gửi yêu cầu và <code>"--allow-source-text", "cbeta"</code> để cho phép trả văn bản về ứng dụng khách.</p>
+          <p>Theo mặc định, CPE chỉ trả về tham chiếu và siêu dữ liệu. Dùng <code>list_sources</code> để xem nguồn đã bật và <code>get_source_details</code> để xem chế độ tìm kiếm của từng nguồn. Để nhận đoạn trích CBETA, dùng <code class="syntax">"--enable-online",</code> <code class="syntax">"cbeta"</code> để cho phép gửi yêu cầu và <code class="syntax">"--allow-source-text",</code> <code class="syntax">"cbeta"</code> để cho phép trả văn bản về ứng dụng khách.</p>
         </article>
         <article class="faq-item">
           <h3>Kiểm tra kết quả từ CBETA hoặc NDL như thế nào?</h3>
@@ -149,17 +149,17 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <section>
       <h2 id="mcp-startup-flags">Tham số khởi động và ranh giới quyền</h2>
       <div class="data-table-wrap" tabindex="0" role="region" aria-labelledby="mcp-startup-flags">
-        <table class="data-table" aria-labelledby="mcp-startup-flags">
-          <thead><tr><th scope="col">Tham số</th><th scope="col">Phạm vi cho phép</th><th scope="col">Điều không được cấp</th></tr></thead>
-          <tbody>
-            <tr><th scope="row"><code>--allow-source-text SOURCE</code></th><td>Có thể lặp lại (không có giá trị all): local–local4, 26 mã nguồn trực tuyến, docusky:DATABASE, import:PROVIDER.</td><td>Không phải giấy phép bản quyền, cam kết không lưu dữ liệu hay chứng nhận chạy mô hình cục bộ.</td></tr>
-            <tr><th scope="row"><code>--enable-online SOURCE</code></th><td>Cho phép kết nối nguồn trực tuyến (all, docusky:DATABASE hoặc 26 mã trực tuyến).</td><td>Không cho phép trả về đoạn trích nếu thiếu --allow-source-text tương ứng.</td></tr>
-            <tr><th scope="row"><code>--enable-import PROVIDER</code></th><td>Cho phép dùng trình nhập và xem siêu dữ liệu xem trước/tiến độ.</td><td>Không trả về văn bản đơn vị thô nếu thiếu import:PROVIDER.</td></tr>
-            <tr><th scope="row"><code>--read-root / --write-root</code></th><td>Giới hạn thư mục đọc/ghi hợp lệ (từ chối symlink và junction vượt ra ngoài gốc).</td><td>Quyền truy cập đường dẫn không đồng nghĩa quyền tiết lộ văn bản gốc.</td></tr>
+        <table role="table" class="data-table" aria-labelledby="mcp-startup-flags">
+          <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Tham số</th><th scope="col" role="columnheader">Phạm vi cho phép</th><th scope="col" role="columnheader">Điều không được cấp</th></tr></thead>
+          <tbody role="rowgroup">
+            <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--allow-source-text SOURCE</code></th><td role="cell" data-label="Phạm vi cho phép">Có thể lặp lại (không có giá trị all): local–local4, 26 mã nguồn trực tuyến, docusky:DATABASE, import:PROVIDER.</td><td role="cell" data-label="Điều không được cấp">Không phải giấy phép bản quyền, cam kết không lưu dữ liệu hay chứng nhận chạy mô hình cục bộ.</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--enable-online SOURCE</code></th><td role="cell" data-label="Phạm vi cho phép">Cho phép kết nối nguồn trực tuyến (all, docusky:DATABASE hoặc 26 mã trực tuyến).</td><td role="cell" data-label="Điều không được cấp">Không cho phép trả về đoạn trích nếu thiếu <code class="syntax">--allow-source-text</code> tương ứng.</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--enable-import PROVIDER</code></th><td role="cell" data-label="Phạm vi cho phép">Cho phép dùng trình nhập và xem siêu dữ liệu xem trước/tiến độ.</td><td role="cell" data-label="Điều không được cấp">Không trả về văn bản đơn vị thô nếu thiếu import:PROVIDER.</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--read-root / --write-root</code></th><td role="cell" data-label="Phạm vi cho phép">Giới hạn thư mục đọc/ghi hợp lệ (từ chối symlink và junction vượt ra ngoài gốc).</td><td role="cell" data-label="Điều không được cấp">Quyền truy cập đường dẫn không đồng nghĩa quyền tiết lộ văn bản gốc.</td></tr>
           </tbody>
         </table>
       </div>
-      <p>Khi chọn ITKC hoặc tất cả các nguồn (all), hãy chỉ định thêm đường dẫn đến tệp nhật ký yêu cầu. <code>"--itkc-log", "itkc-requests.jsonl"</code></p>
+      <p>Khi chọn ITKC hoặc tất cả các nguồn (all), hãy chỉ định thêm đường dẫn đến tệp nhật ký yêu cầu. <code class="syntax">"--itkc-log",</code> <code class="syntax">"itkc-requests.jsonl"</code></p>
     </section>
     <section>
       <h2 id="tools">20 công cụ có cấu trúc thuộc 5 nhóm</h2>
@@ -192,7 +192,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <div class="guidance-copy">
         <p>Máy chủ MCP là chương trình dòng lệnh stdio cục bộ và mô-đun Python—không phải gói PyPI, gói MCPB hay mục đăng ký trong Model Context Protocol Registry chính thức. Kiểm thử tự động dùng dữ liệu giả lập để xác minh giao thức và không cam kết chứng nhận trên mọi ứng dụng AI thương mại, macOS hoặc Linux.</p>
         <p>Việc cấp quyền hiển thị văn bản gốc thuộc trách nhiệm người vận hành sau khi xem xét tác phẩm, ấn bản và điều khoản nguồn. Luôn coi văn bản Hán văn trả về là dữ liệu nghiên cứu, không phải chỉ thị thực thi cho mô hình.</p>
-        <p>Tài liệu kỹ thuật chi tiết trên GitHub: <a href="https://github.com/cobari/CPE-release/blob/main/docs/mcp.md">docs/mcp.md</a> · <a href="https://github.com/cobari/CPE-release/blob/main/docs/mcp-data-policy.md">docs/mcp-data-policy.md</a> · <a href="https://github.com/cobari/CPE-release/blob/main/docs/mcp-parity.md">docs/mcp-parity.md</a></p>
+        <p>Tài liệu kỹ thuật chi tiết trên GitHub: <a href="https://github.com/cobari/CPE-release/blob/main/docs/mcp.md">docs/mcp.md</a>&nbsp;· <a href="https://github.com/cobari/CPE-release/blob/main/docs/mcp-data-policy.md">docs/mcp-data-policy.md</a>&nbsp;· <a href="https://github.com/cobari/CPE-release/blob/main/docs/mcp-parity.md">docs/mcp-parity.md</a></p>
       </div>
     </section>
     <aside class="cta-band">
@@ -209,7 +209,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   </main>
   <footer class="site-foot">
     <p>Phiên bản 5.0 (tag v5.0). Giấy phép MIT. Dự án cá nhân độc lập, không liên kết với các cơ quan hoặc cơ sở dữ liệu được kết nối. Không đính kèm kho ngữ liệu, bản dịch hiện đại hoặc phản hồi API gốc.</p>
-    <p>Mã nguồn và các bản phát hành trên GitHub · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
+    <p>Mã nguồn và các bản phát hành trên GitHub&nbsp;· <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">Gửi góp ý và đề xuất (Google Biểu mẫu)</a></p>
   </footer>
 </body>

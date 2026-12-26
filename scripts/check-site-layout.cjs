@@ -42,6 +42,20 @@ function measure({ language, section, enlarged }) {
       errors.push(nav + " mobile grid");
     }
   }
+  // A command or option split across lines cannot be read or copied reliably.
+  for (const code of all("main code")) {
+    if (code.closest("pre") || !code.offsetParent) continue;
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    const rects = [...range.getClientRects()].filter(rect => rect.width);
+    if (rects.some(rect => rect.top - rects[0].top > rects[0].height / 2)) {
+      errors.push("split code " + code.textContent);
+    }
+    const block = code.closest("p, li, td, th, h1, h2, h3, summary");
+    if (block && box(code).right > box(block).right + 1) {
+      errors.push("clipped code " + code.textContent);
+    }
+  }
   if (section === "patterns" && language !== "en") {
     const units = all("h1 .pattern-unit");
     if (units.length !== 2 || units.some(unit => !unit.querySelector(".pattern") ||

@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="以…爲·雖…而·非…不 문형을 단일·복합 검색과 패턴 DSL로 찾고, 후보 검토함에서 2~4건 판본 대조(교감) 및 Markdown 내보내기를 활용하는 방법과 FAQ.">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ko.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 검색 화면(한국어 인터페이스).">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"한문 문형 검색 방법 및 자주 묻는 질문","description":"以…爲·雖…而·非…不 문형을 단일·복합 검색과 패턴 DSL로 찾고, 후보 검토함에서 2~4건 판본 대조(교감) 및 Markdown 내보내기를 활용하는 방법과 FAQ.","url":"https://cobari.github.io/CPE-release/ko/patterns/","inLanguage":"ko","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ko.png","datePublished":"2026-11-28","dateModified":"2026-12-21","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ko/patterns/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"한문 문형 검색 방법 및 자주 묻는 질문","description":"以…爲·雖…而·非…不 문형을 단일·복합 검색과 패턴 DSL로 찾고, 후보 검토함에서 2~4건 판본 대조(교감) 및 Markdown 내보내기를 활용하는 방법과 FAQ.","url":"https://cobari.github.io/CPE-release/ko/patterns/","inLanguage":"ko","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ko.png","datePublished":"2026-11-28","dateModified":"2026-12-26","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ko/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"개요","item":"https://cobari.github.io/CPE-release/ko/"},{"@type":"ListItem","position":2,"name":"문형 검색·FAQ","item":"https://cobari.github.io/CPE-release/ko/patterns/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"온라인 자료원 검색에서 결과가 0건이거나 공백을 입력할 수 없는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"조선왕조실록(NIKH), 한국사DB, 동북아역사넷, NRICH, ITH, SAT, AKS, THDL, CSID, CanD, 규장각, SHIPS, 연희식 등 다수의 공개 검색창은 공백·따옴표·연산자가 없는 연속된 단일 어구만 허용합니다. 또한 일본 국립국회도서관(NDL)은 2자 이상 입력해야 합니다. 결과가 없더라도 전체 문헌에 해당 용례가 없다는 뜻은 아닙니다."}},{"@type":"Question","name":"‘가능성 높음/낮음’ 분류가 문법적 정답을 판정해 주나요?","acceptedAnswer":{"@type":"Answer","text":"아닙니다. 복합 검색의 높음/낮음(문형 검색의 ‘일치’/‘검토 필요’)은 더 가까운 둘째 요소를 건너뛰었는지, 절 경계 구두점을 넘는지 같은 구조적 단서만 표시합니다. 실제 문법 해석과 인용 여부는 반드시 원문 링크를 열어 연구자가 직접 판단해야 합니다."}},{"@type":"Question","name":"화면 언어를 바꾸면 한문 원문의 번체자·간체자·이체자가 바뀌나요?","acceptedAnswer":{"@type":"Answer","text":"바뀌지 않습니다. 한국어·일본어·중국어 간체·중국어 번체·베트남어·영어 전환은 UI 메뉴와 안내 문구만 바꾸며 원문 글자를 절대 변환하지 않습니다."}},{"@type":"Question","name":"내 폴더에 넣은 .docx나 .pdf 파일이 읽히지 않는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"내 컴퓨터의 텍스트 폴더는 UTF-8 일반 텍스트(.txt, .md)와 CPE 자료 가져오기로 저장한 .texts.jsonl 파일만 직접 읽습니다. 현토(懸吐)를 단 한문 원문 .docx 파일은 데스크톱 앱의 검색 소스에서 워드 문서 가져오기를 사용하면 원본 .docx를 바꾸지 않고 .texts.jsonl로 변환할 수 있습니다. 그 밖의 워드 문서, 한글(HWP), PDF 파일은 해당 프로그램에서 UTF-8 .txt로 저장한 뒤 불러오세요."}},{"@type":"Question","name":"검색 결과와 연구 메모를 파일로 내보낼 수 있나요?","acceptedAnswer":{"@type":"Answer","text":"네. 화면 상단의 내보내기(CSV/JSONL 파일과 검색 조건·출처가 기록된 별도 .meta.json 파일), 명령줄 도구(cpe match), 후보 검토함의 JSONL 내보내기를 통해 확인한 결과와 메모를 저장할 수 있습니다."}},{"@type":"Question","name":"한 자리에 여러 글자나 표현을 함께 찾으려면 어떻게 하나요?","acceptedAnswer":{"@type":"Answer","text":"문형을 직접 구성하는 도구(패턴 DSL)에서 한 칸에 들어갈 여러 대안은 | 기호로 구분합니다. 살펴볼 구절에 맞게 사이 글자 수와 검색 범위를 설정한 뒤, 원문에서 실제로 일치한 형태를 확인하세요."}},{"@type":"Question","name":"한 구절에서 후보가 여러 개 나오는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"고정 글자가 놓인 위치 조합이 여러 가지일 수 있기 때문입니다. 위 《禮記》의 〈中庸〉 예문에서 첫 번째 不와 뒤에 나오는 不를 비교해 보세요. 앞뒤 문맥을 읽고 남길 후보를 고르면 됩니다."}},{"@type":"Question","name":"@sentence 대신 @clause를 언제 쓰고, ‘검토 필요’ 아래의 classification_unreviewed는 무슨 뜻인가요?","acceptedAnswer":{"@type":"Answer","text":"병렬 구문에서 절을 넘나드는 교차 일치를 줄이고 한 절(구두점 사이) 안에서만 찾으려면 @clause를 쓰고, 절 경계를 넘는 구문까지 한 문장 안에서 함께 살피려면 @sentence를 사용하세요. ‘검토 필요’ 아래의 classification_unreviewed는 대안(|), 비포착 간격({..N}), 제외 조건, 3요소 이상 등 단순 2요소 형식이 아닌 패턴에 대해 자동 분류 기준이 아직 검토되지 않았음을 표시할 뿐, 후보의 가능성이 낮다는 판정이 아닙니다."}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -71,36 +71,36 @@
     <nav class="breadcrumb" aria-label="현재 위치">
       <ol>
         <li><a href="../../ko/">개요</a></li>
-        <li aria-current="page">문형 검색·FAQ</li>
+        <li aria-current="page">문형 <span class="nb">검색·</span>FAQ</li>
       </ol>
     </nav>
     <section class="sub-hero">
-      <h1>한문 문형 검색 방법 <span class="pattern-group"><span class="pattern-unit">(<span class="pattern" lang="lzh">以…爲</span>·</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>)</span></span> 및 FAQ</h1>
-      <p class="lead">내 컴퓨터에 저장된 텍스트와 온라인 DB 발췌문을 함께 검색해 문형 후보를 찾고, 원문 표기를 그대로 둔 채 ‘후보 검토함’에서 문맥과 출처를 정리합니다.</p>
+      <h1>한문 문형 검색 방법 <span class="pattern-group"><span class="pattern-unit">(<span class="pattern" lang="lzh">以…爲</span>&#8288;·</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>)</span></span> 및 FAQ</h1>
+      <p class="lead">내 컴퓨터에 저장된 텍스트와 온라인 DB 발췌문을 함께 검색해 문형 후보를 찾고, 원문 표기를 그대로 둔 채 ‘후보 검토함<span class="nb">’에서</span> 문맥과 출처를 정리합니다.</p>
       <p class="meta-note">패턴 DSL에서는 먼저 단어를 입력하세요. <strong>검색 조건 설정</strong>에서 찾을 범위와 제외 글자를 정하고, <strong>문형 관리</strong>에서 문형을 저장하거나 파일을 열 수 있습니다. 완성된 식은 <strong>패턴 미리보기</strong>에서 확인하세요.</p>
-      <nav class="jump-nav" aria-label="이 페이지의 목차"><a href="#search-modes">세 가지 검색 모드</a><a href="#dsl-example">문형 작성 예시 (패턴 DSL)</a><a href="#evidence">증거 확인과 원문 보존 원칙</a><a href="#attested-examples">G1 예문 7개</a><a href="#custom-patterns">직접 만드는 검색식 2개</a><a href="#questions">자주 묻는 질문 (FAQ)</a></nav>
+      <nav class="jump-nav" aria-label="이 페이지의 목차"><a href="#search-modes">세 가지 검색 모드</a><a href="#dsl-example">문형 작성 예시 (패턴 DSL)</a><a href="#evidence">증거 확인과 원문 보존 원칙</a><a href="#compare">판본의 글자 차이 비교하기</a><a href="#attested-examples">G1 예문 7개</a><a href="#custom-patterns">직접 만드는 검색식 2개</a><a href="#questions">자주 묻는 질문 (FAQ)</a></nav>
     </section>
     <section>
       <h2 id="search-modes">세 가지 검색 모드</h2>
       <div class="steps-grid">
         <article class="step-item">
           <h3>1. 단일 검색</h3>
-          <p>단어나 구절을 찾습니다. 내 컴퓨터의 폴더에서는 <code>AND</code>, <code>OR</code>, <code>NOT</code>, 정확한 <code>"구문"</code>, 글자 거리 <code>NEAR/n</code>을 쓸 수 있고, 온라인 DB는 각 제공처의 검색 규칙을 따릅니다.</p>
+          <p>단어나 구절을 찾습니다. 내 컴퓨터의 폴더에서는 <code class="syntax">AND</code>, <code class="syntax">OR</code>, <code class="syntax">NOT</code>, 정확한 <code class="syntax">"구문"</code>, 글자 거리 <code class="syntax">NEAR/n</code>을 쓸 수 있고, 온라인 DB는 각 제공처의 검색 규칙을 따릅니다.</p>
         </article>
         <article class="step-item">
           <h3>2. 복합 검색</h3>
-          <p>첫째 요소와 둘째 요소(예: <span class="pattern" lang="lzh">以</span>와 <span class="pattern" lang="lzh">爲</span>, <span class="pattern" lang="lzh">雖</span>와 <span class="pattern" lang="lzh">而</span>)가 순서대로 나오는 문장을 찾습니다. ⇄ 버튼으로 순서를 바꾸고, 사이 구간 <strong>A</strong>와 뒤따르는 구간 <strong>B</strong>를 함께 살핍니다.</p>
+          <p>첫째 요소와 둘째 요소(예: <span class="pattern" lang="lzh">以</span>와 <span class="pattern" lang="lzh">爲</span>, <span class="pattern" lang="lzh">雖</span>와 <span class="pattern" lang="lzh">而</span><span class="nb">)가</span> 순서대로 나오는 문장을 찾습니다. ⇄ 버튼으로 순서를 바꾸고, 사이 구간 <strong>A</strong>와 뒤따르는 구간 <strong>B</strong>를 함께 살핍니다.</p>
         </article>
         <article class="step-item">
           <h3>3. 패턴 DSL (내 컴퓨터 전용)</h3>
-          <p>문형을 직접 구성하는 도구입니다. 한 칸에 여러 대안(<code>|</code>), 사이 글자 수 범위, 제외할 글자, 문장·절 경계를 화면에서 고르거나 <code>.toml</code> 패턴 파일로 불러와 복잡한 문형을 세밀하게 찾을 수 있습니다.</p>
+          <p>문형을 직접 구성하는 도구입니다. 한 칸에 여러 대안(<code class="syntax">|</code>), 사이 글자 수 범위, 제외할 글자, <span class="nb">문장·</span>절 경계를 화면에서 고르거나 <code>.toml</code> 패턴 파일로 불러와 복잡한 문형을 세밀하게 찾을 수 있습니다.</p>
         </article>
       </div>
     </section>
     <section>
       <h2 id="dsl-example">문형 작성 예시 (패턴 DSL)</h2>
       <div class="prose-card">
-        <p><span class="pattern" lang="lzh">以…爲</span>, <span class="pattern" lang="lzh">雖…而</span>, <span class="pattern" lang="lzh">非…不</span> 같은 문형을 화면에서 직접 조합하거나 아래처럼 텍스트 파일(<code>.toml</code>)로 저장해 두고 반복 검색할 수 있습니다.</p>
+        <p><span class="pattern" lang="lzh">以…爲</span>, <span class="pattern" lang="lzh">雖…而</span>, <span class="pattern" lang="lzh">非…不</span> 같은 문형을 화면에서 직접 조합하거나 아래처럼 텍스트 파일(<code>.toml</code><span class="nb">)로</span> 저장해 두고 반복 검색할 수 있습니다.</p>
         <button type="button" class="copy-code" hidden data-success="복사됨" data-fallback="직접 선택해 복사하세요">코드 복사</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="dsl-example"><code>schema = 1
 
@@ -117,12 +117,12 @@ id = &quot;fei-bu&quot;
 expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
 </code></pre>
         <ul>
-          <li><code>{A:1..20}</code>은 이 자리에 1~20글자가 들어올 수 있다는 뜻입니다. 찾은 구절은 검색 결과의 <code>A</code>칸에 표시됩니다. 특정 글자를 빼고 싶으면 <code>{A:1..20 not 是}</code>처럼 적습니다.</li>
-          <li><code>{..3}</code>은 두 글자 사이에 최대 3글자까지 들어올 수 있다는 뜻입니다(화면에서 비워 두거나 <code>0</code>으로 두면 바로 붙어 있는 경우만 찾습니다).</li>
-          <li><code>@sentence</code>(한 문장 안), <code>@clause</code>(한 절 안), <code>@window:N</code>(N글자 범위)으로 검색 범위를 정합니다. 단순한 두 글자 짝이 아닌 복잡한 문형은 자동 분류 없이 모두 검토 대상으로 표시합니다.</li>
+          <li><code class="syntax">{A:1..20}</code>은 이 자리에 1~20글자가 들어올 수 있다는 뜻입니다. 찾은 구절은 검색 결과의 <code class="syntax">A</code>칸에 표시됩니다. 특정 글자를 빼고 싶으면 <code class="syntax">{A:1..20 not 是}</code>처럼 적습니다.</li>
+          <li><code class="syntax">{..3}</code>은 두 글자 사이에 최대 3글자까지 들어올 수 있다는 뜻입니다(화면에서 비워 두거나 <code class="syntax">0</code>으로 두면 바로 붙어 있는 경우만 찾습니다).</li>
+          <li><code class="syntax">@sentence</code>(한 문장 안), <code class="syntax">@clause</code>(한 절 안), <code class="syntax">@window:N</code>(N글자 범위<span class="nb">)으로</span> 검색 범위를 정합니다. 단순한 두 글자 짝이 아닌 복잡한 문형은 자동 분류 없이 모두 검토 대상으로 표시합니다.</li>
         </ul>
-        <h3 id="dsl-recipes">패턴 DSL 활용 예시 (대안·제외·비포착 간격·글자 범위)</h3>
-        <p>대안 <code>(爲|為)</code>, 슬롯 제외 조건 <code>not</code>, 비포착 간격 <code>{..3}</code>, 글자 수 범위 <code>@window:40</code>을 조합한 <code>.toml</code> 패턴 예시입니다.</p>
+        <h3 id="dsl-recipes">패턴 DSL 활용 예시 (<span class="nb">대안·</span><span class="nb">제외·</span>비포착 <span class="nb">간격·</span>글자 범위)</h3>
+        <p>대안 <code class="syntax">(爲|為)</code>, 슬롯 제외 조건 <code class="syntax">not</code>, 비포착 간격 <code class="syntax">{..3}</code>, 글자 수 범위 <code class="syntax">@window:40</code>을 조합한 <code>.toml</code> 패턴 예시입니다.</p>
         <button type="button" class="copy-code" hidden data-success="복사됨" data-fallback="직접 선택해 복사하세요">코드 복사</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="dsl-recipes"><code>schema = 1
 
@@ -149,26 +149,45 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
       <div class="method-grid">
         <article class="method-item">
           <h3>후보 검토함과 판본 대조(교감)</h3>
-          <p>검색 결과에서 ‘후보 저장’을 누르세요. ‘후보 검토함’에서 2~4건의 판본 대조(교감)를 진행하거나 ‘붙여 넣은 원문 비교’로 원문을 직접 대조하고, 대조 결과를 Markdown 표·CSV·JSONL로 내보낼 수 있습니다. 온라인 검색 결과는 원문 발췌 대신 출처 정보만 저장됩니다. 자세한 절차는 <a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">이본 대조·교감 안내 (영문)</a>를 참고하세요.</p>
+          <p>검색 결과에서 ‘후보 저장<span class="nb">’을</span> 누르세요. ‘후보 검토함<span class="nb">’에서</span> 2~4건의 판본 대조(교감<span class="nb">)를</span> 진행하거나 ‘붙여 넣은 원문 비교<span class="nb">’로</span> 원문을 직접 대조하고, 대조 결과를 Markdown <span class="nb">표·</span><span class="nb">CSV·</span>JSONL로 내보낼 수 있습니다. 온라인 검색 결과는 원문 발췌 대신 출처 정보만 저장됩니다. 자세한 절차는 <a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">이본 대조·교감 안내 (영문)</a>&#8288;를 참고하세요.</p>
         </article>
         <article class="method-item">
           <h3>발췌 경계 표시(…)</h3>
-          <p>자료 제공처가 원문의 일부만 보내 온 경우, 문장이 끝난 것처럼 보여도 뒤에 내용이 더 있을 수 있어 말줄임표(<code>…</code>)로 표시합니다.</p>
+          <p>자료 제공처가 원문의 일부만 보내 온 경우, 문장이 끝난 것처럼 보여도 뒤에 내용이 더 있을 수 있어 말줄임표(<code>…</code><span class="nb">)로</span> 표시합니다.</p>
         </article>
       </div>
     </section>
+    <section class="compare-card" aria-labelledby="compare">
+      <div class="compare-copy">
+        <h2 id="compare">판본의 글자 차이 비교하기</h2>
+        <p><strong>붙여 넣은 원문 비교</strong>에 같은 구절의 원문을 2~4개 붙여 넣으세요. 첫 번째 원문을 기준으로 나머지를 한 글자씩 비교해 다른 글자를 표시하고, 차이를 표로 정리합니다.</p>
+        <ol>
+          <li><strong>붙여 넣은 원문 비교</strong>를 열고 기준으로 삼을 원문을 1번 칸에 붙여 넣으세요.</li>
+          <li>나머지 칸에 비교할 원문을 붙여 넣고 <strong>비교</strong>를 누르세요. 문장 부호와 띄어쓰기를 빼고 비교하려면 <strong><span class="nb">부호·</span>공백 무시</strong>를 선택하세요.</li>
+          <li>표시된 글자와 이문 대조표를 확인한 뒤 <strong>Markdown 내보내기</strong>나 <strong>CSV 내보내기</strong>로 저장하세요.</li>
+        </ol>
+        <p>비교 결과는 Markdown이나 CSV로 내보낼 수 있습니다. 붙여 넣은 원문은 저장하지 않습니다.</p>
+      </div>
+      <figure class="shot">
+          <picture>
+            <source media="(max-width: 640px)" srcset="../../assets/compare-ko-narrow.png" width="646" height="1252">
+            <img src="../../assets/compare-ko.png" srcset="../../assets/compare-ko.png 940w, ../../assets/compare-ko-2x.png 1880w" sizes="(min-width: 1000px) calc(95vw - 30rem), 90vw" alt="Classic Pattern Explorer에서 《老子》 2장의 두 판본을 비교한 화면. 서로 다른 글자가 원문마다 강조되어 있습니다." width="940" height="632" loading="lazy" decoding="async">
+          </picture>
+          <figcaption><span lang="lzh">《老子》</span> 2장의 왕필본(1번, 기준본<span class="nb">)과</span> 부혁본(2번<span class="nb">)을</span> 비교한 화면입니다. 붉은색은 1번에만 있는 <span lang="lzh">較</span>, 초록색은 2번에만 있는 글자입니다. 원문과 구두점 출처: 위키문헌 <a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93_(%E7%8E%8B%E5%BC%BC%E6%9C%AC)&amp;oldid=14096719">왕필본</a>, <a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93%E5%8F%A4%E6%9C%AC%E7%AF%87&amp;oldid=11135762">부혁본</a>.</figcaption>
+        </figure>
+    </section>
     <section aria-labelledby="attested-examples">
-      <h2 id="attested-examples">출처가 검증된 한문 문형 예시 (7가지 구조 사례)</h2>
+      <h2 id="attested-examples">출처가 검증된 한문 문형 예시 (7가지 <span class="nb">구조 사례</span>)</h2>
       <div class="prose-card">
-        <p>아래 예문은 모두 CPE 검증 세트(G1)에 리비전 고정 출처와 함께 수록된 실재 고전 원문입니다. 예문을 UTF-8 텍스트 파일(<code>.txt</code>)로 저장해 <a href="https://github.com/cobari/CPE-release/blob/main/patterns/mvp.toml"><code>patterns/mvp.toml</code></a>으로 직접 검색해 보고, 글자 수·제외 조건(<code>not</code>)·대안(<code>|</code>)·검색 범위(<code>@sentence</code>, <code>@clause</code>, <code>@window:N</code>) 차이를 확인해 보세요.</p>
+        <p>아래 예문은 모두 CPE 검증 세트(G1<span class="nb">)에</span> 리비전 고정 출처와 함께 수록된 실재 고전 원문입니다. 예문을 <span class="nb">UTF-8</span> 텍스트 파일(<code>.txt</code><span class="nb">)로</span> 저장해 <a href="https://github.com/cobari/CPE-release/blob/main/patterns/mvp.toml"><code>patterns/mvp.toml</code></a>으로 직접 검색해 보고, 글자 <span class="nb">수·</span>제외 조건(<code class="syntax">not</code>)·대안(<code class="syntax">|</code>)·검색 범위(<code class="syntax">@sentence</code>, <code class="syntax">@clause</code>, <code class="syntax">@window:N</code>) 차이를 확인해 보세요.</p>
         <ul>
-          <li><span class="pattern" lang="lzh">以…爲</span> 기본 용법: <span lang="lzh">狂屈聞之，以黃帝爲知言。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
-          <li><span class="pattern" lang="lzh">以…爲</span> 한 글자 A·B 구간: <span lang="lzh">用一之道，以名爲首。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E9%9F%93%E9%9D%9E%E5%AD%90%2F%E6%8F%9A%E6%AC%8A&amp;oldid=2327675" lang="lzh">《韓非子》〈揚權〉</a></li>
-          <li><span class="pattern" lang="lzh">以…爲</span> 병렬 교차 쌍(<code>@sentence</code>와 <code>@clause</code> 차이 확인): <span lang="lzh">以刑爲體，以禮爲翼，以知爲時，以德爲循。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A7%E5%AE%97%E5%B8%AB&amp;oldid=11117689" lang="lzh">《莊子》〈大宗師〉</a></li>
-          <li><span class="pattern" lang="lzh">雖…而</span> 절 경계를 넘는 양보 구문: <span lang="lzh">其辭雖參差，而諔詭可觀。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
-          <li><span class="pattern" lang="lzh">雖…而</span> 한 절 안의 주어 대조: <span lang="lzh">是故君子雖自卑而民敬尊之。」</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E8%A1%A8%E8%A8%98&amp;oldid=11117441" lang="lzh">《禮記》〈表記〉</a></li>
-          <li><span class="pattern" lang="lzh">非…不</span> 한 문장 내 다중 후보 조합: <span lang="lzh">非天子不議禮，不制度，不考文。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
-          <li><span class="pattern" lang="lzh">非…不</span> 병렬 필요조건 구문: <span lang="lzh">五十非帛不暖，七十非肉不飽。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E7%9B%A1%E5%BF%83%E4%B8%8A&amp;oldid=2637007" lang="lzh">《孟子》〈盡心上〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> 기본 용법: <span lang="lzh">狂屈聞之，以黃帝爲知言。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> 한 글자 <span class="nb">A·</span>B 구간: <span lang="lzh">用一之道，以名爲首。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E9%9F%93%E9%9D%9E%E5%AD%90%2F%E6%8F%9A%E6%AC%8A&amp;oldid=2327675" lang="lzh">《韓非子》〈揚權〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> 병렬 교차 쌍(<code class="syntax">@sentence</code>와 <code class="syntax">@clause</code> 차이 확인): <span lang="lzh">以刑爲體，以禮爲翼，以知爲時，以德爲循。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A7%E5%AE%97%E5%B8%AB&amp;oldid=11117689" lang="lzh">《莊子》〈大宗師〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> 절 경계를 넘는 양보 구문: <span lang="lzh">其辭雖參差，而諔詭可觀。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> 한 절 안의 주어 대조: <span lang="lzh">是故君子雖自卑而民敬尊之。」</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E8%A1%A8%E8%A8%98&amp;oldid=11117441" lang="lzh">《禮記》〈表記〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> 한 문장 내 다중 후보 조합: <span lang="lzh">非天子不議禮，不制度，不考文。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> 병렬 필요조건 구문: <span lang="lzh">五十非帛不暖，七十非肉不飽。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E7%9B%A1%E5%BF%83%E4%B8%8A&amp;oldid=2637007" lang="lzh">《孟子》〈盡心上〉</a></li>
         </ul>
       </div>
     </section>
@@ -177,7 +196,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
       <div class="prose-card">
         <p>아래 두 검색식으로 글자가 지정한 순서대로 나타나는 곳을 찾을 수 있습니다. 실제로 어떤 뜻으로 쓰였는지는 원문의 문맥을 살펴보세요.</p>
         <ol>
-          <li>아래 예문 두 개를 문장 부호까지 그대로 복사해 <code>.txt</code> 파일로 저장하세요. 코드는 별도 <code>.toml</code> 파일로 저장하세요. 두 파일 모두 UTF-8로 저장합니다.</li>
+          <li>아래 예문 두 개를 문장 부호까지 그대로 복사해 <code>.txt</code> 파일로 저장하세요. 코드는 별도 <code>.toml</code> 파일로 저장하세요. 두 파일 모두 <span class="nb">UTF-8</span>로 저장합니다.</li>
           <li>내 컴퓨터에서 예문을 저장한 폴더를 선택하세요. <strong>패턴 DSL</strong>에서 <strong>문형 관리</strong> → <strong>패턴 파일 열기</strong>를 눌러 <code>.toml</code> 파일을 연 다음 기본 설정으로 검색하세요.</li>
           <li>검색식을 수정했다면 패턴 파일을 저장하고 다시 열어야 변경 사항이 반영됩니다.</li>
         </ol>
@@ -196,13 +215,13 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
       <div class="method-grid">
         <article class="method-item">
           <h3>쉼표를 사이에 둔 <span class="pattern" lang="lzh">若…則</span></h3>
-          <p><span lang="lzh">若非所獻，則不敢以入於宗子之門，不敢以貴富加於父兄宗族。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E5%85%A7%E5%89%87&amp;oldid=11117410" lang="lzh">《禮記》〈內則〉</a></p>
-          <p><code>@sentence</code>로 검색하면 A에는 <code lang="lzh">非所獻，</code>처럼 쉼표까지 들어갑니다. 첫 번째 검색식의 범위를 <code>@clause</code>로 바꾸면 쉼표에서 검색 범위가 나뉘어 이 후보가 사라집니다.</p>
+          <p><span lang="lzh">若非所獻，則不敢以入於宗子之門，不敢以貴富加於父兄宗族。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E5%85%A7%E5%89%87&amp;oldid=11117410" lang="lzh">《禮記》〈內則〉</a></p>
+          <p><code class="syntax">@sentence</code>로 검색하면 A에는 <code lang="lzh">非所獻，</code>처럼 쉼표까지 들어갑니다. 첫 번째 검색식의 범위를 <code class="syntax">@clause</code>로 바꾸면 쉼표에서 검색 범위가 나뉘어 이 후보가 사라집니다.</p>
         </article>
         <article class="method-item">
           <h3>한 절 안의 <span class="pattern" lang="lzh">豈…哉</span></h3>
-          <p><span lang="lzh">予雖然，豈舍王哉？</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E5%85%AC%E5%AD%AB%E4%B8%91%E4%B8%8B&amp;oldid=8750853" lang="lzh">《孟子》〈公孫丑下〉</a></p>
-          <p><code>@clause</code>로 검색하면 A에 <code lang="lzh">舍王</code> 두 글자가 들어갑니다. 두 번째 검색식에서 A를 <code>{A:1..1}</code>로 바꿔 한 글자만 허용하면 이 후보가 사라집니다.</p>
+          <p><span lang="lzh">予雖然，豈舍王哉？</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E5%85%AC%E5%AD%AB%E4%B8%91%E4%B8%8B&amp;oldid=8750853" lang="lzh">《孟子》〈公孫丑下〉</a></p>
+          <p><code class="syntax">@clause</code>로 검색하면 A에 <code lang="lzh">舍王</code> 두 글자가 들어갑니다. 두 번째 검색식에서 A를 <code class="syntax">{A:1..1}</code>로 바꿔 한 글자만 허용하면 이 후보가 사라집니다.</p>
         </article>
       </div>
     </section>
@@ -211,35 +230,35 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
       <div class="faq-list">
         <article class="faq-item">
           <h3>온라인 자료원 검색에서 결과가 0건이거나 공백을 입력할 수 없는 이유는 무엇인가요?</h3>
-          <p>조선왕조실록(NIKH), 한국사DB, 동북아역사넷, NRICH, ITH, SAT, AKS, THDL, CSID, CanD, 규장각, SHIPS, 연희식 등 다수의 공개 검색창은 공백·따옴표·연산자가 없는 연속된 단일 어구만 허용합니다. 또한 일본 국립국회도서관(NDL)은 2자 이상 입력해야 합니다. 결과가 없더라도 전체 문헌에 해당 용례가 없다는 뜻은 아닙니다.</p>
+          <p>조선왕조실록(NIKH), 한국사DB, 동북아역사넷, NRICH, ITH, SAT, AKS, THDL, CSID, CanD, 규장각, SHIPS, 연희식 등 다수의 공개 검색창은 <span class="nb">공백·</span><span class="nb">따옴표·</span>연산자가 없는 연속된 단일 어구만 허용합니다. 또한 일본 국립국회도서관(NDL<span class="nb">)은</span> 2자 이상 입력해야 합니다. 결과가 없더라도 전체 문헌에 해당 용례가 없다는 뜻은 아닙니다.</p>
         </article>
         <article class="faq-item">
           <h3>‘가능성 높음/낮음’ 분류가 문법적 정답을 판정해 주나요?</h3>
-          <p>아닙니다. 복합 검색의 높음/낮음(문형 검색의 ‘일치’/‘검토 필요’)은 더 가까운 둘째 요소를 건너뛰었는지, 절 경계 구두점을 넘는지 같은 구조적 단서만 표시합니다. 실제 문법 해석과 인용 여부는 반드시 원문 링크를 열어 연구자가 직접 판단해야 합니다.</p>
+          <p>아닙니다. 복합 검색의 높음/낮음(문형 검색의 ‘일치’/‘검토 필요’<span class="nb">)은</span> 더 가까운 둘째 요소를 건너뛰었는지, 절 경계 구두점을 넘는지 같은 구조적 단서만 표시합니다. 실제 문법 해석과 인용 여부는 반드시 원문 링크를 열어 연구자가 직접 판단해야 합니다.</p>
         </article>
         <article class="faq-item">
-          <h3>화면 언어를 바꾸면 한문 원문의 번체자·간체자·이체자가 바뀌나요?</h3>
-          <p>바뀌지 않습니다. 한국어·일본어·중국어 간체·중국어 번체·베트남어·영어 전환은 UI 메뉴와 안내 문구만 바꾸며 원문 글자를 절대 변환하지 않습니다.</p>
+          <h3>화면 언어를 바꾸면 한문 원문의 <span class="nb">번체자·</span><span class="nb">간체자·</span>이체자가 바뀌나요?</h3>
+          <p>바뀌지 않습니다. <span class="nb">한국어·</span><span class="nb">일본어·</span>중국어 <span class="nb">간체·</span>중국어 <span class="nb">번체·</span><span class="nb">베트남어·</span>영어 전환은 UI 메뉴와 안내 문구만 바꾸며 원문 글자를 절대 변환하지 않습니다.</p>
         </article>
         <article class="faq-item">
           <h3>내 폴더에 넣은 .docx나 .pdf 파일이 읽히지 않는 이유는 무엇인가요?</h3>
-          <p>내 컴퓨터의 텍스트 폴더는 UTF-8 일반 텍스트(.txt, .md)와 CPE 자료 가져오기로 저장한 .texts.jsonl 파일만 직접 읽습니다. 현토(懸吐)를 단 한문 원문 .docx 파일은 데스크톱 앱의 검색 소스에서 워드 문서 가져오기를 사용하면 원본 .docx를 바꾸지 않고 .texts.jsonl로 변환할 수 있습니다. 그 밖의 워드 문서, 한글(HWP), PDF 파일은 해당 프로그램에서 UTF-8 .txt로 저장한 뒤 불러오세요.</p>
+          <p>내 컴퓨터의 텍스트 폴더는 <span class="nb">UTF-8</span> 일반 텍스트(.txt, .md<span class="nb">)와</span> CPE 자료 가져오기로 저장한 .texts.jsonl 파일만 직접 읽습니다. 현토(懸吐<span class="nb">)를</span> 단 한문 원문 .docx 파일은 데스크톱 앱의 검색 소스에서 워드 문서 가져오기를 사용하면 원본 .docx를 바꾸지 않고 .texts.jsonl로 변환할 수 있습니다. 그 밖의 워드 문서, 한글(HWP), PDF 파일은 해당 프로그램에서 <span class="nb">UTF-8</span> .txt로 저장한 뒤 불러오세요.</p>
         </article>
         <article class="faq-item">
           <h3>검색 결과와 연구 메모를 파일로 내보낼 수 있나요?</h3>
-          <p>네. 화면 상단의 내보내기(CSV/JSONL 파일과 검색 조건·출처가 기록된 별도 .meta.json 파일), 명령줄 도구(cpe match), 후보 검토함의 JSONL 내보내기를 통해 확인한 결과와 메모를 저장할 수 있습니다.</p>
+          <p>네. 화면 상단의 내보내기(CSV/JSONL 파일과 검색 <span class="nb">조건·</span>출처가 기록된 별도 .meta.json 파일), 명령줄 도구(cpe match), 후보 검토함의 JSONL 내보내기를 통해 확인한 결과와 메모를 저장할 수 있습니다.</p>
         </article>
         <article class="faq-item">
-          <h3>한 자리에 여러 글자나 표현을 함께 찾으려면 어떻게 하나요?</h3>
-          <p>문형을 직접 구성하는 도구(패턴 DSL)에서 한 칸에 들어갈 여러 대안은 <code>|</code> 기호로 구분합니다. 살펴볼 구절에 맞게 사이 글자 수와 검색 범위를 설정한 뒤, 원문에서 실제로 일치한 형태를 확인하세요.</p>
+          <h3>한 자리에 여러 글자나 표현을 함께 <span class="nb">찾으려면 어떻게</span> 하나요?</h3>
+          <p>문형을 직접 구성하는 도구(패턴 DSL<span class="nb">)에서</span> 한 칸에 들어갈 여러 대안은 <code class="syntax">|</code> 기호로 구분합니다. 살펴볼 구절에 맞게 사이 글자 수와 검색 범위를 설정한 뒤, 원문에서 실제로 일치한 형태를 확인하세요.</p>
         </article>
         <article class="faq-item">
           <h3>한 구절에서 후보가 여러 개 나오는 이유는 무엇인가요?</h3>
-          <p>고정 글자가 놓인 위치 조합이 여러 가지일 수 있기 때문입니다. 위 《禮記》의 〈中庸〉 예문에서 첫 번째 <span lang="lzh">不</span>와 뒤에 나오는 <span lang="lzh">不</span>를 비교해 보세요. 앞뒤 문맥을 읽고 남길 후보를 고르면 됩니다.</p>
+          <p>고정 글자가 놓인 위치 조합이 여러 가지일 수 있기 때문입니다. 위 《禮記<span class="nb">》의</span> 〈中庸〉 예문에서 첫 번째 <span lang="lzh">不</span>와 뒤에 나오는 <span lang="lzh">不</span>를 비교해 보세요. 앞뒤 문맥을 읽고 남길 후보를 고르면 됩니다.</p>
         </article>
         <article class="faq-item">
           <h3>@sentence 대신 @clause를 언제 쓰고, ‘검토 필요’ 아래의 classification_unreviewed는 무슨 뜻인가요?</h3>
-          <p>병렬 구문에서 절을 넘나드는 교차 일치를 줄이고 한 절(구두점 사이) 안에서만 찾으려면 <code>@clause</code>를 쓰고, 절 경계를 넘는 구문까지 한 문장 안에서 함께 살피려면 <code>@sentence</code>를 사용하세요. ‘<strong>검토 필요</strong>’ 아래의 <code>classification_unreviewed</code>는 대안(<code>|</code>), 비포착 간격(<code>{..N}</code>), 제외 조건, 3요소 이상 등 단순 2요소 형식이 아닌 패턴에 대해 자동 분류 기준이 아직 검토되지 않았음을 표시할 뿐, 후보의 가능성이 낮다는 판정이 아닙니다.</p>
+          <p>병렬 구문에서 절을 넘나드는 교차 일치를 줄이고 한 절(구두점 사이) 안에서만 찾으려면 <code class="syntax">@clause</code>를 쓰고, 절 경계를 넘는 구문까지 한 문장 안에서 함께 살피려면 <code class="syntax">@sentence</code>를 사용하세요. ‘<strong>검토 필요</strong>’ 아래의 <code>classification_unreviewed</code>는 대안(<code class="syntax">|</code>), 비포착 간격(<code class="syntax">{..N}</code>), 제외 조건, 3요소 이상 등 단순 2요소 형식이 아닌 패턴에 대해 자동 분류 기준이 아직 검토되지 않았음을 표시할 뿐, 후보의 가능성이 낮다는 판정이 아닙니다.</p>
         </article>
       </div>
     </section>
@@ -257,7 +276,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
   </main>
   <footer class="site-foot">
     <p>버전 5.0(태그 v5.0). MIT 라이선스. 연결하는 기관이나 데이터베이스와 관계없는 개인 프로젝트입니다. 데이터베이스의 원문 묶음, 현대 번역, API 원본 응답은 들어 있지 않습니다.</p>
-    <p>GitHub의 소스와 릴리스 · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
+    <p>GitHub의 소스와 릴리스&nbsp;· <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">의견과 요청 보내기 (Google Forms)</a></p>
   </footer>
 </body>

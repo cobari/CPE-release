@@ -30,13 +30,13 @@
   <meta property="og:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
+  <meta property="og:image:alt" content="Classic Pattern Explorer 檢索結果（繁體中文介面），《莊子》原文中的以和爲已醒目標示。">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="文言文句型・古漢語虛詞免費檢索 (CBETA・NDL)｜CPE">
   <meta name="twitter:description" content="免費古漢語與文言文句型（句式）、虛詞檢索與校勘工具，支援本機資料夾及 CBETA、DocuSky、NDL OCR、ITKC、居延漢簡、木簡庫等 26 個漢文資料庫。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png">
-  <meta name="twitter:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Classic Pattern Explorer","description":"免費古漢語與文言文句型（句式）、虛詞檢索與校勘工具，支援本機資料夾及 CBETA、DocuSky、NDL OCR、ITKC、居延漢簡、木簡庫等 26 個漢文資料庫。","url":"https://cobari.github.io/CPE-release/zh-hant/","softwareVersion":"5.0","applicationCategory":"EducationalApplication","operatingSystem":"Windows, macOS, Linux","isAccessibleForFree":true,"license":"https://github.com/cobari/CPE-release/blob/main/LICENSE","inLanguage":"zh-Hant","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/cobari/CPE-release/releases/download/v5.0/cpe-gui.exe","releaseNotes":"https://github.com/cobari/CPE-release/releases/tag/v5.0","codeRepository":"https://github.com/cobari/CPE-release","sameAs":["https://github.com/cobari/CPE-release"],"screenshot":"https://cobari.github.io/CPE-release/assets/interface-preview-zh-hant.png","image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-20","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"}}</script>
+  <meta name="twitter:image:alt" content="Classic Pattern Explorer 檢索結果（繁體中文介面），《莊子》原文中的以和爲已醒目標示。">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Classic Pattern Explorer","description":"免費古漢語與文言文句型（句式）、虛詞檢索與校勘工具，支援本機資料夾及 CBETA、DocuSky、NDL OCR、ITKC、居延漢簡、木簡庫等 26 個漢文資料庫。","url":"https://cobari.github.io/CPE-release/zh-hant/","softwareVersion":"5.0","applicationCategory":"EducationalApplication","operatingSystem":"Windows, macOS, Linux","isAccessibleForFree":true,"license":"https://github.com/cobari/CPE-release/blob/main/LICENSE","inLanguage":"zh-Hant","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/cobari/CPE-release/releases/download/v5.0/cpe-gui.exe","releaseNotes":"https://github.com/cobari/CPE-release/releases/tag/v5.0","codeRepository":"https://github.com/cobari/CPE-release","sameAs":["https://github.com/cobari/CPE-release"],"screenshot":"https://cobari.github.io/CPE-release/assets/interface-preview-zh-hant.png","image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-26","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/zh-hant/","inLanguage":"zh-Hant","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"}}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png">
@@ -70,7 +70,7 @@
   <main id="main">
     <section class="hero">
       <div class="hero-copy">
-        <h1>從文言文原文中尋找句型（句式）與虛詞候選</h1>
+        <h1>從<wbr>文言文<wbr>原文中<wbr>尋找<wbr>句型<wbr>（句式）與<wbr>虛詞<wbr>候選</h1>
         <p class="lead">Classic Pattern Explorer 是免費的古漢語與文言文數位人文輔助工具，可從漢文（Literary Sinitic）原文中尋找 <span class="pattern" lang="lzh">以…爲</span>、<span class="pattern" lang="lzh">雖…而</span> 等虛詞句型（句式）候選用例，並支援 2–4 筆版本對校（校勘）與 Markdown 匯出。研究者可在原文或摘錄中檢視前後文，並透過出處連結對照原始資料。</p>
         <a class="download-jump" href="#downloads">下載 ↓</a>
         <div class="samples">
@@ -95,13 +95,32 @@
         <p class="action-note">Windows 版內建 Rust 檢索引擎，直接執行 <code>cpe-gui.exe</code> 即可。macOS 和 Linux 可使用原始碼套件，無須安裝 Rust，首次啟動時需連網。</p>
       </div>
       <figure class="hero-preview">
-        <img src="../assets/interface-preview-zh-hant.png" srcset="../assets/interface-preview-zh-hant.png 1180w, ../assets/interface-preview-zh-hant-2x.png 2360w, ../assets/interface-preview-zh-hant-4x.png 4720w" sizes="(max-width: 640px) calc(100vw - 32px), 95vw" alt="Classic Pattern Explorer 檢索介面（繁體中文）。" width="1180" height="560" loading="eager" decoding="async">
-        <figcaption>Classic Pattern Explorer 5.0 — 繁體中文介面。</figcaption>
+        <picture>
+          <source media="(max-width: 640px)" srcset="../assets/interface-preview-zh-hant-narrow.png" width="774" height="1050">
+          <img src="../assets/interface-preview-zh-hant.png" srcset="../assets/interface-preview-zh-hant.png 1180w, ../assets/interface-preview-zh-hant-2x.png 2360w, ../assets/interface-preview-zh-hant-4x.png 4720w" sizes="(max-width: 640px) calc(100vw - 32px), 95vw" alt="Classic Pattern Explorer 檢索結果（繁體中文介面），《莊子》原文中的以和爲已醒目標示。" width="1180" height="560" loading="eager" decoding="async">
+        </picture>
+        <figcaption>在<span lang="lzh">《莊子》</span>三篇中檢索<span class="pattern" lang="lzh">以…爲</span>的結果。Classic Pattern Explorer 5.0 繁體中文介面。</figcaption>
       </figure>
     </section>
 
+    <section id="compare" class="compare-card" aria-labelledby="compare-title">
+      <div class="compare-copy">
+        <h2 id="compare-title">逐字<wbr>比對<wbr>不同<wbr>版本</h2>
+        <p>在<strong>比對貼上的文字</strong>中貼上同一段落的 2–4 個版本。CPE 以第1筆為底本，將其餘各筆與之逐字比對，標出不同的字，並將異文列成對照表。</p>
+        <p>比對結果可匯出為 Markdown 或 CSV。貼上的文字不會儲存。</p>
+        <a class="card-link" href="patterns/#compare">查看文字比對步驟</a>
+      </div>
+      <figure class="shot">
+          <picture>
+            <source media="(max-width: 640px)" srcset="../assets/compare-zh-hant-narrow.png" width="646" height="1294">
+            <img src="../assets/compare-zh-hant.png" srcset="../assets/compare-zh-hant.png 940w, ../assets/compare-zh-hant-2x.png 1880w" sizes="(min-width: 1000px) calc(95vw - 30rem), 90vw" alt="在 Classic Pattern Explorer 中比對《老子》第二章的兩個版本，不同的字已在各文本中醒目標示。" width="940" height="630" loading="lazy" decoding="async">
+          </picture>
+          <figcaption><span lang="lzh">《老子》</span>第二章王弼本（第1筆，底本）與傅奕本（第2筆）的比對結果。紅色標出僅見於第1筆的<span lang="lzh">較</span>，綠色標出僅見於第2筆的字。原文與標點來源：維基文庫<a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93_(%E7%8E%8B%E5%BC%BC%E6%9C%AC)&amp;oldid=14096719">王弼本</a>、<a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93%E5%8F%A4%E6%9C%AC%E7%AF%87&amp;oldid=11135762">傅奕本</a>。</figcaption>
+        </figure>
+    </section>
+
     <section id="get-started">
-      <h2>快速入門與首次檢索</h2>
+      <h2>快速<wbr>入門與<wbr>首次<wbr>檢索</h2>
       <div class="platforms-grid">
         <div class="platform-item">
           <h3>Windows</h3>
@@ -150,7 +169,7 @@
           <p>繁體中文、簡體中文、韓語、日語、越南語與英語。切換介面語言絕不會轉換或變更原文用字。</p>
         </div>
         <div class="method-item">
-          <h3>研究輔助工具而非語法分析器</h3>
+          <h3>研究<wbr>輔助<wbr>工具而非<wbr>語法<wbr>分析器</h3>
           <p>「組合檢索」依結構線索將候選用例分組，方便比較可能性較高與較低的結果。這項分組不等於語法判定，仍須結合前後文研讀。</p>
         </div>
       </div>
@@ -162,25 +181,25 @@
         <article class="scope-col">
           <h3>本機文字</h3>
           <div class="scope-sub">本機電腦中的全文檢索</div>
-          <p>離線檢索所選資料夾中 UTF-8 .txt、.md 檔案的全文，以及程式透過支援的匯入功能儲存的 .texts.jsonl 文字集檔案。</p>
+          <p>離線檢索所選資料夾中 <span class="nb">UTF-8</span> .txt、.md 檔案的全文，以及程式透過支援的匯入功能儲存的 .texts.jsonl 文字集檔案。</p>
           <ul>
             <li>從韓國公共資料入口網站下載國史編纂委員會、韓國古典翻譯院、韓國學中央研究院的古籍資料，儲存為可檢索的文字集檔案。</li>
             <li>Chinese Text Project（CTP/CText, ctext.org）：若 CTP 允許，單一章節可在無金鑰的情況下嘗試取得；取得整部著作的章節目錄則需自備 CTP API 金鑰，實際可用範圍均以 CTP 為準。</li>
             <li>MPIWG 稀見地方志中所選的部分章節、支援的古騰堡計畫及 NDL 資料、CBETA 與國史編纂委員會 XML 檔案。</li>
-            <li><a href="https://zenodo.org/records/1133490" target="_blank" rel="noopener noreferrer">敦煌早期禪宗寫本</a> · XML</li>
+            <li><a href="https://zenodo.org/records/1133490" target="_blank" rel="noopener noreferrer">敦煌早期禪宗寫本</a>&nbsp;· XML</li>
             <li>自行準備的純文字檔案。</li>
           </ul>
         </article>
 
         <article class="scope-col">
-          <h3>線上資料來源檢索</h3>
-          <div class="scope-sub">26 個線上來源 · 書目資訊、摘錄或檢索連結</div>
+          <h3>線上<wbr>資料<wbr>來源<wbr>檢索</h3>
+          <div class="scope-sub">26 個線上來源&nbsp;· 書目資訊、摘錄或檢索連結</div>
           <p>向支援的線上來源發送檢索詞，查閱回傳的文句或書目資訊；部分來源則改為開啟其官方檢索頁面。遵守提供方的結果筆數限制。依 5 個國家與地區分類：</p>
           <ul>
-            <li><strong>韓國（10）：</strong> 韓國古典綜合資料庫 (ITKC)、東洋古典綜合資料庫 (Cyber Seodang)、韓國史資料庫綜合檢索、朝鮮王朝實錄 · 國史編纂委員會檢索、東北亞歷史財團 東北亞歷史網檢索、NRICH 木簡釋文（韓國）、韓國學中央研究院 古文書資料館、奎章閣 · 原文檢索、韓國國立中央博物館 · 外奎章閣儀軌、NRICH · 韓國金石文。</li>
-            <li><strong>日本（7）：</strong> 日本國立國會圖書館 (NDL)、SAT 大正新脩大藏經文本資料庫、東京大學史料編纂所 SHIPS（7 個資料庫選擇）· 官方檢索、數位延喜式（日本國立歷史民俗博物館，官方瀏覽器檢索，CC BY 4.0）、CanD 中國與日本漢詩 · 書目參考、奈良文化財研究所木簡庫、琉球《歷代寶案》。</li>
-            <li><strong>中國（1）：</strong> 浙江大學 CSID · 錄文檢索。</li>
-            <li><strong>臺灣（7）：</strong> CBETA 漢文佛典、DocuSky · 佛寺志靈應故事、中央研究院臺灣史研究所 臺灣文獻全文資料庫、臺灣歷史數位圖書館 · 古契書、中央研究院居延漢簡、DILA · 佛寺志、中醫笈成 · 中醫文獻。</li>
+            <li><strong>韓國（10）：</strong> 韓國古典綜合資料庫 (ITKC)、東洋古典綜合資料庫 (Cyber Seodang)、韓國史資料庫綜合檢索、朝鮮王朝實錄&nbsp;· 國史編纂委員會檢索、東北亞歷史財團 東北亞歷史網檢索、NRICH 木簡釋文（韓國）、韓國學中央研究院 古文書資料館、奎章閣&nbsp;· 原文檢索、韓國國立中央博物館&nbsp;· 外奎章閣儀軌、NRICH&nbsp;· 韓國金石文。</li>
+            <li><strong>日本（7）：</strong> 日本國立國會圖書館 (NDL)、SAT 大正新脩大藏經文本資料庫、東京大學史料編纂所 SHIPS（7 個資料庫選擇）· 官方檢索、數位延喜式（日本國立歷史民俗博物館，官方瀏覽器檢索，CC BY 4.0）、CanD 中國與日本漢詩&nbsp;· 書目參考、奈良文化財研究所木簡庫、琉球《歷代寶案》。</li>
+            <li><strong>中國（1）：</strong> 浙江大學 CSID&nbsp;· 錄文檢索。</li>
+            <li><strong>臺灣（7）：</strong> CBETA 漢文佛典、DocuSky&nbsp;· 佛寺志靈應故事、中央研究院臺灣史研究所 臺灣文獻全文資料庫、臺灣歷史數位圖書館&nbsp;· 古契書、中央研究院居延漢簡、DILA&nbsp;· 佛寺志、中醫笈成&nbsp;· 中醫文獻。</li>
             <li><strong>越南（1）：</strong> Việt Điện 漢喃OCR語料庫。</li>
           </ul>
         </article>
@@ -191,17 +210,17 @@
       <h2>專題指南</h2>
       <div class="guide-grid">
         <article class="guide-card">
-          <h3>線上資料庫與本機匯入指南</h3>
+          <h3>線上<wbr>資料庫與<wbr>本機<wbr>匯入<wbr>指南</h3>
           <p>依地區詳述 26 個線上檢索來源的回傳範圍、單次筆數上限，以及本機純文字、XML、CTP 與地方志的匯入方式。</p>
           <a class="card-link" href="databases/">查看資料庫指南</a>
         </article>
         <article class="guide-card">
-          <h3>漢文句式檢索流程與常見問題</h3>
+          <h3>漢文句式<wbr>檢索<wbr>流程與<wbr>常見<wbr>問題</h3>
           <p>了解單項檢索、組合檢索（<span class="pattern" lang="lzh">以…爲</span>、<span class="pattern" lang="lzh">雖…而</span>、<span class="pattern" lang="lzh">非…不</span>）、模式 DSL 運算式、結構分組與常見問題解答。</p>
           <a class="card-link" href="patterns/">查看句式檢索指南</a>
         </article>
         <article class="guide-card">
-          <h3>本機 MCP 伺服器指南（20 項工具）</h3>
+          <h3>本機 MCP 伺服器<wbr>指南<wbr>（20 項<wbr>工具）</h3>
           <p>了解預設僅傳回參照與中繼資料的本機 stdio MCP 伺服器設定、逐來源明確授權與安全邊界。</p>
           <a class="card-link" href="mcp/">查看 MCP 指南</a>
         </article>
@@ -209,7 +228,7 @@
     </section>
 
     <section id="guidance" class="guidance-section" aria-labelledby="guidance-title">
-      <h2 id="guidance-title">解讀檢索結果時的注意事項</h2>
+      <h2 id="guidance-title">解讀<wbr>檢索<wbr>結果時的<wbr>注意事項</h2>
       <div class="guidance-copy">
         <p>檢索無結果並不代表該句式未曾使用。「組合檢索」依結構線索將候選用例分組，旨在輔助研讀，並不代表語法結論。</p>
         <p>引用用例前，請開啟提供的出處連結，核對完整原文與前後文。</p>
@@ -218,7 +237,7 @@
     </section>
 
     <section id="usage" class="guidance-section" aria-labelledby="usage-title">
-      <h2 id="usage-title">資料利用與使用條件</h2>
+      <h2 id="usage-title">資料<wbr>利用與<wbr>使用<wbr>條件</h2>
       <div class="guidance-copy">
         <p>線上檢索僅在提供方查詢限制內取得有限摘錄或書目記錄，不執行全庫下載或全文抓取。線上檢索可核對的範圍取決於各來源回傳的摘錄與資料資訊，單次結果數也有上限。</p>
         <p>MPIWG 方志每次預覽最多讀取所選卷目的 50 個來源單元，可將支援的部分儲存為本機可檢索文字。這些單元並不對應紙本書籍的頁碼；不提供整部語料庫的線上檢索。</p>
@@ -228,7 +247,7 @@
   </main>
   <footer class="site-foot">
     <p>版本 5.0（標籤 v5.0）。MIT 授權條款。本專案為獨立個人專案，與所連線的各學術機構或資料庫均無隸屬關係。各資料庫原文語料、現代譯文及 API 原始回應均不隨軟體套件散布。</p>
-    <p>GitHub 上的原始碼與發布 · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
+    <p>GitHub 上的原始碼與發布&nbsp;· <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">提供意見與建議（Google 表單）</a></p>
   </footer>
 </body>

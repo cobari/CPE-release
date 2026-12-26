@@ -30,13 +30,13 @@
   <meta property="og:image" content="https://cobari.github.io/CPE-release/assets/og-image-ja.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
+  <meta property="og:image:alt" content="Classic Pattern Explorerの検索結果（日本語インターフェース）。『荘子』の本文で以と爲が強調表示されています。">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="漢文 文型・原文検索（無料・NDL OCR・SAT・CBETA）| CPE">
   <meta name="twitter:description" content="漢文の原文・白文から文型候補を無料で一括検索。NDL OCR・NDL次世代デジタルライブラリー・SAT・CBETA・ITKCなど26資料源と手元フォルダに対応。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ja.png">
-  <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Classic Pattern Explorer","description":"漢文の原文・白文から文型候補を無料で一括検索。NDL OCR・NDL次世代デジタルライブラリー・SAT・CBETA・ITKCなど26資料源と手元フォルダに対応。","url":"https://cobari.github.io/CPE-release/ja/","softwareVersion":"5.0","applicationCategory":"EducationalApplication","operatingSystem":"Windows, macOS, Linux","isAccessibleForFree":true,"license":"https://github.com/cobari/CPE-release/blob/main/LICENSE","inLanguage":"ja","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/cobari/CPE-release/releases/download/v5.0/cpe-gui.exe","releaseNotes":"https://github.com/cobari/CPE-release/releases/tag/v5.0","codeRepository":"https://github.com/cobari/CPE-release","sameAs":["https://github.com/cobari/CPE-release"],"screenshot":"https://cobari.github.io/CPE-release/assets/interface-preview-ja.png","image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-20","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"}}</script>
+  <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索結果（日本語インターフェース）。『荘子』の本文で以と爲が強調表示されています。">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Classic Pattern Explorer","description":"漢文の原文・白文から文型候補を無料で一括検索。NDL OCR・NDL次世代デジタルライブラリー・SAT・CBETA・ITKCなど26資料源と手元フォルダに対応。","url":"https://cobari.github.io/CPE-release/ja/","softwareVersion":"5.0","applicationCategory":"EducationalApplication","operatingSystem":"Windows, macOS, Linux","isAccessibleForFree":true,"license":"https://github.com/cobari/CPE-release/blob/main/LICENSE","inLanguage":"ja","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"downloadUrl":"https://github.com/cobari/CPE-release/releases/download/v5.0/cpe-gui.exe","releaseNotes":"https://github.com/cobari/CPE-release/releases/tag/v5.0","codeRepository":"https://github.com/cobari/CPE-release","sameAs":["https://github.com/cobari/CPE-release"],"screenshot":"https://cobari.github.io/CPE-release/assets/interface-preview-ja.png","image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-26","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/ja/","inLanguage":"ja","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"}}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png">
@@ -95,9 +95,28 @@
         <p class="action-note">Windows では <code>cpe-gui.exe</code> を起動します。Windows 版には Rust 検索エンジンが含まれています。macOS と Linux では Rust のインストールは不要です。初回起動時はインターネット接続が必要です。</p>
       </div>
       <figure class="hero-preview">
-        <img src="../assets/interface-preview-ja.png" srcset="../assets/interface-preview-ja.png 1180w, ../assets/interface-preview-ja-2x.png 2360w, ../assets/interface-preview-ja-4x.png 4720w" sizes="(max-width: 640px) calc(100vw - 32px), 95vw" alt="Classic Pattern Explorerの検索画面（日本語インターフェース）。" width="1180" height="560" loading="eager" decoding="async">
-        <figcaption>Classic Pattern Explorer 5.0 — 日本語インターフェース。</figcaption>
+        <picture>
+          <source media="(max-width: 640px)" srcset="../assets/interface-preview-ja-narrow.png" width="774" height="1050">
+          <img src="../assets/interface-preview-ja.png" srcset="../assets/interface-preview-ja.png 1180w, ../assets/interface-preview-ja-2x.png 2360w, ../assets/interface-preview-ja-4x.png 4720w" sizes="(max-width: 640px) calc(100vw - 32px), 95vw" alt="Classic Pattern Explorerの検索結果（日本語インターフェース）。『荘子』の本文で以と爲が強調表示されています。" width="1180" height="560" loading="eager" decoding="async">
+        </picture>
+        <figcaption><span lang="lzh">《莊子》</span>の3篇で<span class="pattern" lang="lzh">以…爲</span>を検索した結果。Classic Pattern Explorer 5.0 日本語画面。</figcaption>
       </figure>
+    </section>
+
+    <section id="compare" class="compare-card" aria-labelledby="compare-title">
+      <div class="compare-copy">
+        <h2 id="compare-title">異本の文字の違いを比較する</h2>
+        <p><strong>貼り付けた本文を比較</strong>に、同じ箇所の本文を2〜4件貼り付けます。1件目を基準に残りを1文字ずつ比較し、異なる文字に印を付けて、相違を一覧表にまとめます。</p>
+        <p>比較結果は Markdown または CSV で書き出せます。貼り付けた本文は保存されません。</p>
+        <a class="card-link" href="patterns/#compare">本文を比較する手順を見る</a>
+      </div>
+      <figure class="shot">
+          <picture>
+            <source media="(max-width: 640px)" srcset="../assets/compare-ja-narrow.png" width="646" height="1294">
+            <img src="../assets/compare-ja.png" srcset="../assets/compare-ja.png 940w, ../assets/compare-ja-2x.png 1880w" sizes="(min-width: 1000px) calc(95vw - 30rem), 90vw" alt="Classic Pattern Explorerで『老子』第2章の二つの本文を比較した画面。異なる文字が強調表示されています。" width="940" height="637" loading="lazy" decoding="async">
+          </picture>
+          <figcaption><span lang="lzh">《老子》</span>第2章の王弼本（1件目、基準本）と傅奕本（2件目）を比較した画面です。赤は1件目だけにある<span lang="lzh">較</span>、緑は2件目だけにある文字を示します。本文と句読点の出典：ウィキソース <a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93_(%E7%8E%8B%E5%BC%BC%E6%9C%AC)&amp;oldid=14096719">王弼本</a>、<a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93%E5%8F%A4%E6%9C%AC%E7%AF%87&amp;oldid=11135762">傅奕本</a>。</figcaption>
+        </figure>
     </section>
 
     <section id="get-started">
@@ -162,25 +181,25 @@
         <article class="scope-col">
           <h3>手元のテキスト</h3>
           <div class="scope-sub">手元のパソコンにあるテキスト全文</div>
-          <p>選択したフォルダー内の UTF-8 .txt・.md ファイルと、公的機関の原文を変換して保存した .texts.jsonl 形式のまとめファイル。各ファイルの全文をオフラインで検索します。</p>
+          <p>選択したフォルダー内の <span class="nb">UTF-8</span> .txt・.md ファイルと、公的機関の原文を変換して保存した .texts.jsonl 形式のまとめファイル。各ファイルの全文をオフラインで検索します。</p>
           <ul>
             <li>韓国の公共データポータルが提供する国史編纂委員会・韓国古典翻訳院・韓国学中央研究院の原典資料をダウンロードし、検索可能なまとめファイルとして保存します。</li>
             <li>Chinese Text Project（CTP/CText, ctext.org）：単一の章はキーなしで取得を試せます。作品全体の章一覧には各自の CTP API キーが必要で、利用可能範囲は CTP の定めに従います。</li>
             <li>MPIWG の希少な地方志から選んだ一部、対応しているプロジェクト・グーテンベルクおよび NDL 資料、CBETA や国史編纂委員会の XML ファイルも取り込めます。</li>
-            <li><a href="https://zenodo.org/records/1133490" target="_blank" rel="noopener noreferrer">敦煌の初期禅宗写本</a> · XML</li>
+            <li><a href="https://zenodo.org/records/1133490" target="_blank" rel="noopener noreferrer">敦煌の初期禅宗写本</a>&nbsp;· XML</li>
             <li>自分で用意したプレーンテキストファイル。</li>
           </ul>
         </article>
 
         <article class="scope-col">
           <h3>オンライン資料検索</h3>
-          <div class="scope-sub">オンライン資料源26件 · 書誌情報、抜粋、検索リンク</div>
+          <div class="scope-sub">オンライン資料源26件&nbsp;· 書誌情報、抜粋、検索リンク</div>
           <p>資料源にキーワードを送り、提供されたテキストや書誌情報を確認します。接続先によっては公式検索画面を開きます。提供元の件数制限に従います。5つの地域別に整理されています。</p>
           <ul>
-            <li><strong>韓国（10）：</strong> 韓国古典総合DB (ITKC)、東洋古典総合DB (サイバー書堂)、韓国史データベース（国史編纂委員会）、朝鮮王朝実録・国史編纂委員会検索、東北アジア歴史財団 東北アジア歴史ネット検索、NRICH 木簡（韓国）、韓国学中央研究院 古文書資料館、奎章閣 · 原文検索、韓国国立中央博物館 · 外奎章閣儀軌、NRICH · 韓国の金石文。</li>
-            <li><strong>日本（7）：</strong> 国立国会図書館 (NDL OCR・NDL次世代デジタルライブラリー)、SAT大正新脩大藏經テキストデータベース、東京大学史料編纂所 SHIPS（7データベース選択）· 公式検索、デジタル延喜式（国立歴史民俗博物館）· 公式検索（CC BY 4.0）、CanD 中国・日本漢詩 · 書誌参照、奈良文化財研究所 木簡庫、歴代宝案 · 琉球。</li>
-            <li><strong>中国（1）：</strong> 浙江大学中国歴代墓誌DB · 録文検索。</li>
-            <li><strong>台湾（7）：</strong> CBETA 漢文大蔵経、DocuSky · 佛寺志靈應故事、中央研究院台湾史研究所 台湾文献全文データベース、台湾歴史デジタル図書館 · 古契書、中央研究院 居延漢簡、DILA · 中国の仏教寺院誌、中醫笈成 · 中国医学文献。</li>
+            <li><strong>韓国（10）：</strong> 韓国古典総合DB (ITKC)、東洋古典総合DB (サイバー書堂)、韓国史データベース（国史編纂委員会）、朝鮮王朝実録・国史編纂委員会検索、東北アジア歴史財団 東北アジア歴史ネット検索、NRICH 木簡（韓国）、韓国学中央研究院 古文書資料館、奎章閣&nbsp;· 原文検索、韓国国立中央博物館&nbsp;· 外奎章閣儀軌、NRICH&nbsp;· 韓国の金石文。</li>
+            <li><strong>日本（7）：</strong> 国立国会図書館 (NDL OCR・NDL次世代デジタルライブラリー)、SAT大正新脩大藏經テキストデータベース、東京大学史料編纂所 SHIPS（7データベース選択）· 公式検索、デジタル延喜式（国立歴史民俗博物館）· 公式検索（CC BY 4.0）、CanD 中国・日本漢詩&nbsp;· 書誌参照、奈良文化財研究所 木簡庫、歴代宝案&nbsp;· 琉球。</li>
+            <li><strong>中国（1）：</strong> 浙江大学中国歴代墓誌DB&nbsp;· 録文検索。</li>
+            <li><strong>台湾（7）：</strong> CBETA 漢文大蔵経、DocuSky&nbsp;· 佛寺志靈應故事、中央研究院台湾史研究所 台湾文献全文データベース、台湾歴史デジタル図書館&nbsp;· 古契書、中央研究院 居延漢簡、DILA&nbsp;· 中国の仏教寺院誌、中醫笈成&nbsp;· 中国医学文献。</li>
             <li><strong>ベトナム（1）：</strong> Việt Điện 漢喃OCRコーパス。</li>
           </ul>
         </article>
@@ -202,7 +221,7 @@
         </article>
         <article class="guide-card">
           <h3>ローカル MCP サーバーガイド（20ツール）</h3>
-          <p>参照・メタデータのみを既定とし、資料源ごとの --allow-source-text 指定で扱うローカル stdio MCP サーバーの設定手順を紹介します。</p>
+          <p>参照・メタデータのみを既定とし、資料源ごとの <code class="syntax">--allow-source-text</code> 指定で扱うローカル stdio MCP サーバーの設定手順を紹介します。</p>
           <a class="card-link" href="mcp/">MCP ガイドを見る</a>
         </article>
       </div>
@@ -228,7 +247,7 @@
   </main>
   <footer class="site-foot">
     <p>バージョン 5.0（タグ v5.0）。MIT ライセンス。連携先の機関やデータベースとは関係のない個人の独立プロジェクトです。データベースの本文コーパス、現代語訳、API の生の応答は含まれていません。</p>
-    <p>GitHub のソースとリリース · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
+    <p>GitHub のソースとリリース&nbsp;· <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">ご意見・ご要望を送る（Google フォーム）</a></p>
   </footer>
 </body>

@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="以…爲・雖…而・非…不などの文型検索、パターンDSL、2〜4件の候補対照・校勘とMarkdown出力、出典付き用例とFAQを案内します。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-ja.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文の文型検索手順とよくある質問","description":"以…爲・雖…而・非…不などの文型検索、パターンDSL、2〜4件の候補対照・校勘とMarkdown出力、出典付き用例とFAQを案内します。","url":"https://cobari.github.io/CPE-release/ja/patterns/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-21","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/patterns/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文の文型検索手順とよくある質問","description":"以…爲・雖…而・非…不などの文型検索、パターンDSL、2〜4件の候補対照・校勘とMarkdown出力、出典付き用例とFAQを案内します。","url":"https://cobari.github.io/CPE-release/ja/patterns/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-26","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概要","item":"https://cobari.github.io/CPE-release/ja/"},{"@type":"ListItem","position":2,"name":"文型検索・FAQ","item":"https://cobari.github.io/CPE-release/ja/patterns/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"オンライン資料源で結果が0件になる、または空白を入力できないのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"実録・韓国史DB・NAHF・NRICH・ITH・SAT・AKS・THDL・CSID・CanD・奎章閣・SHIPS・デジタル延喜式など多くの公開検索画面は、空白・引用符・演算子を含まない連続した1語句のみを受け付けます。また NDL は2文字以上が必要です。0件であってもコーパス全体に存在しないことを意味しません。"}},{"@type":"Question","name":"「可能性が高い／低い」という分類は文法的な正解を意味しますか？","acceptedAnswer":{"@type":"Answer","text":"いいえ。複合検索の分類（パターンDSLの「一致」／「要確認」）は、より近い第2要素を飛び越えているか、句読点をまたいでいるかなどの構造的な手がかりを示すだけで、文法判断を確定しません。必ず出典リンクから原文全体を確認してください。"}},{"@type":"Question","name":"表示言語を切り替えると漢文原文の文字（旧字体・簡体字など）は変換されますか？","acceptedAnswer":{"@type":"Answer","text":"変換されません。日本語・韓国語・簡体字中国語・繁体字中国語・ベトナム語・英語の切り替えはUI表示のみを対象とし、原文の文字や句読点を変更しません。"}},{"@type":"Question","name":"フォルダーに入れた .docx や .pdf ファイルが読み込まれません。","acceptedAnswer":{"@type":"Answer","text":"ローカル検索が直接読み込むのは UTF-8 プレーンテキスト（.txt, .md）と変換済み .texts.jsonl のみです。懸吐（ハント）付きの漢文原文を入力した .docx ファイルは、デスクトップアプリの「検索ソース」にある Word 文書の取り込みで、元の .docx を変更せずに .texts.jsonl へ変換できます。その他の Word 文書や HWP・PDF は UTF-8 の .txt 形式で保存してから追加してください。"}},{"@type":"Question","name":"検索結果やメモを引用・分析用に書き出せますか？","acceptedAnswer":{"@type":"Answer","text":"はい。GUI のエクスポート（CSV/JSONL と .meta.json 来歴ファイル）、CLI（cpe match）、候補ノートの JSONL エクスポートが利用できます。"}},{"@type":"Question","name":"一つの要素で複数の形を検索するには？","acceptedAnswer":{"@type":"Answer","text":"ローカルのパターン DSL ビルダーでは、一つの要素に指定する候補を | で区切ります。調べたい箇所に合わせてスロットの文字数と検索範囲を設定し、原文で実際に一致した形を確認してください。"}},{"@type":"Question","name":"一つの抜粋から候補が複数見つかるのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"固定文字の位置の組み合わせが複数見つかる場合があります。上の〈中庸〉の例では、最初の不と後に続く不を比べてください。前後の文脈を読み、残す候補を判断してください。"}},{"@type":"Question","name":"@sentence と @clause の使い分けと、「要確認」に表示される classification_unreviewed の意味は？","acceptedAnswer":{"@type":"Answer","text":"並列句での交差一致を抑え、読点などの節境界をまたがない範囲に絞りたい場合は @clause を、節境界をまたぐ構文も含めて一文全体から探したい場合は @sentence を使います。「要確認」に表示される classification_unreviewed は、選択（|）・非取得間隔（{..N}）・除外指定・3要素以上など単純な2要素対以外のパターンについて自動分類基準が未点検であることを示す表示であり、候補の妥当性が低いという判定ではありません。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -78,14 +78,14 @@
       <h1>漢文の文型検索手順<span class="pattern-group"><span class="pattern-unit">（<span class="pattern" lang="lzh">以…爲</span>・</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>）</span></span>と FAQ</h1>
       <p class="lead">ローカル全文検索とオンライン抜粋検索を組み合わせて文型の候補を収集し、A・B の文脈と構造的な手がかりを確認しながら原文の字体を変えずに検討できます。</p>
       <p class="meta-note">パターンDSLでは、まず語を入力します。<strong>検索条件</strong>で検索範囲と除外文字を指定し、<strong>文型の管理</strong>でパターンを保存したりファイルを開いたりできます。式は<strong>パターンのプレビュー</strong>で確認します。</p>
-      <nav class="jump-nav" aria-label="このページの目次"><a href="#search-modes">3つの検索モード</a><a href="#dsl-example">パターンDSL の記述例（.toml・ビルダー）</a><a href="#evidence">証拠の検討と原文保持の原則</a><a href="#attested-examples">G1の用例7件</a><a href="#custom-patterns">検索式を2つ作って試す</a><a href="#questions">よくある質問（FAQ）</a></nav>
+      <nav class="jump-nav" aria-label="このページの目次"><a href="#search-modes">3つの検索モード</a><a href="#dsl-example">パターンDSL の記述例（.toml・ビルダー）</a><a href="#evidence">証拠の検討と原文保持の原則</a><a href="#compare">異本の文字の違いを比較する</a><a href="#attested-examples">G1の用例7件</a><a href="#custom-patterns">検索式を2つ作って試す</a><a href="#questions">よくある質問（FAQ）</a></nav>
     </section>
     <section>
       <h2 id="search-modes">3つの検索モード</h2>
       <div class="steps-grid">
         <article class="step-item">
           <h3>1. 単一検索</h3>
-          <p>単語や語句を検索します。ローカルフォルダーでは <code>AND</code>、<code>OR</code>、<code>NOT</code>、完全一致 <code>"語句"</code>、近接距離 <code>NEAR/n</code> が使えます。オンライン検索は各資料源の構文に従います。</p>
+          <p>単語や語句を検索します。ローカルフォルダーでは <code class="syntax">AND</code>、<code class="syntax">OR</code>、<code class="syntax">NOT</code>、完全一致 <code class="syntax">"語句"</code>、近接距離 <code class="syntax">NEAR/n</code> が使えます。オンライン検索は各資料源の構文に従います。</p>
         </article>
         <article class="step-item">
           <h3>2. 複合検索</h3>
@@ -93,7 +93,7 @@
         </article>
         <article class="step-item">
           <h3>3. パターンDSL（ローカル専用）</h3>
-          <p>v5.0 では選択語（<code>|</code>）、文字間隔の上下限、除外文字、文／節／文字窓の境界を画面上で組み立てるほか、UTF-8 の <code>.toml</code> パターン定義を読み込めます。</p>
+          <p>v5.0 では選択語（<code class="syntax">|</code>）、文字間隔の上下限、除外文字、文／節／文字窓の境界を画面上で組み立てるほか、<span class="nb">UTF-8</span> の <code>.toml</code> パターン定義を読み込めます。</p>
         </article>
       </div>
     </section>
@@ -117,12 +117,12 @@ id = &quot;fei-bu&quot;
 expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
 </code></pre>
         <ul>
-          <li><code>{A:1..20}</code> は1〜20文字を名前付きスロット <code>A</code> として取得します。必要に応じて <code>{A:1..20 not 是}</code> のように除外文字を指定します。</li>
-          <li><code>{..3}</code> は取得なしの最大3文字間隔を表します（ビルダーで空欄または <code>0</code> にすると隣接一致）。</li>
-          <li><code>@sentence</code>・<code>@clause</code>・<code>@window:N</code> で境界を指定します。単純2要素以外のパターンは <strong>要確認</strong>（<code>classification_unreviewed</code>）に表示されます。</li>
+          <li><code class="syntax">{A:1..20}</code> は1〜20文字を名前付きスロット <code class="syntax">A</code> として取得します。必要に応じて <code class="syntax">{A:1..20 not 是}</code> のように除外文字を指定します。</li>
+          <li><code class="syntax">{..3}</code> は取得なしの最大3文字間隔を表します（ビルダーで空欄または <code class="syntax">0</code> にすると隣接一致）。</li>
+          <li><code class="syntax">@sentence</code>・<code class="syntax">@clause</code>・<code class="syntax">@window:N</code> で境界を指定します。単純2要素以外のパターンは <strong>要確認</strong>（<code>classification_unreviewed</code>）に表示されます。</li>
         </ul>
         <h3 id="dsl-recipes">パターンDSLの実用レシピ（選択・除外・非取得間隔・文字窓）</h3>
-        <p>選択 <code>(爲|為)</code>、スロット除外 <code>not</code>、非取得間隔 <code>{..3}</code>、文字窓指定 <code>@window:40</code> を組み合わせた <code>.toml</code> パターン例です。</p>
+        <p>選択 <code class="syntax">(爲|為)</code>、スロット除外 <code class="syntax">not</code>、非取得間隔 <code class="syntax">{..3}</code>、文字窓指定 <code class="syntax">@window:40</code> を組み合わせた <code>.toml</code> パターン例です。</p>
         <button type="button" class="copy-code" hidden data-success="コピーしました" data-fallback="選択してコピーしてください">コードをコピー</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="dsl-recipes"><code>schema = 1
 
@@ -149,7 +149,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
       <div class="method-grid">
         <article class="method-item">
           <h3>候補ノートと校勘（異文対照）</h3>
-          <p>結果カードを「候補ノート」へ保存し、2〜4件の異文対照・校勘を行えます。「貼り付けた原文を比較」から直接対照することもでき、対照表を Markdown・CSV・JSONL で書き出せます（オンライン検索結果は出典情報のみ保存されます）。詳細は<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異本対照・校勘手順（英語）</a>を参照してください。</p>
+          <p>結果カードを「候補ノート」へ保存し、2〜4件の異文対照・校勘を行えます。「貼り付けた本文を比較」から直接対照することもでき、対照表を Markdown・CSV・JSONL で書き出せます（オンライン検索結果は出典情報のみ保存されます）。詳細は<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異本対照・校勘手順（英語）</a>を参照してください。</p>
         </article>
         <article class="method-item">
           <h3>切り詰め境界の省略記号（…）</h3>
@@ -157,18 +157,37 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
         </article>
       </div>
     </section>
+    <section class="compare-card" aria-labelledby="compare">
+      <div class="compare-copy">
+        <h2 id="compare">異本の文字の違いを比較する</h2>
+        <p><strong>貼り付けた本文を比較</strong>に、同じ箇所の本文を2〜4件貼り付けます。1件目を基準に残りを1文字ずつ比較し、異なる文字に印を付けて、相違を一覧表にまとめます。</p>
+        <ol>
+          <li><strong>貼り付けた本文を比較</strong>を開き、基準にする本文を1件目の欄に貼り付けます。</li>
+          <li>残りの欄に比較する本文を貼り付け、<strong>比較</strong>を押します。句読点と空白を除いて比較する場合は、<strong>句読点・空白を無視</strong>を選びます。</li>
+          <li>印の付いた文字と相違一覧を確認し、<strong>Markdown 書き出し</strong>または<strong>CSV 書き出し</strong>で保存します。</li>
+        </ol>
+        <p>比較結果は Markdown または CSV で書き出せます。貼り付けた本文は保存されません。</p>
+      </div>
+      <figure class="shot">
+          <picture>
+            <source media="(max-width: 640px)" srcset="../../assets/compare-ja-narrow.png" width="646" height="1294">
+            <img src="../../assets/compare-ja.png" srcset="../../assets/compare-ja.png 940w, ../../assets/compare-ja-2x.png 1880w" sizes="(min-width: 1000px) calc(95vw - 30rem), 90vw" alt="Classic Pattern Explorerで『老子』第2章の二つの本文を比較した画面。異なる文字が強調表示されています。" width="940" height="637" loading="lazy" decoding="async">
+          </picture>
+          <figcaption><span lang="lzh">《老子》</span>第2章の王弼本（1件目、基準本）と傅奕本（2件目）を比較した画面です。赤は1件目だけにある<span lang="lzh">較</span>、緑は2件目だけにある文字を示します。本文と句読点の出典：ウィキソース <a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93_(%E7%8E%8B%E5%BC%BC%E6%9C%AC)&amp;oldid=14096719">王弼本</a>、<a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93%E5%8F%A4%E6%9C%AC%E7%AF%87&amp;oldid=11135762">傅奕本</a>。</figcaption>
+        </figure>
+    </section>
     <section aria-labelledby="attested-examples">
       <h2 id="attested-examples">出典付きの検証済み漢文用例（7種の構造例）</h2>
       <div class="prose-card">
-        <p>以下の用例はいずれも CPE の G1 検証セットでリビジョン固定済みの公開典籍原文です。UTF-8 の <code>.txt</code> ファイルに保存し、<a href="https://github.com/cobari/CPE-release/blob/main/patterns/mvp.toml"><code>patterns/mvp.toml</code></a> で文字数・除外条件（<code>not</code>）・選択（<code>|</code>）・範囲（<code>@sentence</code> / <code>@clause</code> / <code>@window:N</code>）の違いを確認できます。</p>
+        <p>以下の用例はいずれも CPE の G1 検証セットでリビジョン固定済みの公開典籍原文です。<span class="nb">UTF-8</span> の <code>.txt</code> ファイルに保存し、<a href="https://github.com/cobari/CPE-release/blob/main/patterns/mvp.toml"><code>patterns/mvp.toml</code></a> で文字数・除外条件（<code class="syntax">not</code>）・選択（<code class="syntax">|</code>）・範囲（<code class="syntax">@sentence</code> / <code class="syntax">@clause</code> / <code class="syntax">@window:N</code>）の違いを確認できます。</p>
         <ul>
-          <li><span class="pattern" lang="lzh">以…爲</span> 基本用法：<span lang="lzh">狂屈聞之，以黃帝爲知言。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
-          <li><span class="pattern" lang="lzh">以…爲</span> 1文字スロット：<span lang="lzh">用一之道，以名爲首。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E9%9F%93%E9%9D%9E%E5%AD%90%2F%E6%8F%9A%E6%AC%8A&amp;oldid=2327675" lang="lzh">《韓非子》〈揚權〉</a></li>
-          <li><span class="pattern" lang="lzh">以…爲</span> 並列交差ペア（<code>@sentence</code> と <code>@clause</code> の対照）：<span lang="lzh">以刑爲體，以禮爲翼，以知爲時，以德爲循。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A7%E5%AE%97%E5%B8%AB&amp;oldid=11117689" lang="lzh">《莊子》〈大宗師〉</a></li>
-          <li><span class="pattern" lang="lzh">雖…而</span> 節境界をまたぐ譲歩：<span lang="lzh">其辭雖參差，而諔詭可觀。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
-          <li><span class="pattern" lang="lzh">雖…而</span> 同一節内の主語対比：<span lang="lzh">是故君子雖自卑而民敬尊之。」</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E8%A1%A8%E8%A8%98&amp;oldid=11117441" lang="lzh">《禮記》〈表記〉</a></li>
-          <li><span class="pattern" lang="lzh">非…不</span> 複数候補の組合せ：<span lang="lzh">非天子不議禮，不制度，不考文。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
-          <li><span class="pattern" lang="lzh">非…不</span> 並列必要条件：<span lang="lzh">五十非帛不暖，七十非肉不飽。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E7%9B%A1%E5%BF%83%E4%B8%8A&amp;oldid=2637007" lang="lzh">《孟子》〈盡心上〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> 基本用法：<span lang="lzh">狂屈聞之，以黃帝爲知言。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> 1文字スロット：<span lang="lzh">用一之道，以名爲首。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E9%9F%93%E9%9D%9E%E5%AD%90%2F%E6%8F%9A%E6%AC%8A&amp;oldid=2327675" lang="lzh">《韓非子》〈揚權〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> 並列交差ペア（<code class="syntax">@sentence</code> と <code class="syntax">@clause</code> の対照）：<span lang="lzh">以刑爲體，以禮爲翼，以知爲時，以德爲循。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A7%E5%AE%97%E5%B8%AB&amp;oldid=11117689" lang="lzh">《莊子》〈大宗師〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> 節境界をまたぐ譲歩：<span lang="lzh">其辭雖參差，而諔詭可觀。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> 同一節内の主語対比：<span lang="lzh">是故君子雖自卑而民敬尊之。」</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E8%A1%A8%E8%A8%98&amp;oldid=11117441" lang="lzh">《禮記》〈表記〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> 複数候補の組合せ：<span lang="lzh">非天子不議禮，不制度，不考文。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> 並列必要条件：<span lang="lzh">五十非帛不暖，七十非肉不飽。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E7%9B%A1%E5%BF%83%E4%B8%8A&amp;oldid=2637007" lang="lzh">《孟子》〈盡心上〉</a></li>
         </ul>
       </div>
     </section>
@@ -177,7 +196,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
       <div class="prose-card">
         <p>次の2つの検索式で、指定した順に文字が現れる箇所を探せます。どう読むかは、原文の前後を確認して判断してください。</p>
         <ol>
-          <li>下の用例2件を句読点も含めて <code>.txt</code> ファイルに保存し、コードは別の <code>.toml</code> ファイルに保存します。どちらも UTF-8 を使います。</li>
+          <li>下の用例2件を句読点も含めて <code>.txt</code> ファイルに保存し、コードは別の <code>.toml</code> ファイルに保存します。どちらも <span class="nb">UTF-8</span> を使います。</li>
           <li>用例を保存したローカルフォルダーを選びます。<strong>パターンDSL</strong>で<strong>文型の管理</strong> → <strong>パターンファイルを開く</strong>の順に選び、<code>.toml</code> ファイルを開き、初期設定で検索します。</li>
           <li>式を変更したら、パターンファイルを保存してから開き直し、もう一度検索してください。</li>
         </ol>
@@ -196,13 +215,13 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
       <div class="method-grid">
         <article class="method-item">
           <h3>読点をまたぐ<span class="pattern" lang="lzh">若…則</span></h3>
-          <p><span lang="lzh">若非所獻，則不敢以入於宗子之門，不敢以貴富加於父兄宗族。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E5%85%A7%E5%89%87&amp;oldid=11117410" lang="lzh">《禮記》〈內則〉</a></p>
-          <p><code>@sentence</code> では、A に読点を含む <code lang="lzh">非所獻，</code> が入ります。1つ目の式の範囲を <code>@clause</code> に変えると、読点で検索範囲が区切られ、この候補は表示されません。</p>
+          <p><span lang="lzh">若非所獻，則不敢以入於宗子之門，不敢以貴富加於父兄宗族。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E5%85%A7%E5%89%87&amp;oldid=11117410" lang="lzh">《禮記》〈內則〉</a></p>
+          <p><code class="syntax">@sentence</code> では、A に読点を含む <code lang="lzh">非所獻，</code> が入ります。1つ目の式の範囲を <code class="syntax">@clause</code> に変えると、読点で検索範囲が区切られ、この候補は表示されません。</p>
         </article>
         <article class="method-item">
           <h3>同じ節にある<span class="pattern" lang="lzh">豈…哉</span></h3>
-          <p><span lang="lzh">予雖然，豈舍王哉？</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E5%85%AC%E5%AD%AB%E4%B8%91%E4%B8%8B&amp;oldid=8750853" lang="lzh">《孟子》〈公孫丑下〉</a></p>
-          <p><code>@clause</code> では、A に <code lang="lzh">舍王</code> の2文字が入ります。2つ目の式で A を <code>{A:1..1}</code> に変えて1文字に限定すると、この候補は表示されません。</p>
+          <p><span lang="lzh">予雖然，豈舍王哉？</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E5%85%AC%E5%AD%AB%E4%B8%91%E4%B8%8B&amp;oldid=8750853" lang="lzh">《孟子》〈公孫丑下〉</a></p>
+          <p><code class="syntax">@clause</code> では、A に <code lang="lzh">舍王</code> の2文字が入ります。2つ目の式で A を <code class="syntax">{A:1..1}</code> に変えて1文字に限定すると、この候補は表示されません。</p>
         </article>
       </div>
     </section>
@@ -223,7 +242,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
         </article>
         <article class="faq-item">
           <h3>フォルダーに入れた .docx や .pdf ファイルが読み込まれません。</h3>
-          <p>ローカル検索が直接読み込むのは UTF-8 プレーンテキスト（.txt, .md）と変換済み .texts.jsonl のみです。懸吐（ハント）付きの漢文原文を入力した .docx ファイルは、デスクトップアプリの「検索ソース」にある Word 文書の取り込みで、元の .docx を変更せずに .texts.jsonl へ変換できます。その他の Word 文書や HWP・PDF は UTF-8 の .txt 形式で保存してから追加してください。</p>
+          <p>ローカル検索が直接読み込むのは <span class="nb">UTF-8</span> プレーンテキスト（.txt, .md）と変換済み .texts.jsonl のみです。懸吐（ハント）付きの漢文原文を入力した .docx ファイルは、デスクトップアプリの「検索ソース」にある Word 文書の取り込みで、元の .docx を変更せずに .texts.jsonl へ変換できます。その他の Word 文書や HWP・PDF は <span class="nb">UTF-8</span> の .txt 形式で保存してから追加してください。</p>
         </article>
         <article class="faq-item">
           <h3>検索結果やメモを引用・分析用に書き出せますか？</h3>
@@ -231,7 +250,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
         </article>
         <article class="faq-item">
           <h3>一つの要素で複数の形を検索するには？</h3>
-          <p>ローカルのパターン DSL ビルダーでは、一つの要素に指定する候補を <code>|</code> で区切ります。調べたい箇所に合わせてスロットの文字数と検索範囲を設定し、原文で実際に一致した形を確認してください。</p>
+          <p>ローカルのパターン DSL ビルダーでは、一つの要素に指定する候補を <code class="syntax">|</code> で区切ります。調べたい箇所に合わせてスロットの文字数と検索範囲を設定し、原文で実際に一致した形を確認してください。</p>
         </article>
         <article class="faq-item">
           <h3>一つの抜粋から候補が複数見つかるのはなぜですか？</h3>
@@ -239,7 +258,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
         </article>
         <article class="faq-item">
           <h3>@sentence と @clause の使い分けと、「要確認」に表示される classification_unreviewed の意味は？</h3>
-          <p>並列句での交差一致を抑え、読点などの節境界をまたがない範囲に絞りたい場合は <code>@clause</code> を、節境界をまたぐ構文も含めて一文全体から探したい場合は <code>@sentence</code> を使います。「<strong>要確認</strong>」に表示される <code>classification_unreviewed</code> は、選択（<code>|</code>）・非取得間隔（<code>{..N}</code>）・除外指定・3要素以上など単純な2要素対以外のパターンについて自動分類基準が未点検であることを示す表示であり、候補の妥当性が低いという判定ではありません。</p>
+          <p>並列句での交差一致を抑え、読点などの節境界をまたがない範囲に絞りたい場合は <code class="syntax">@clause</code> を、節境界をまたぐ構文も含めて一文全体から探したい場合は <code class="syntax">@sentence</code> を使います。「<strong>要確認</strong>」に表示される <code>classification_unreviewed</code> は、選択（<code class="syntax">|</code>）・非取得間隔（<code class="syntax">{..N}</code>）・除外指定・3要素以上など単純な2要素対以外のパターンについて自動分類基準が未点検であることを示す表示であり、候補の妥当性が低いという判定ではありません。</p>
         </article>
       </div>
     </section>
@@ -257,7 +276,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
   </main>
   <footer class="site-foot">
     <p>バージョン 5.0（タグ v5.0）。MIT ライセンス。連携先の機関やデータベースとは関係のない個人の独立プロジェクトです。データベースの本文コーパス、現代語訳、API の生の応答は含まれていません。</p>
-    <p>GitHub のソースとリリース · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
+    <p>GitHub のソースとリリース&nbsp;· <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">ご意見・ご要望を送る（Google フォーム）</a></p>
   </footer>
 </body>

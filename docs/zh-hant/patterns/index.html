@@ -35,7 +35,7 @@
   <meta name="twitter:description" content="運用單項檢索、組合檢索與模式 DSL 定位古漢語虛詞句型（句式），支援 2–4 筆候選版本對校（校勘）、異體字比對與 Markdown 匯出。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文（文言文）句式檢索流程與常見問題","description":"運用單項檢索、組合檢索與模式 DSL 定位古漢語虛詞句型（句式），支援 2–4 筆候選版本對校（校勘）、異體字比對與 Markdown 匯出。","url":"https://cobari.github.io/CPE-release/zh-hant/patterns/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-21","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/patterns/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文（文言文）句式檢索流程與常見問題","description":"運用單項檢索、組合檢索與模式 DSL 定位古漢語虛詞句型（句式），支援 2–4 筆候選版本對校（校勘）、異體字比對與 Markdown 匯出。","url":"https://cobari.github.io/CPE-release/zh-hant/patterns/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-26","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概覽","item":"https://cobari.github.io/CPE-release/zh-hant/"},{"@type":"ListItem","position":2,"name":"句式檢索與FAQ","item":"https://cobari.github.io/CPE-release/zh-hant/patterns/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"為何部分線上資料庫回傳 0 筆結果或拒絕包含空白的檢索詞？","acceptedAnswer":{"@type":"Answer","text":"實錄、韓國史資料庫、NAHF、NRICH、ITH、SAT、AKS、THDL、CSID、CanD、奎章閣、SHIPS、數位延喜式等公開檢索入口僅接受不含空白、引號或運算子的連續詞語；NDL 則要求至少 2 個字元。無結果僅表示目前回傳片段未命中，不能證明全庫無此用例。"}},{"@type":"Question","name":"「可能性較高／較低」分組是否代表程式給出了語法判斷？","acceptedAnswer":{"@type":"Answer","text":"不是。組合檢索的分組（以及模式 DSL 中的「已比對」／「待確認」）僅依據是否跳過較近的第二要素或是否跨越分句標點等結構線索排序，不能替代研究者的原文研讀與語法判斷。"}},{"@type":"Question","name":"切換介面語言會改變原文的繁簡字體或異體字嗎？","acceptedAnswer":{"@type":"Answer","text":"不會。在繁體中文、簡體中文、韓語、日語、越南語與英語之間切換僅改變軟體介面文字，絕不改寫或轉換原文用字與標點。"}},{"@type":"Question","name":"本機資料夾中的 .docx 或 .pdf 檔案為何無法讀取？","acceptedAnswer":{"@type":"Answer","text":"本機資料庫僅直接掃描 UTF-8 純文字（.txt、.md）以及程式匯入產生的 .texts.jsonl 檔案。對於您自行輸入的帶懸吐（韓文吐）原文 .docx 檔案，可在桌面應用程式的「檢索來源」中選擇匯入 Word 文件，將其轉換為 .texts.jsonl 而不會變更原始 .docx。其他 Word、HWP 或 PDF 文件請先另存為 UTF-8 純文字（.txt）。"}},{"@type":"Question","name":"能否匯出檢索結果與研讀記錄用於論文引用或分析？","acceptedAnswer":{"@type":"Answer","text":"可以。桌面端匯出功能（CSV/JSONL 及 .meta.json 來源中繼資料）、命令列（cpe match）及審閱筆記皆支援匯出目前結果與筆記。"}},{"@type":"Question","name":"如何檢索同一元素的多種寫法？","acceptedAnswer":{"@type":"Answer","text":"在本機句型 DSL 建構器中，同一元素的備選寫法以 | 分隔。依研究段落設定槽位長度和檢索範圍，再到原文確認實際比對到的寫法。"}},{"@type":"Question","name":"為什麼同一段文字會出現多個候選結果？","acceptedAnswer":{"@type":"Answer","text":"固定字可能形成多組位置組合。以上面的〈中庸〉例句為例，對照第一個「不」和後面幾個「不」，再根據上下文決定保留哪個候選。"}},{"@type":"Question","name":"何時應使用 @clause 而非 @sentence？「待確認」中的 classification_unreviewed 代表什麼？","acceptedAnswer":{"@type":"Answer","text":"若希望將比對限制在同一分句內、不跨越逗號等分句標點（例如避免並列句中的交叉配對），請使用 @clause；若需在同一整句內允許跨分句比對，則使用 @sentence。「待確認」下的 classification_unreviewed 表示該模式結構（如備選項 |、非擷取間隔 {..N}、排除條件或三要素以上）超出了已審閱的單純二元對結構線索範圍，僅代表自動分組尚未經過審閱，並不表示候選用例可能性較低。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -75,30 +75,30 @@
       </ol>
     </nav>
     <section class="sub-hero">
-      <h1>文言文句型（句式）與古漢語虛詞檢索 <span class="pattern-group"><span class="pattern-unit">（<span class="pattern" lang="lzh">以…爲</span>、</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>）</span></span>與 FAQ</h1>
+      <h1>文言文<wbr>句型<wbr>（句式）與<wbr>古漢語<wbr>虛詞<wbr>檢索 <span class="pattern-group"><span class="pattern-unit">（<span class="pattern" lang="lzh">以…爲</span>、</span><span class="pattern-unit"><span class="pattern" lang="lzh">雖…而</span>）</span></span>與 FAQ</h1>
       <p class="lead">結合本機全文檢索與線上資料庫摘錄定位文言文與古漢語虛詞句型（句式）候選用例，檢視 A/B 欄位與結構線索，並在「審閱筆記」中完成版本對校（校勘）。</p>
       <p class="meta-note">使用模式 DSL 時，請先輸入詞語。在<strong>檢索條件</strong>中設定檢索範圍及排除字，在<strong>管理句式</strong>中儲存模式或開啟檔案，在<strong>模式預覽</strong>中核對運算式。</p>
-      <nav class="jump-nav" aria-label="本頁目錄"><a href="#search-modes">三種檢索模式</a><a href="#dsl-example">模式 DSL 寫法範例（.toml 與視覺建構器）</a><a href="#evidence">證據核驗與原文保護原則</a><a href="#attested-examples">G1 例句 7 則</a><a href="#custom-patterns">試用兩個自訂檢索式</a><a href="#questions">常見問題解答（FAQ）</a></nav>
+      <nav class="jump-nav" aria-label="本頁目錄"><a href="#search-modes">三種檢索模式</a><a href="#dsl-example">模式 DSL 寫法範例（.toml 與視覺建構器）</a><a href="#evidence">證據核驗與原文保護原則</a><a href="#compare">逐字比對不同版本</a><a href="#attested-examples">G1 例句 7 則</a><a href="#custom-patterns">試用兩個自訂檢索式</a><a href="#questions">常見問題解答（FAQ）</a></nav>
     </section>
     <section>
       <h2 id="search-modes">三種檢索模式</h2>
       <div class="steps-grid">
         <article class="step-item">
           <h3>1. 單項檢索</h3>
-          <p>尋找詞語或片語。本機資料夾支援布林運算子 <code>AND</code>、<code>OR</code>、<code>NOT</code>、精確片語 <code>"phrase"</code> 與字距 <code>NEAR/n</code>；線上來源則依各自介面規則運作。</p>
+          <p>尋找詞語或片語。本機資料夾支援布林運算子 <code class="syntax">AND</code>、<code class="syntax">OR</code>、<code class="syntax">NOT</code>、精確片語 <code class="syntax">"phrase"</code> 與字距 <code class="syntax">NEAR/n</code>；線上來源則依各自介面規則運作。</p>
         </article>
         <article class="step-item">
           <h3>2. 組合檢索</h3>
           <p>輸入第一與第二要素（如 <span class="pattern" lang="lzh">以</span> 與 <span class="pattern" lang="lzh">爲</span>、<span class="pattern" lang="lzh">雖</span> 與 <span class="pattern" lang="lzh">而</span>）尋找依序共現句段，可用 ⇄ 互換順序，並檢視間隔欄 <strong>A</strong> 與後文欄 <strong>B</strong>。</p>
         </article>
         <article class="step-item">
-          <h3>3. 模式 DSL（本機）</h3>
-          <p>v5.0 可在介面中直接組合詞框（支援 <code>|</code> 備選字）、字距上下限、排除字與句／分句／字窗邊界，或載入 UTF-8 <code>.toml</code> 模式檔案。</p>
+          <h3>3. 模式 DSL<wbr>（本機）</h3>
+          <p>v5.0 可在介面中直接組合詞框（支援 <code class="syntax">|</code> 備選字）、字距上下限、排除字與句／分句／字窗邊界，或載入 <span class="nb">UTF-8</span> <code>.toml</code> 模式檔案。</p>
         </article>
       </div>
     </section>
     <section>
-      <h2 id="dsl-example">模式 DSL 寫法範例（.toml 與視覺建構器）</h2>
+      <h2 id="dsl-example">模式 DSL 寫法<wbr>範例<wbr>（.toml 與<wbr>視覺<wbr>建構器）</h2>
       <div class="prose-card">
         <p>可在模式檔案中為 <span class="pattern" lang="lzh">以…爲</span>、<span class="pattern" lang="lzh">雖…而</span>、<span class="pattern" lang="lzh">非…不</span> 等構式設定槽位長度與邊界條件：</p>
         <button type="button" class="copy-code" hidden data-success="已複製" data-fallback="請手動選取並複製">複製程式碼</button>
@@ -117,12 +117,12 @@ id = &quot;fei-bu&quot;
 expr = &quot;非 {A:1..20} 不 {B:1..20} @sentence&quot;
 </code></pre>
         <ul>
-          <li><code>{A:1..20}</code> 擷取 1 至 20 個字元存入命名槽位 <code>A</code>；需要時可用 <code>{A:1..20 not 是}</code> 排除特定字元。</li>
-          <li><code>{..3}</code> 表示最多 3 字的非擷取間隔（在視覺建構器中留空或填 <code>0</code> 表示緊鄰比對）。</li>
-          <li><code>@sentence</code>、<code>@clause</code>、<code>@window:N</code> 指定比對邊界；非單純二元對結構會歸入 <strong>待確認</strong>（<code>classification_unreviewed</code>）。</li>
+          <li><code class="syntax">{A:1..20}</code> 擷取 1 至 20 個字元存入命名槽位 <code class="syntax">A</code>；需要時可用 <code class="syntax">{A:1..20 not 是}</code> 排除特定字元。</li>
+          <li><code class="syntax">{..3}</code> 表示最多 3 字的非擷取間隔（在視覺建構器中留空或填 <code class="syntax">0</code> 表示緊鄰比對）。</li>
+          <li><code class="syntax">@sentence</code>、<code class="syntax">@clause</code>、<code class="syntax">@window:N</code> 指定比對邊界；非單純二元對結構會歸入 <strong>待確認</strong>（<code>classification_unreviewed</code>）。</li>
         </ul>
-        <h3 id="dsl-recipes">模式 DSL 實用範例（備選、排除、非擷取間隔、字窗範圍）</h3>
-        <p>以下 <code>.toml</code> 範例示範備選寫法 <code>(爲|為)</code>、槽位排除 <code>not</code>、非擷取間隔 <code>{..3}</code> 與字元視窗 <code>@window:40</code> 的組合用法：</p>
+        <h3 id="dsl-recipes">模式 DSL 實用<wbr>範例<wbr>（備選、<wbr>排除、<wbr>非擷取間隔、<wbr>字窗範圍）</h3>
+        <p>以下 <code>.toml</code> 範例示範備選寫法 <code class="syntax">(爲|為)</code>、槽位排除 <code class="syntax">not</code>、非擷取間隔 <code class="syntax">{..3}</code> 與字元視窗 <code class="syntax">@window:40</code> 的組合用法：</p>
         <button type="button" class="copy-code" hidden data-success="已複製" data-fallback="請手動選取並複製">複製程式碼</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="dsl-recipes"><code>schema = 1
 
@@ -145,39 +145,58 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
       </div>
     </section>
     <section>
-      <h2 id="evidence">證據核驗與原文保護原則</h2>
+      <h2 id="evidence">證據<wbr>核驗與<wbr>原文<wbr>保護<wbr>原則</h2>
       <div class="method-grid">
         <article class="method-item">
-          <h3>審閱筆記與版本對校（校勘）</h3>
-          <p>可將候選存入「審閱筆記」進行 2–4 筆版本對校（校勘）與異體字比對，或透過「比較貼上的原文」直接對校，並將校勘對校表匯出為 Markdown、CSV 或 JSONL（線上檢索結果僅儲存出處資訊，不含原文摘錄）。詳情見<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異本對校與校勘流程（英文）</a>。</p>
+          <h3>審閱<wbr>筆記與<wbr>版本對校<wbr>（校勘）</h3>
+          <p>可將候選存入「審閱筆記」進行 2–4 筆版本對校（校勘）與異體字比對，或透過「比對貼上的文字」直接對校，並將校勘對校表匯出為 Markdown、CSV 或 JSONL（線上檢索結果僅儲存出處資訊，不含原文摘錄）。詳情見<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異本對校與校勘流程（英文）</a>。</p>
         </article>
         <article class="method-item">
-          <h3>截斷邊界省略號（…）</h3>
+          <h3>截斷<wbr>邊界<wbr>省略號<wbr>（…）</h3>
           <p>當線上摘錄於提供方字數邊界處截斷時，即使位於句號之後亦會附加 <code>…</code>，避免誤認為完整句段。</p>
         </article>
       </div>
     </section>
+    <section class="compare-card" aria-labelledby="compare">
+      <div class="compare-copy">
+        <h2 id="compare">逐字<wbr>比對<wbr>不同<wbr>版本</h2>
+        <p>在<strong>比對貼上的文字</strong>中貼上同一段落的 2–4 個版本。CPE 以第1筆為底本，將其餘各筆與之逐字比對，標出不同的字，並將異文列成對照表。</p>
+        <ol>
+          <li>開啟<strong>比對貼上的文字</strong>，將作為底本的文字貼到第1筆。</li>
+          <li>將其他版本貼到其餘輸入框，然後按<strong>比對</strong>。如不需要比對標點和空白，請選取<strong>忽略標點與空白</strong>。</li>
+          <li>查看標出的字和異文對照表，再用<strong>匯出 Markdown</strong>或<strong>匯出 CSV</strong>儲存。</li>
+        </ol>
+        <p>比對結果可匯出為 Markdown 或 CSV。貼上的文字不會儲存。</p>
+      </div>
+      <figure class="shot">
+          <picture>
+            <source media="(max-width: 640px)" srcset="../../assets/compare-zh-hant-narrow.png" width="646" height="1294">
+            <img src="../../assets/compare-zh-hant.png" srcset="../../assets/compare-zh-hant.png 940w, ../../assets/compare-zh-hant-2x.png 1880w" sizes="(min-width: 1000px) calc(95vw - 30rem), 90vw" alt="在 Classic Pattern Explorer 中比對《老子》第二章的兩個版本，不同的字已在各文本中醒目標示。" width="940" height="630" loading="lazy" decoding="async">
+          </picture>
+          <figcaption><span lang="lzh">《老子》</span>第二章王弼本（第1筆，底本）與傅奕本（第2筆）的比對結果。紅色標出僅見於第1筆的<span lang="lzh">較</span>，綠色標出僅見於第2筆的字。原文與標點來源：維基文庫<a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93_(%E7%8E%8B%E5%BC%BC%E6%9C%AC)&amp;oldid=14096719">王弼本</a>、<a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93%E5%8F%A4%E6%9C%AC%E7%AF%87&amp;oldid=11135762">傅奕本</a>。</figcaption>
+        </figure>
+    </section>
     <section aria-labelledby="attested-examples">
-      <h2 id="attested-examples">附固定版本出處的古漢語虛詞句型用例（7 種結構示例）</h2>
+      <h2 id="attested-examples">附<wbr>固定<wbr>版本<wbr>出處的<wbr>古漢語<wbr>虛詞<wbr>句型用例<wbr>（7 種<wbr>結構<wbr>示例）</h2>
       <div class="prose-card">
-        <p>以下例句均取自 CPE 的 G1 核驗集並附固定修訂版本連結。可將任一例句另存為 UTF-8 <code>.txt</code> 檔案，搭配 <a href="https://github.com/cobari/CPE-release/blob/main/patterns/mvp.toml"><code>patterns/mvp.toml</code></a> 測試詞槽長度、排除條件（<code>not</code>）、備選寫法（<code>|</code>）及邊界（<code>@sentence</code>、<code>@clause</code>、<code>@window:N</code>）效果。</p>
+        <p>以下例句均取自 CPE 的 G1 核驗集並附固定修訂版本連結。可將任一例句另存為 <span class="nb">UTF-8</span> <code>.txt</code> 檔案，搭配 <a href="https://github.com/cobari/CPE-release/blob/main/patterns/mvp.toml"><code>patterns/mvp.toml</code></a> 測試詞槽長度、排除條件（<code class="syntax">not</code>）、備選寫法（<code class="syntax">|</code>）及邊界（<code class="syntax">@sentence</code>、<code class="syntax">@clause</code>、<code class="syntax">@window:N</code>）效果。</p>
         <ul>
-          <li><span class="pattern" lang="lzh">以…爲</span> 基本用法：<span lang="lzh">狂屈聞之，以黃帝爲知言。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
-          <li><span class="pattern" lang="lzh">以…爲</span> 單字槽位：<span lang="lzh">用一之道，以名爲首。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E9%9F%93%E9%9D%9E%E5%AD%90%2F%E6%8F%9A%E6%AC%8A&amp;oldid=2327675" lang="lzh">《韓非子》〈揚權〉</a></li>
-          <li><span class="pattern" lang="lzh">以…爲</span> 並列交叉配對（對比 <code>@sentence</code> 與 <code>@clause</code>）：<span lang="lzh">以刑爲體，以禮爲翼，以知爲時，以德爲循。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A7%E5%AE%97%E5%B8%AB&amp;oldid=11117689" lang="lzh">《莊子》〈大宗師〉</a></li>
-          <li><span class="pattern" lang="lzh">雖…而</span> 跨分句讓步：<span lang="lzh">其辭雖參差，而諔詭可觀。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
-          <li><span class="pattern" lang="lzh">雖…而</span> 單分句內主語對比：<span lang="lzh">是故君子雖自卑而民敬尊之。」</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E8%A1%A8%E8%A8%98&amp;oldid=11117441" lang="lzh">《禮記》〈表記〉</a></li>
-          <li><span class="pattern" lang="lzh">非…不</span> 同句多重候選組合：<span lang="lzh">非天子不議禮，不制度，不考文。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
-          <li><span class="pattern" lang="lzh">非…不</span> 並列必要條件：<span lang="lzh">五十非帛不暖，七十非肉不飽。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E7%9B%A1%E5%BF%83%E4%B8%8A&amp;oldid=2637007" lang="lzh">《孟子》〈盡心上〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> 基本用法：<span lang="lzh">狂屈聞之，以黃帝爲知言。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E7%9F%A5%E5%8C%97%E9%81%8A&amp;oldid=11117710" lang="lzh">《莊子》〈知北遊〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> 單字槽位：<span lang="lzh">用一之道，以名爲首。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E9%9F%93%E9%9D%9E%E5%AD%90%2F%E6%8F%9A%E6%AC%8A&amp;oldid=2327675" lang="lzh">《韓非子》〈揚權〉</a></li>
+          <li><span class="pattern" lang="lzh">以…爲</span> 並列交叉配對（對比 <code class="syntax">@sentence</code> 與 <code class="syntax">@clause</code>）：<span lang="lzh">以刑爲體，以禮爲翼，以知爲時，以德爲循。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A7%E5%AE%97%E5%B8%AB&amp;oldid=11117689" lang="lzh">《莊子》〈大宗師〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> 跨分句讓步：<span lang="lzh">其辭雖參差，而諔詭可觀。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E8%8E%8A%E5%AD%90%2F%E5%A4%A9%E4%B8%8B&amp;oldid=11117721" lang="lzh">《莊子》〈天下〉</a></li>
+          <li><span class="pattern" lang="lzh">雖…而</span> 單分句內主語對比：<span lang="lzh">是故君子雖自卑而民敬尊之。」</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E8%A1%A8%E8%A8%98&amp;oldid=11117441" lang="lzh">《禮記》〈表記〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> 同句多重候選組合：<span lang="lzh">非天子不議禮，不制度，不考文。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E4%B8%AD%E5%BA%B8&amp;oldid=11117440" lang="lzh">《禮記》〈中庸〉</a></li>
+          <li><span class="pattern" lang="lzh">非…不</span> 並列必要條件：<span lang="lzh">五十非帛不暖，七十非肉不飽。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E7%9B%A1%E5%BF%83%E4%B8%8A&amp;oldid=2637007" lang="lzh">《孟子》〈盡心上〉</a></li>
         </ul>
       </div>
     </section>
     <section aria-labelledby="custom-patterns">
-      <h2 id="custom-patterns">試用兩個自訂檢索式</h2>
+      <h2 id="custom-patterns">試用<wbr>兩個<wbr>自訂<wbr>檢索式</h2>
       <div class="prose-card">
         <p>這兩個檢索式可找出文字依指定順序出現的位置。實際含義請依原文的上下文判斷。</p>
         <ol>
-          <li>將下方兩個例句連同標點儲存為 <code>.txt</code> 檔案，另將程式碼儲存為 <code>.toml</code> 檔案。兩個檔案都使用 UTF-8 編碼。</li>
+          <li>將下方兩個例句連同標點儲存為 <code>.txt</code> 檔案，另將程式碼儲存為 <code>.toml</code> 檔案。兩個檔案都使用 <span class="nb">UTF-8</span> 編碼。</li>
           <li>選取存放例句的本機資料夾。在<strong>模式 DSL</strong> 中依序選取<strong>管理句式</strong> → <strong>開啟模式檔案</strong>，開啟 <code>.toml</code> 檔案後以預設設定檢索。</li>
           <li>修改檢索式後，請儲存並重新開啟模式檔案，再次檢索。</li>
         </ol>
@@ -196,56 +215,56 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
       <div class="method-grid">
         <article class="method-item">
           <h3>跨逗號檢索<span class="pattern" lang="lzh">若…則</span></h3>
-          <p><span lang="lzh">若非所獻，則不敢以入於宗子之門，不敢以貴富加於父兄宗族。</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E5%85%A7%E5%89%87&amp;oldid=11117410" lang="lzh">《禮記》〈內則〉</a></p>
-          <p>使用 <code>@sentence</code> 時，詞槽 A 中的 <code lang="lzh">非所獻，</code> 包含逗號。將第一個檢索式的範圍改為 <code>@clause</code> 後，逗號會將兩個字分隔在不同的分句中，這個候選項就不會出現。</p>
+          <p><span lang="lzh">若非所獻，則不敢以入於宗子之門，不敢以貴富加於父兄宗族。</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E7%A6%AE%E8%A8%98%2F%E5%85%A7%E5%89%87&amp;oldid=11117410" lang="lzh">《禮記》〈內則〉</a></p>
+          <p>使用 <code class="syntax">@sentence</code> 時，詞槽 A 中的 <code lang="lzh">非所獻，</code> 包含逗號。將第一個檢索式的範圍改為 <code class="syntax">@clause</code> 後，逗號會將兩個字分隔在不同的分句中，這個候選項就不會出現。</p>
         </article>
         <article class="method-item">
-          <h3>在同一分句中檢索<span class="pattern" lang="lzh">豈…哉</span></h3>
-          <p><span lang="lzh">予雖然，豈舍王哉？</span> — <a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E5%85%AC%E5%AD%AB%E4%B8%91%E4%B8%8B&amp;oldid=8750853" lang="lzh">《孟子》〈公孫丑下〉</a></p>
-          <p>使用 <code>@clause</code> 時，詞槽 A 中有 <code lang="lzh">舍王</code> 兩個字。將第二個檢索式中的 A 改為 <code>{A:1..1}</code>，只允許一個字，這個候選項就不會出現。</p>
+          <h3>在<wbr>同一分句中<wbr>檢索<span class="pattern" lang="lzh">豈…哉</span></h3>
+          <p><span lang="lzh">予雖然，豈舍王哉？</span> —&nbsp;<a href="https://zh.wikisource.org/w/index.php?title=%E5%AD%9F%E5%AD%90%2F%E5%85%AC%E5%AD%AB%E4%B8%91%E4%B8%8B&amp;oldid=8750853" lang="lzh">《孟子》〈公孫丑下〉</a></p>
+          <p>使用 <code class="syntax">@clause</code> 時，詞槽 A 中有 <code lang="lzh">舍王</code> 兩個字。將第二個檢索式中的 A 改為 <code class="syntax">{A:1..1}</code>，只允許一個字，這個候選項就不會出現。</p>
         </article>
       </div>
     </section>
     <section id="faq">
-      <h2 id="questions">常見問題解答（FAQ）</h2>
+      <h2 id="questions">常見<wbr>問題<wbr>解答<wbr>（FAQ）</h2>
       <div class="faq-list">
         <article class="faq-item">
-          <h3>為何部分線上資料庫回傳 0 筆結果或拒絕包含空白的檢索詞？</h3>
+          <h3>為何<wbr>部分<wbr>線上<wbr>資料庫回傳 0 筆<wbr>結果或<wbr>拒絕<wbr>包含<wbr>空白的<wbr>檢索詞？</h3>
           <p>實錄、韓國史資料庫、NAHF、NRICH、ITH、SAT、AKS、THDL、CSID、CanD、奎章閣、SHIPS、數位延喜式等公開檢索入口僅接受不含空白、引號或運算子的連續詞語；NDL 則要求至少 2 個字元。無結果僅表示目前回傳片段未命中，不能證明全庫無此用例。</p>
         </article>
         <article class="faq-item">
-          <h3>「可能性較高／較低」分組是否代表程式給出了語法判斷？</h3>
+          <h3>「可能性<wbr>較高／<wbr>較低」分組<wbr>是否<wbr>代表<wbr>程式<wbr>給出了<wbr>語法<wbr>判斷？</h3>
           <p>不是。組合檢索的分組（以及模式 DSL 中的「已比對」／「待確認」）僅依據是否跳過較近的第二要素或是否跨越分句標點等結構線索排序，不能替代研究者的原文研讀與語法判斷。</p>
         </article>
         <article class="faq-item">
-          <h3>切換介面語言會改變原文的繁簡字體或異體字嗎？</h3>
+          <h3>切換<wbr>介面<wbr>語言會<wbr>改變<wbr>原文的<wbr>繁簡<wbr>字體或<wbr>異體字嗎？</h3>
           <p>不會。在繁體中文、簡體中文、韓語、日語、越南語與英語之間切換僅改變軟體介面文字，絕不改寫或轉換原文用字與標點。</p>
         </article>
         <article class="faq-item">
-          <h3>本機資料夾中的 .docx 或 .pdf 檔案為何無法讀取？</h3>
-          <p>本機資料庫僅直接掃描 UTF-8 純文字（.txt、.md）以及程式匯入產生的 .texts.jsonl 檔案。對於您自行輸入的帶懸吐（韓文吐）原文 .docx 檔案，可在桌面應用程式的「檢索來源」中選擇匯入 Word 文件，將其轉換為 .texts.jsonl 而不會變更原始 .docx。其他 Word、HWP 或 PDF 文件請先另存為 UTF-8 純文字（.txt）。</p>
+          <h3>本機<wbr>資料夾<wbr>中的 .docx 或 .pdf 檔案<wbr>為何<wbr>無法<wbr>讀取？</h3>
+          <p>本機資料庫僅直接掃描 <span class="nb">UTF-8</span> 純文字（.txt、.md）以及程式匯入產生的 .texts.jsonl 檔案。對於您自行輸入的帶懸吐（韓文吐）原文 .docx 檔案，可在桌面應用程式的「檢索來源」中選擇匯入 Word 文件，將其轉換為 .texts.jsonl 而不會變更原始 .docx。其他 Word、HWP 或 PDF 文件請先另存為 <span class="nb">UTF-8</span> 純文字（.txt）。</p>
         </article>
         <article class="faq-item">
-          <h3>能否匯出檢索結果與研讀記錄用於論文引用或分析？</h3>
+          <h3>能否<wbr>匯出<wbr>檢索<wbr>結果與<wbr>研讀<wbr>記錄<wbr>用於<wbr>論文<wbr>引用或<wbr>分析？</h3>
           <p>可以。桌面端匯出功能（CSV/JSONL 及 .meta.json 來源中繼資料）、命令列（cpe match）及審閱筆記皆支援匯出目前結果與筆記。</p>
         </article>
         <article class="faq-item">
-          <h3>如何檢索同一元素的多種寫法？</h3>
-          <p>在本機句型 DSL 建構器中，同一元素的備選寫法以 <code>|</code> 分隔。依研究段落設定槽位長度和檢索範圍，再到原文確認實際比對到的寫法。</p>
+          <h3>如何<wbr>檢索<wbr>同一<wbr>元素的<wbr>多種<wbr>寫法？</h3>
+          <p>在本機句型 DSL 建構器中，同一元素的備選寫法以 <code class="syntax">|</code> 分隔。依研究段落設定槽位長度和檢索範圍，再到原文確認實際比對到的寫法。</p>
         </article>
         <article class="faq-item">
-          <h3>為什麼同一段文字會出現多個候選結果？</h3>
+          <h3>為什麼<wbr>同一段文字會<wbr>出現<wbr>多個<wbr>候選<wbr>結果？</h3>
           <p>固定字可能形成多組位置組合。以上面的〈中庸〉例句為例，對照第一個「<span lang="lzh">不</span>」和後面幾個「<span lang="lzh">不</span>」，再根據上下文決定保留哪個候選。</p>
         </article>
         <article class="faq-item">
-          <h3>何時應使用 @clause 而非 @sentence？「待確認」中的 classification_unreviewed 代表什麼？</h3>
-          <p>若希望將比對限制在同一分句內、不跨越逗號等分句標點（例如避免並列句中的交叉配對），請使用 <code>@clause</code>；若需在同一整句內允許跨分句比對，則使用 <code>@sentence</code>。「<strong>待確認</strong>」下的 <code>classification_unreviewed</code> 表示該模式結構（如備選項 <code>|</code>、非擷取間隔 <code>{..N}</code>、排除條件或三要素以上）超出了已審閱的單純二元對結構線索範圍，僅代表自動分組尚未經過審閱，並不表示候選用例可能性較低。</p>
+          <h3>何時應<wbr>使用 @clause 而非 @sentence？「待確認」<wbr>中的 classification_unreviewed 代表<wbr>什麼？</h3>
+          <p>若希望將比對限制在同一分句內、不跨越逗號等分句標點（例如避免並列句中的交叉配對），請使用 <code class="syntax">@clause</code>；若需在同一整句內允許跨分句比對，則使用 <code class="syntax">@sentence</code>。「<strong>待確認</strong>」下的 <code>classification_unreviewed</code> 表示該模式結構（如備選項 <code class="syntax">|</code>、非擷取間隔 <code class="syntax">{..N}</code>、排除條件或三要素以上）超出了已審閱的單純二元對結構線索範圍，僅代表自動分組尚未經過審閱，並不表示候選用例可能性較低。</p>
         </article>
       </div>
     </section>
     <aside class="cta-band">
       <div>
-        <h2>結合線上來源與自動化工具使用</h2>
+        <h2>結合<wbr>線上<wbr>來源與<wbr>自動化<wbr>工具<wbr>使用</h2>
         <p>查閱 26 個線上來源的請求邊界，或透過本機 MCP 伺服器接入 AI 研究環境。</p>
       </div>
       <div class="cta-links">
@@ -257,7 +276,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
   </main>
   <footer class="site-foot">
     <p>版本 5.0（標籤 v5.0）。MIT 授權條款。本專案為獨立個人專案，與所連線的各學術機構或資料庫均無隸屬關係。各資料庫原文語料、現代譯文及 API 原始回應均不隨軟體套件散布。</p>
-    <p>GitHub 上的原始碼與發布 · <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
+    <p>GitHub 上的原始碼與發布&nbsp;· <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">提供意見與建議（Google 表單）</a></p>
   </footer>
 </body>

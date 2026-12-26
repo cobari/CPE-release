@@ -36,14 +36,29 @@
   --shadow-preview: none;
   /* Long prose keeps a readable line length on ultra-wide screens while filling
      the available card/column width on standard desktops. */
-  --measure: 62rem;
+  --measure: max(62rem, 70%);
   color-scheme: light;
 }
-:lang(en), :lang(vi) { --measure: 58rem; }
+:lang(en), :lang(vi) { --measure: max(58rem, 68%); }
 
 * { box-sizing: border-box; }
 /* File and command names read as part of the sentence, not as inline code. */
 code { font: inherit; }
+/* Options, operators and pattern syntax are typed exactly, so they do stand out. */
+code.syntax {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-family: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+:lang(ko) code.syntax {
+  font-family: ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, "Apple SD Gothic Neo", "Malgun Gothic", monospace;
+}
+/* A split name such as "--allow- / source-text" cannot be read or copied. The
+   check-site-layout script verifies that the longest one fits at 320px. */
+main code, .nb, a:lang(lzh) { white-space: nowrap; }
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 20px; }
 
 body {
@@ -84,6 +99,13 @@ html:lang(vi) body {
   line-height: 1.75;
 }
 
+/* Line endings: avoid a last line of one or two characters, and break headings
+   between phrases. Chinese headings carry <wbr> at word boundaries. */
+p, li, td, figcaption, .button small { text-wrap: pretty; }
+:is(h1, h2, h3, h4):lang(ja), :is(.guide-nav a, .jump-nav a, .button, .button small):lang(ja) { word-break: auto-phrase; }
+:is(h1, h2, h3):lang(zh) { word-break: keep-all; overflow-wrap: anywhere; }
+span:lang(ko) { word-break: keep-all; }
+
 /* Literary Sinitic / Classical Hanja font stack (source text only, immutable across UI locales) */
 :lang(lzh), .classical, .pattern {
   font-family: "Noto Serif KR", "Noto Serif TC", "Noto Serif SC", "Noto Serif JP", "Songti TC", "Songti SC", "Batang", "Yu Mincho", "PMingLiU", "MingLiU", serif;
@@ -109,8 +131,8 @@ h1 {
   font-family: "Georgia", "Times New Roman", serif;
 }
 
+/* Inline, so that brackets, commas and particles stay attached to the example. */
 .pattern {
-  display: inline-block;
   white-space: nowrap;
   padding: 0.1em 0.25em;
   font-weight: 600;
@@ -436,6 +458,59 @@ p:last-child {
   font-style: normal;
 }
 
+/* Text comparison: the explanation beside the program's own result */
+main > .compare-card {
+  display: grid;
+  grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
+  gap: 24px clamp(28px, 3vw, 48px);
+  align-items: start;
+  margin-bottom: var(--card-gap);
+  padding: 28px clamp(20px, 3vw, 32px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.compare-copy :is(p, ol) {
+  margin: 0 0 14px;
+  font-size: 17px;
+  line-height: 1.7;
+}
+.compare-copy ol { padding-left: 1.35em; }
+.compare-copy li + li { margin-top: 8px; }
+.compare-copy .card-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+.shot {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--border-radius-md);
+  background: #FFFFFF;
+}
+.shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.shot figcaption {
+  padding: 10px 16px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+  background: var(--surface-subtle);
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 999px) {
+  main > .compare-card { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  main > .compare-card { padding: 18px 20px; }
+  .shot figcaption { padding: 10px 12px; }
+}
+
 /* Research Method / Architectural Pillars */
 .method-grid {
   display: grid;
@@ -704,8 +779,11 @@ p:last-child {
   .hero-preview {
     margin: 20px 0 0;
   }
+  /* Narrow screens get a capture of one result at a readable size. */
+  .hero-preview img {
+    aspect-ratio: auto;
+  }
   .hero-preview figcaption {
-    font-size: 12px;
     padding: 8px 12px;
   }
 }
@@ -910,6 +988,10 @@ main > section {
 .pattern-unit {
   white-space: nowrap;
 }
+/* Headings have tight lines; a block keeps wrapped highlights from overlapping. */
+h1 .pattern {
+  display: inline-block;
+}
 .sub-hero .lead {
   max-width: var(--measure);
   margin: 0;
@@ -1073,6 +1155,11 @@ main > section {
   padding: 24px 26px;
   margin-top: var(--card-gap);
 }
+.prose-card > :is(p, ul, ol),
+.advanced-panel-body > p,
+.guidance-copy > p {
+  max-width: var(--measure);
+}
 .prose-card h3 {
   margin: var(--subheading-space) 0 var(--heading-gap);
 }
@@ -1161,6 +1248,32 @@ main > section {
   border-bottom: 0;
 }
 
+/* Three columns do not fit a phone: each option becomes a block, and the hidden
+   column headings are repeated as labels. */
+.data-table-wrap + p { margin-top: 16px; }
+@media (max-width: 767px) {
+  .data-table, .data-table :is(tbody, tr, th, td) { display: block; }
+  .data-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .data-table-wrap { border-inline-end: 1px solid var(--line); }
+  .data-table tbody tr { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .data-table tbody tr:last-child { border-bottom: 0; }
+  .data-table tbody :is(th, td) { padding: 0; border: 0; }
+  .data-table tbody td { margin-top: 10px; }
+  .data-table td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 600;
+  }
+}
+
 /* Visible FAQ list */
 .faq-list {
   display: grid;
@@ -1168,7 +1281,12 @@ main > section {
   gap: var(--card-gap);
   margin-top: var(--card-gap);
 }
+/* Two columns shorten the lines on wide screens without leaving cards half empty. */
+@media (min-width: 1100px) {
+  .faq-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .faq-item {
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -1184,9 +1302,6 @@ main > section {
   font-size: 16px;
   line-height: 1.7;
   color: var(--ink);
-}
-.faq-item code {
-  overflow-wrap: anywhere;
 }
 
 /* Bottom CTA band */
