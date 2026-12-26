@@ -76,10 +76,10 @@
     </nav>
     <section class="sub-hero">
       <h1>漢文研究向けローカル stdio MCP サーバー</h1>
-      <p class="lead">漢文資料の検索と検証に向けて、公式 Python MCP SDK v2 を用いてローカルの <code>stdin</code>/<code>stdout</code> 上で20の研究ツールを提供し、原文テキストの返却を起動時の明示的な許可フラグで制御します。</p>
+      <p class="lead">CPEをAIアプリにつなぐと、会話しながら自分のテキストを検索し、35の漢文オンラインデータベースを利用できます。</p>
       <p class="meta-note">既定では参照情報とメタデータのみ（text_withheld: true）を返します。本文や抜粋を返すには対象ごとの <code class="syntax">--allow-source-text</code> 指定が必要です。</p>
       <p class="meta-note">資料源の一覧を簡潔に表示するには、<code>list_sources(compact=true)</code> を使います。続きは <code>next_start</code> の値を指定して取得します。原文へのアクセス権限は変わりません。</p>
-      <p class="meta-note">まず <code>list_sources</code> と <code>get_source_details</code> で検索範囲を確認します。CBETA では該当箇所の前後、NDL では OCR の抜粋を取得できる場合があります。どちらもオンライン接続を明示的に許可する必要があります。出典リンクを開き、候補を文脈の中で確認してください。</p>
+      <p class="meta-note">まず <code>list_sources</code> と <code>get_source_details</code> で検索範囲を確認します。CBETA では該当箇所の前後、NDL では OCR の抜粋を取得できる場合があります。どちらもオンライン接続を明示的に許可する必要があります。出典リンクを開き、候補を文脈の中で確認してください。CPEは公式の Python MCP SDK v2 を使い、ローカルの <code>stdin</code>/<code>stdout</code> で20のツールを提供します。</p>
       <nav class="jump-nav" aria-label="このページの目次"><a href="#mcp-preflight">導入と事前チェックコマンド</a><a href="#mcp-config">クライアント設定テンプレート（既定・参照専用）</a><a href="#mcp-source-faq">MCP の検索結果に関する質問</a><a href="#mcp-startup-flags">起動フラグと権限の境界</a><a href="#tools">5カテゴリー・20の構造化ツール</a><a href="#publication">公開範囲とエコシステムの境界</a></nav>
     </section>
     <section>

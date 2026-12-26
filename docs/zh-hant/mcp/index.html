@@ -76,10 +76,10 @@
     </nav>
     <section class="sub-hero">
       <h1>面向<wbr>古漢語與<wbr>文言文<wbr>句型<wbr>研究的<wbr>本機 MCP 伺服器</h1>
-      <p class="lead">面向古漢語與文言文句型（句式）、虛詞檢索，基於官方 Python MCP SDK v2，透過本機 <code>stdin</code>/<code>stdout</code> 公開 20 項研究工具，並將原文文本傳回嚴格限制於主機明確啟動授權之內。</p>
+      <p class="lead">將 CPE 連接到 AI 應用程式後，可以在對話中檢索自己的文本，並使用 35 個線上古籍資料庫。</p>
       <p class="meta-note">預設模式僅傳回參照與中繼資料（text_withheld: true）。如需傳回本機文本或線上摘錄，必須於啟動參數中為對應來源明確指定 <code class="syntax">--allow-source-text</code>。</p>
       <p class="meta-note">使用 <code>list_sources(compact=true)</code> 可精簡資料來源清單。依 <code>next_start</code> 的值繼續查詢後續項目。原文存取權限維持不變。</p>
-      <p class="meta-note">先用 <code>list_sources</code> 和 <code>get_source_details</code> 確認檢索範圍。CBETA 可提供命中詞附近的摘錄，NDL 可提供 OCR 摘錄。兩個來源都須明確啟用線上連線。請開啟來源連結，依上下文核對候選結果。</p>
+      <p class="meta-note">先用 <code>list_sources</code> 和 <code>get_source_details</code> 確認檢索範圍。CBETA 可提供命中詞附近的摘錄，NDL 可提供 OCR 摘錄。兩個來源都須明確啟用線上連線。請開啟來源連結，依上下文核對候選結果。CPE 以官方 Python MCP SDK v2 透過本機 <code>stdin</code>/<code>stdout</code> 提供 20 項工具。</p>
       <nav class="jump-nav" aria-label="本頁目錄"><a href="#mcp-preflight">安裝與啟動前檢查</a><a href="#mcp-config">用戶端設定範本（預設僅傳回參照）</a><a href="#mcp-source-faq">MCP 檢索結果常見問題</a><a href="#mcp-startup-flags">啟動參數與權限邊界</a><a href="#tools">5 大類共 20 項結構化工具</a><a href="#publication">發布形式與生態系邊界</a></nav>
     </section>
     <section>
