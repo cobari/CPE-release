@@ -91,7 +91,6 @@
           <a class="button" href="https://github.com/cobari/CPE-release/releases/tag/v5.1">v5.1 のダウンロード一覧<small>macOS・Linux 用ソースパッケージ</small></a>
           <a class="button" href="https://github.com/cobari/CPE-release/blob/main/README.ja.md">利用案内を読む<small>詳細ドキュメント (README)</small></a>
         </div>
-        <p class="action-note">Windows では <code>cpe-gui.exe</code> を起動します。Windows 版には Rust 検索エンジンが含まれています。macOS と Linux では Rust のインストールは不要です。初回起動時はインターネット接続が必要です。</p>
       </div>
       <figure class="hero-preview">
         <picture>
@@ -123,21 +122,22 @@
       <div class="platforms-grid">
         <div class="platform-item">
           <h3>Windows</h3>
-          <p>v5.1 リリースから <code>cpe-gui.exe</code> をダウンロードしてダブルクリックします。Python は不要です。<a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/">Microsoft Edge WebView2 ランタイム</a>で動作するため、ウィンドウが開かない場合はランタイムをインストールしてください。</p>
+          <p>v5.1 リリースから <code>cpe-gui.exe</code> をダウンロードしてダブルクリックします。Python は不要です。<a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/">Microsoft Edge WebView2 ランタイム</a>で動作するため、ウィンドウが開かない場合はランタイムをインストールしてください。Windows 版には Rust 検索エンジンが含まれています。</p>
         </div>
         <div class="platform-item">
           <h3>macOS および Linux</h3>
-          <p>v5.1 リリースからソースパッケージをダウンロード・解凍し、<code>cpe-gui.command</code>（macOS）または <code>cpe-gui.sh</code>（Linux）を実行します。初回実行時に uv の導入確認を行い、Python 環境と依存関係を自動取得するためインターネット接続が必要です。</p>
-        </div>
-        <div class="platform-item">
-          <h3>コマンドライン</h3>
-          <p>ソースパッケージには CSV、JSONL および実行記録を保存する <code>cpe</code> コマンドも含まれています。詳細は<a href="https://github.com/cobari/CPE-release/blob/main/README.ja.md">利用案内</a>をご覧ください。</p>
-        </div>
-        <div class="platform-item">
-          <h3>ローカル MCP サーバー</h3>
-          <p>5.1 には、ローカル資料・35 のオンライン資料源・取り込みとエクスポートに対応する 20 の研究ツールを備えたローカル stdio MCP サーバー（任意利用）も含まれています。詳細は <a href="mcp/">MCP ガイド</a> をご覧ください。</p>
+          <p>v5.1 リリースからソースパッケージをダウンロード・解凍し、<code>cpe-gui.command</code>（macOS）または <code>cpe-gui.sh</code>（Linux）を実行します。初回実行時に uv の導入確認を行い、Python 環境と依存関係を自動取得するためインターネット接続が必要です。Rust のインストールは不要です。</p>
         </div>
       </div>
+      <details class="advanced-panel">
+        <summary>コマンドラインとローカル MCP サーバー</summary>
+        <div class="advanced-panel-body">
+          <h3>コマンドライン</h3>
+          <p>ソースパッケージには CSV、JSONL および実行記録を保存する <code>cpe</code> コマンドも含まれています。詳細は<a href="https://github.com/cobari/CPE-release/blob/main/README.ja.md">利用案内</a>をご覧ください。</p>
+          <h3>ローカル MCP サーバー</h3>
+          <p>5.1 には、ローカル資料・35 のオンライン資料源・取り込みとエクスポートに対応する 20 の研究ツールを備えたローカル stdio MCP サーバー（任意利用）も含まれています。既定では参照情報とメタデータのみを返し、本文や抜粋を返すには資料源ごとに <code class="syntax">--allow-source-text</code> の指定が必要です。詳細は <a href="mcp/">MCP ガイド</a> をご覧ください。</p>
+        </div>
+      </details>
 
       <h3 class="section-subhead">最初の検索手順</h3>
       <div class="steps-grid">
@@ -154,24 +154,8 @@
           <p>返された結果や書誌情報を確認し、出典リンクがある場合は原文の文脈と照合してください。複合検索では、A・Bの原文や構造的な手がかりによる分類が表示されたときは、あわせて検討してください。</p>
         </div>
       </div>
-    </section>
-
-    <section id="features">
-      <h2>主な機能</h2>
-      <div class="method-grid">
-        <div class="method-item">
-          <h3>文脈の中の候補</h3>
-          <p>資料から得られた文脈で候補を確認します。原文で確認できない結果は未確認として表示します。出典リンクがある場合は、原文全体も照合できます。</p>
-        </div>
-        <div class="method-item">
-          <h3>6つの表示言語</h3>
-          <p>日本語、韓国語、簡体字中国語、繁体字中国語、ベトナム語、英語。表示言語を切り替えても、原文のテキストが変換されたり変更されたりすることはありません。</p>
-        </div>
-        <div class="method-item">
-          <h3>構文解析器ではなく研究支援ツール</h3>
-          <p>複合検索では候補を構造的な手がかりに基づいて可能性の高い結果と低い結果に分けて提示するもので、文脈の読み取りと解釈は利用者自身で行います。</p>
-        </div>
-      </div>
+      <p class="section-note">表示言語は日本語、韓国語、簡体字中国語、繁体字中国語、ベトナム語、英語から選べます。表示言語を切り替えても、原文のテキストが変換されたり変更されたりすることはありません。</p>
+      <p class="section-note">単一検索と複合検索、パターンDSL、構造的な手がかりによる分類、よくある質問は、別のページにまとめています。<a href="patterns/">文型検索・FAQを見る</a></p>
     </section>
 
     <section id="scope">
@@ -181,56 +165,42 @@
           <h3>手元のテキスト</h3>
           <div class="scope-sub">手元のパソコンにあるテキスト全文</div>
           <p>選択したフォルダー内の <span class="nb">UTF-8</span> .txt・.md ファイルと、公的機関の原文を変換して保存した .texts.jsonl 形式のまとめファイル。各ファイルの全文をオフラインで検索します。</p>
-          <ul>
-            <li>韓国の公共データポータルが提供する国史編纂委員会・韓国古典翻訳院・韓国学中央研究院の原典資料をダウンロードし、検索可能なまとめファイルとして保存します。</li>
-            <li>Chinese Text Project（CTP/CText, ctext.org）：単一の章はキーなしで取得を試せます。作品全体の章一覧には各自の CTP API キーが必要で、利用可能範囲は CTP の定めに従います。</li>
-            <li>MPIWG の希少な地方志から選んだ一部、対応しているプロジェクト・グーテンベルクおよび NDL 資料、CBETA や国史編纂委員会の XML ファイルも取り込めます。</li>
-            <li><a href="https://zenodo.org/records/1133490" target="_blank" rel="noopener noreferrer">敦煌の初期禅宗写本</a>&nbsp;· XML</li>
-            <li>自分で用意したプレーンテキストファイル。</li>
-          </ul>
+          <details class="disclosure">
+            <summary>取り込める資料・用意できる資料</summary>
+            <ul>
+              <li>韓国の公共データポータルが提供する国史編纂委員会・韓国古典翻訳院・韓国学中央研究院の原典資料をダウンロードし、検索可能なまとめファイルとして保存します。</li>
+              <li>Chinese Text Project（CTP/CText, ctext.org）：単一の章はキーなしで取得を試せます。作品全体の章一覧には各自の CTP API キーが必要で、利用可能範囲は CTP の定めに従います。</li>
+              <li>MPIWG の希少な地方志から選んだ一部、対応しているプロジェクト・グーテンベルクおよび NDL 資料、CBETA や国史編纂委員会の XML ファイルも取り込めます。</li>
+              <li><a href="https://zenodo.org/records/1133490" target="_blank" rel="noopener noreferrer">敦煌の初期禅宗写本</a>&nbsp;· XML</li>
+              <li>自分で用意したプレーンテキストファイル。</li>
+            </ul>
+          </details>
         </article>
 
         <article class="scope-col">
           <h3>オンライン資料検索</h3>
           <div class="scope-sub">オンライン資料源35件&nbsp;· 書誌情報、抜粋、検索リンク</div>
-          <p>資料源にキーワードを送り、提供されたテキストや書誌情報を確認します。接続先によっては公式検索画面を開きます。提供元の件数制限に従います。5つの地域別に整理されています。</p>
-          <ul>
-            <li><strong>韓国（13）：</strong> 韓国古典総合DB (ITKC)、東洋古典総合DB (サイバー書堂)、韓国史データベース（国史編纂委員会）、朝鮮王朝実録・国史編纂委員会検索、東北アジア歴史財団 東北アジア歴史ネット検索、NRICH 木簡（韓国）、韓国学中央研究院 古文書資料館、奎章閣&nbsp;· 原文検索、韓国国立中央博物館&nbsp;· 外奎章閣儀軌、NRICH&nbsp;· 韓国の金石文、韓国国学振興院・日記類DB、韓国の民間記録文化・統合検索、韓国学振興事業成果ポータル・古書・古文書。</li>
-            <li><strong>日本（10）：</strong> 国立国会図書館 (NDL OCR・NDL次世代デジタルライブラリー)、SAT大正新脩大藏經テキストデータベース、東京大学史料編纂所 SHIPS（7データベース選択）&#8288;· 公式検索、デジタル延喜式（国立歴史民俗博物館）&#8288;· 公式検索（CC BY 4.0）、CanD 中国・日本漢詩&nbsp;· 書誌参照、奈良文化財研究所 木簡庫、歴代宝案&nbsp;· 琉球、浄土宗全書、日本儒林叢書、浄土真宗聖典。</li>
-            <li><strong>中国（1）：</strong> 浙江大学中国歴代墓誌DB&nbsp;· 録文検索。</li>
-            <li><strong>台湾（10）：</strong> CBETA 漢文大蔵経、DocuSky&nbsp;· 佛寺志靈應故事、中央研究院台湾史研究所 台湾文献全文データベース、台湾歴史デジタル図書館&nbsp;· 古契書、中央研究院 居延漢簡、DILA&nbsp;· 中国の仏教寺院誌、中醫笈成&nbsp;· 中国医学文献、中琉史料、大清会典・則例、中央研究院・上古・中古漢語コーパス。</li>
-            <li><strong>ベトナム（1）：</strong> Việt Điện 漢喃OCRコーパス。</li>
-          </ul>
+          <p>資料源にキーワードを送り、提供されたテキストや書誌情報を確認します。接続先によっては公式検索画面を開きます。</p>
+          <details class="disclosure">
+            <summary>地域別のオンライン資料源</summary>
+            <ul>
+              <li><strong>韓国（13）：</strong> 韓国古典総合DB (ITKC)、東洋古典総合DB (サイバー書堂)、韓国史データベース（国史編纂委員会）、朝鮮王朝実録・国史編纂委員会検索、東北アジア歴史財団 東北アジア歴史ネット検索、NRICH 木簡（韓国）、韓国学中央研究院 古文書資料館、奎章閣&nbsp;· 原文検索、韓国国立中央博物館&nbsp;· 外奎章閣儀軌、NRICH&nbsp;· 韓国の金石文、韓国国学振興院・日記類DB、韓国の民間記録文化・統合検索、韓国学振興事業成果ポータル・古書・古文書。</li>
+              <li><strong>日本（10）：</strong> 国立国会図書館 (NDL OCR・NDL次世代デジタルライブラリー)、SAT大正新脩大藏經テキストデータベース、東京大学史料編纂所 SHIPS（7データベース選択）&#8288;· 公式検索、デジタル延喜式（国立歴史民俗博物館）&#8288;· 公式検索（CC BY 4.0）、CanD 中国・日本漢詩&nbsp;· 書誌参照、奈良文化財研究所 木簡庫、歴代宝案&nbsp;· 琉球、浄土宗全書、日本儒林叢書、浄土真宗聖典。</li>
+              <li><strong>中国（1）：</strong> 浙江大学中国歴代墓誌DB&nbsp;· 録文検索。</li>
+              <li><strong>台湾（10）：</strong> CBETA 漢文大蔵経、DocuSky&nbsp;· 佛寺志靈應故事、中央研究院台湾史研究所 台湾文献全文データベース、台湾歴史デジタル図書館&nbsp;· 古契書、中央研究院 居延漢簡、DILA&nbsp;· 中国の仏教寺院誌、中醫笈成&nbsp;· 中国医学文献、中琉史料、大清会典・則例、中央研究院・上古・中古漢語コーパス。</li>
+              <li><strong>ベトナム（1）：</strong> Việt Điện 漢喃OCRコーパス。</li>
+            </ul>
+          </details>
         </article>
       </div>
-    </section>
-
-    <section id="guides">
-      <h2>テーマ別ガイド</h2>
-      <div class="guide-grid">
-        <article class="guide-card">
-          <h3>連携データベース・ローカル取込ガイド</h3>
-          <p>日本（NDL OCR・SAT・SHIPS・デジタル延喜式・CanD）や韓国・台湾・中国・ベトナムの35資料源の検索範囲と制限を解説します。</p>
-          <a class="card-link" href="databases/">連携DBガイドを見る</a>
-        </article>
-        <article class="guide-card">
-          <h3>漢文の文型検索手順・FAQ</h3>
-          <p>単一検索、複合検索（<span class="pattern" lang="lzh">以…爲</span>・<span class="pattern" lang="lzh">雖…而</span>・<span class="pattern" lang="lzh">非…不</span>）、パターンDSL、構造的な手がかり分類、よくある質問をまとめました。</p>
-          <a class="card-link" href="patterns/">文型検索・FAQを見る</a>
-        </article>
-        <article class="guide-card">
-          <h3>ローカル MCP サーバーガイド（20ツール）</h3>
-          <p>参照・メタデータのみを既定とし、資料源ごとの <code class="syntax">--allow-source-text</code> 指定で扱うローカル stdio MCP サーバーの設定手順を紹介します。</p>
-          <a class="card-link" href="mcp/">MCP ガイドを見る</a>
-        </article>
-      </div>
+      <p class="section-note">資料源ごとの検索範囲と制限、手元の資料の取り込み方は、別のページで解説しています。<a href="databases/">連携DBガイドを見る</a></p>
     </section>
 
     <section id="guidance" class="guidance-section" aria-labelledby="guidance-title">
       <h2 id="guidance-title">結果を解釈する際の注意点</h2>
       <div class="guidance-copy">
-        <p>結果が出ないからといって、その文型が使われていないという意味ではありません。複合検索の候補分類は検討を助ける構造的な手がかりであり、文法的な解釈を確定するものではありません。</p>
-        <p>用例を引用する前に、表示される出典リンクを開いて原文全体と文脈を確認してください。</p>
+        <p>結果が出ないからといって、その文型が使われていないという意味ではありません。複合検索は、検討を助けるため、構造的な手がかりに基づいて候補を可能性の高い結果と低い結果に分けて示します。文法的な解釈を確定するものではなく、文脈の読み取りと解釈は利用者自身で行います。</p>
+        <p>用例を引用する前に、表示される出典リンクを開いて原文全体と文脈を確認してください。原文で確認できない結果は未確認として表示します。</p>
         <p>NDL および Việt Điện の OCR テキストには誤認識が含まれる場合があるため、引用する前に紙面の画像を確認してください。</p>
       </div>
     </section>

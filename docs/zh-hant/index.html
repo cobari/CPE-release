@@ -91,7 +91,6 @@
           <a class="button" href="https://github.com/cobari/CPE-release/releases/tag/v5.1">v5.1 下載清單<small>macOS 與 Linux 原始碼套件</small></a>
           <a class="button" href="https://github.com/cobari/CPE-release/blob/main/README.zh-TW.md">閱讀使用說明<small>詳細說明書 (README)</small></a>
         </div>
-        <p class="action-note">Windows 版內建 Rust 檢索引擎，直接執行 <code>cpe-gui.exe</code> 即可。macOS 和 Linux 可使用原始碼套件，無須安裝 Rust，首次啟動時需連網。</p>
       </div>
       <figure class="hero-preview">
         <picture>
@@ -123,21 +122,22 @@
       <div class="platforms-grid">
         <div class="platform-item">
           <h3>Windows</h3>
-          <p>從 v5.1 發布頁面下載 <code>cpe-gui.exe</code> 後按兩下即可執行，無需預裝 Python。本軟體依賴 <a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/">Microsoft Edge WebView2 執行階段</a>；若視窗未能開啟，請安裝該執行階段。</p>
+          <p>從 v5.1 發布頁面下載 <code>cpe-gui.exe</code> 後按兩下即可執行，無需預裝 Python。本軟體依賴 <a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/">Microsoft Edge WebView2 執行階段</a>；若視窗未能開啟，請安裝該執行階段。Windows 版內建 Rust 檢索引擎。</p>
         </div>
         <div class="platform-item">
           <h3>macOS 與 Linux</h3>
-          <p>從 v5.1 發布頁面下載原始碼套件並解壓縮，執行 <code>cpe-gui.command</code>（macOS）或 <code>cpe-gui.sh</code>（Linux）。首次執行時啟動指令碼會提示安裝 uv 並自動下載 Python 環境與相依套件，因此需要連線網際網路。</p>
-        </div>
-        <div class="platform-item">
-          <h3>命令列</h3>
-          <p>原始碼套件中亦包含輸出 CSV、JSONL 與執行紀錄的 <code>cpe</code> 命令列工具。詳情請參閱 <a href="https://github.com/cobari/CPE-release/blob/main/README.zh-TW.md">使用說明</a>。</p>
-        </div>
-        <div class="platform-item">
-          <h3>本機 MCP 伺服器</h3>
-          <p>5.1 版另附可選的本機 stdio MCP 伺服器，提供涵蓋本機資料夾、35 個線上資料來源以及資料匯入與匯出的 20 項研究工具。詳情請參閱 <a href="mcp/">MCP 指南</a>。</p>
+          <p>從 v5.1 發布頁面下載原始碼套件並解壓縮，執行 <code>cpe-gui.command</code>（macOS）或 <code>cpe-gui.sh</code>（Linux）。首次執行時啟動指令碼會提示安裝 uv 並自動下載 Python 環境與相依套件，因此需要連線網際網路。原始碼套件無須安裝 Rust。</p>
         </div>
       </div>
+      <details class="advanced-panel">
+        <summary>命令列與本機 MCP 伺服器</summary>
+        <div class="advanced-panel-body">
+          <h3>命令列</h3>
+          <p>原始碼套件中亦包含輸出 CSV、JSONL 與執行紀錄的 <code>cpe</code> 命令列工具。詳情請參閱 <a href="https://github.com/cobari/CPE-release/blob/main/README.zh-TW.md">使用說明</a>。</p>
+          <h3>本機 MCP 伺服器</h3>
+          <p>5.1 版另附可選的本機 stdio MCP 伺服器，提供涵蓋本機資料夾、35 個線上資料來源以及資料匯入與匯出的 20 項研究工具。預設僅傳回參照與中繼資料；如需傳回正文或摘錄，須為各來源分別指定 <code class="syntax">--allow-source-text</code> 授權。詳情請參閱 <a href="mcp/">MCP 指南</a>。</p>
+        </div>
+      </details>
 
       <h3 class="section-subhead">首次檢索步驟</h3>
       <div class="steps-grid">
@@ -154,24 +154,8 @@
           <p>查看傳回的結果或書目資訊；若有來源連結，請開啟核對原文前後文。組合檢索若提供 A、B 欄的原文和結構線索分組，請一併考察。</p>
         </div>
       </div>
-    </section>
-
-    <section id="features">
-      <h2>主要功能</h2>
-      <div class="method-grid">
-        <div class="method-item">
-          <h3>前後文中的用例</h3>
-          <p>在提供的前後文中檢視句式候選。在原文中無法核對的結果標為未核實。包含出處連結時，亦可對照完整原文。</p>
-        </div>
-        <div class="method-item">
-          <h3>六種介面語言</h3>
-          <p>繁體中文、簡體中文、韓語、日語、越南語與英語。切換介面語言絕不會轉換或變更原文用字。</p>
-        </div>
-        <div class="method-item">
-          <h3>研究<wbr>輔助<wbr>工具而非<wbr>語法<wbr>分析器</h3>
-          <p>「組合檢索」依結構線索將候選用例分組，方便比較可能性較高與較低的結果。這項分組不等於語法判定，仍須結合前後文研讀。</p>
-        </div>
-      </div>
+      <p class="section-note">介面語言可選繁體中文、簡體中文、韓語、日語、越南語與英語。切換介面語言絕不會轉換或變更原文用字。</p>
+      <p class="section-note">單項檢索與組合檢索、模式 DSL 運算式、結構分組及常見問題，另有專頁說明。<a href="patterns/">查看句式檢索指南</a></p>
     </section>
 
     <section id="scope">
@@ -181,56 +165,42 @@
           <h3>本機文字</h3>
           <div class="scope-sub">本機電腦中的全文檢索</div>
           <p>離線檢索所選資料夾中 <span class="nb">UTF-8</span> .txt、.md 檔案的全文，以及程式透過支援的匯入功能儲存的 .texts.jsonl 文字集檔案。</p>
-          <ul>
-            <li>從韓國公共資料入口網站下載國史編纂委員會、韓國古典翻譯院、韓國學中央研究院的古籍資料，儲存為可檢索的文字集檔案。</li>
-            <li>Chinese Text Project（CTP/CText, ctext.org）：若 CTP 允許，單一章節可在無金鑰的情況下嘗試取得；取得整部著作的章節目錄則需自備 CTP API 金鑰，實際可用範圍均以 CTP 為準。</li>
-            <li>MPIWG 稀見地方志中所選的部分章節、支援的古騰堡計畫及 NDL 資料、CBETA 與國史編纂委員會 XML 檔案。</li>
-            <li><a href="https://zenodo.org/records/1133490" target="_blank" rel="noopener noreferrer">敦煌早期禪宗寫本</a>&nbsp;· XML</li>
-            <li>自行準備的純文字檔案。</li>
-          </ul>
+          <details class="disclosure">
+            <summary>可匯入或自行準備的資料</summary>
+            <ul>
+              <li>從韓國公共資料入口網站下載國史編纂委員會、韓國古典翻譯院、韓國學中央研究院的古籍資料，儲存為可檢索的文字集檔案。</li>
+              <li>Chinese Text Project（CTP/CText, ctext.org）：若 CTP 允許，單一章節可在無金鑰的情況下嘗試取得；取得整部著作的章節目錄則需自備 CTP API 金鑰，實際可用範圍均以 CTP 為準。</li>
+              <li>MPIWG 稀見地方志中所選的部分章節、支援的古騰堡計畫及 NDL 資料、CBETA 與國史編纂委員會 XML 檔案。</li>
+              <li><a href="https://zenodo.org/records/1133490" target="_blank" rel="noopener noreferrer">敦煌早期禪宗寫本</a>&nbsp;· XML</li>
+              <li>自行準備的純文字檔案。</li>
+            </ul>
+          </details>
         </article>
 
         <article class="scope-col">
           <h3>線上<wbr>資料<wbr>來源<wbr>檢索</h3>
           <div class="scope-sub">35 個線上來源&nbsp;· 書目資訊、摘錄或檢索連結</div>
-          <p>向支援的線上來源發送檢索詞，查閱回傳的文句或書目資訊；部分來源則改為開啟其官方檢索頁面。遵守提供方的結果筆數限制。依 5 個國家與地區分類：</p>
-          <ul>
-            <li><strong>韓國（13）：</strong> 韓國古典綜合資料庫 (ITKC)、東洋古典綜合資料庫 (Cyber Seodang)、韓國史資料庫綜合檢索、朝鮮王朝實錄&nbsp;· 國史編纂委員會檢索、東北亞歷史財團 東北亞歷史網檢索、NRICH 木簡釋文（韓國）、韓國學中央研究院 古文書資料館、奎章閣&nbsp;· 原文檢索、韓國國立中央博物館&nbsp;· 外奎章閣儀軌、NRICH&nbsp;· 韓國金石文、韓國國學振興院&nbsp;· 日記類資料庫、韓國民間記錄文化整合檢索、韓國學振興事業成果入口網站&nbsp;· 古書與古文書。</li>
-            <li><strong>日本（10）：</strong> 日本國立國會圖書館 (NDL)、SAT 大正新脩大藏經文本資料庫、東京大學史料編纂所 SHIPS（7 個資料庫選擇）&#8288;· 官方檢索、數位延喜式（日本國立歷史民俗博物館，官方瀏覽器檢索，CC BY 4.0）、CanD 中國與日本漢詩&nbsp;· 書目參考、奈良文化財研究所木簡庫、琉球《歷代寶案》、《淨土宗全書》、《日本儒林叢書》、《淨土真宗聖典》。</li>
-            <li><strong>中國（1）：</strong> 浙江大學 CSID&nbsp;· 錄文檢索。</li>
-            <li><strong>臺灣（10）：</strong> CBETA 漢文佛典、DocuSky&nbsp;· 佛寺志靈應故事、中央研究院臺灣史研究所 臺灣文獻全文資料庫、臺灣歷史數位圖書館&nbsp;· 古契書、中央研究院居延漢簡、DILA&nbsp;· 佛寺志、中醫笈成&nbsp;· 中醫文獻、中琉史料、大清會典及則例、中央研究院・上古與中古漢語語料庫。</li>
-            <li><strong>越南（1）：</strong> Việt Điện 漢喃OCR語料庫。</li>
-          </ul>
+          <p>向支援的線上來源發送檢索詞，查閱回傳的文句或書目資訊；部分來源則改為開啟其官方檢索頁面。</p>
+          <details class="disclosure">
+            <summary>各地區的線上來源</summary>
+            <ul>
+              <li><strong>韓國（13）：</strong> 韓國古典綜合資料庫 (ITKC)、東洋古典綜合資料庫 (Cyber Seodang)、韓國史資料庫綜合檢索、朝鮮王朝實錄&nbsp;· 國史編纂委員會檢索、東北亞歷史財團 東北亞歷史網檢索、NRICH 木簡釋文（韓國）、韓國學中央研究院 古文書資料館、奎章閣&nbsp;· 原文檢索、韓國國立中央博物館&nbsp;· 外奎章閣儀軌、NRICH&nbsp;· 韓國金石文、韓國國學振興院&nbsp;· 日記類資料庫、韓國民間記錄文化整合檢索、韓國學振興事業成果入口網站&nbsp;· 古書與古文書。</li>
+              <li><strong>日本（10）：</strong> 日本國立國會圖書館 (NDL)、SAT 大正新脩大藏經文本資料庫、東京大學史料編纂所 SHIPS（7 個資料庫選擇）&#8288;· 官方檢索、數位延喜式（日本國立歷史民俗博物館，官方瀏覽器檢索，CC BY 4.0）、CanD 中國與日本漢詩&nbsp;· 書目參考、奈良文化財研究所木簡庫、琉球《歷代寶案》、《淨土宗全書》、《日本儒林叢書》、《淨土真宗聖典》。</li>
+              <li><strong>中國（1）：</strong> 浙江大學 CSID&nbsp;· 錄文檢索。</li>
+              <li><strong>臺灣（10）：</strong> CBETA 漢文佛典、DocuSky&nbsp;· 佛寺志靈應故事、中央研究院臺灣史研究所 臺灣文獻全文資料庫、臺灣歷史數位圖書館&nbsp;· 古契書、中央研究院居延漢簡、DILA&nbsp;· 佛寺志、中醫笈成&nbsp;· 中醫文獻、中琉史料、大清會典及則例、中央研究院・上古與中古漢語語料庫。</li>
+              <li><strong>越南（1）：</strong> Việt Điện 漢喃OCR語料庫。</li>
+            </ul>
+          </details>
         </article>
       </div>
-    </section>
-
-    <section id="guides">
-      <h2>專題指南</h2>
-      <div class="guide-grid">
-        <article class="guide-card">
-          <h3>線上<wbr>資料庫與<wbr>本機<wbr>匯入<wbr>指南</h3>
-          <p>依地區詳述 35 個線上檢索來源的回傳範圍、單次筆數上限，以及本機純文字、XML、CTP 與地方志的匯入方式。</p>
-          <a class="card-link" href="databases/">查看資料庫指南</a>
-        </article>
-        <article class="guide-card">
-          <h3>漢文句式<wbr>檢索<wbr>流程與<wbr>常見<wbr>問題</h3>
-          <p>了解單項檢索、組合檢索（<span class="pattern" lang="lzh">以…爲</span>、<span class="pattern" lang="lzh">雖…而</span>、<span class="pattern" lang="lzh">非…不</span>）、模式 DSL 運算式、結構分組與常見問題解答。</p>
-          <a class="card-link" href="patterns/">查看句式檢索指南</a>
-        </article>
-        <article class="guide-card">
-          <h3>本機 MCP 伺服器<wbr>指南<wbr>（20 項<wbr>工具）</h3>
-          <p>了解預設僅傳回參照與中繼資料的本機 stdio MCP 伺服器設定、逐來源明確授權與安全邊界。</p>
-          <a class="card-link" href="mcp/">查看 MCP 指南</a>
-        </article>
-      </div>
+      <p class="section-note">各來源的回傳範圍與單次筆數上限，以及本機純文字、XML、CTP 與地方志的匯入方式，另有專頁說明。<a href="databases/">查看資料庫指南</a></p>
     </section>
 
     <section id="guidance" class="guidance-section" aria-labelledby="guidance-title">
       <h2 id="guidance-title">解讀<wbr>檢索<wbr>結果時的<wbr>注意事項</h2>
       <div class="guidance-copy">
-        <p>檢索無結果並不代表該句式未曾使用。「組合檢索」依結構線索將候選用例分組，旨在輔助研讀，並不代表語法結論。</p>
-        <p>引用用例前，請開啟提供的出處連結，核對完整原文與前後文。</p>
+        <p>檢索無結果並不代表該句式未曾使用。「組合檢索」依結構線索將候選用例分為可能性較高與較低的結果，旨在輔助研讀，並不代表語法結論，仍須結合前後文研讀。</p>
+        <p>引用用例前，請開啟提供的出處連結，核對完整原文與前後文。在原文中無法核對的結果標為未核實。</p>
         <p>NDL 與 Việt Điện 的 OCR 文本可能存在辨識誤差，引用前請核對原書影像。</p>
       </div>
     </section>

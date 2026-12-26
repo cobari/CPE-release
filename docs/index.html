@@ -91,7 +91,6 @@
           <a class="button" href="https://github.com/cobari/CPE-release/releases/tag/v5.1">v5.1 downloads<small>macOS and Linux source package</small></a>
           <a class="button" href="https://github.com/cobari/CPE-release/blob/main/README.md">Read the guide<small>Comprehensive documentation</small></a>
         </div>
-        <p class="action-note">The Windows apps include the Rust search engine. Run <code>cpe-gui.exe</code> to open CPE. On macOS and Linux, the source package works without Rust and needs internet access on first launch.</p>
       </div>
       <figure class="hero-preview">
         <picture>
@@ -123,21 +122,22 @@
       <div class="platforms-grid">
         <div class="platform-item">
           <h3>Windows</h3>
-          <p>Download <code>cpe-gui.exe</code> from the v5.1 release and double-click it; Python is not needed. It runs on the <a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/">Microsoft Edge WebView2 Runtime</a>; if the window does not open, install the runtime.</p>
+          <p>Download <code>cpe-gui.exe</code> from the v5.1 release and double-click it; Python is not needed. It runs on the <a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/">Microsoft Edge WebView2 Runtime</a>; if the window does not open, install the runtime. The Windows apps include the Rust search engine.</p>
         </div>
         <div class="platform-item">
           <h3>macOS and Linux</h3>
-          <p>Download the source package from the v5.1 release, unpack it and run <code>cpe-gui.command</code> (macOS) or <code>cpe-gui.sh</code> (Linux). On the first run, the launcher offers to install uv and automatically downloads the Python environment and dependencies, which requires an active internet connection.</p>
-        </div>
-        <div class="platform-item">
-          <h3>Command line</h3>
-          <p>The source package also includes the <code>cpe</code> command-line tool, which writes CSV, JSONL and execution records. See the <a href="https://github.com/cobari/CPE-release/blob/main/README.md">guide</a> for details.</p>
-        </div>
-        <div class="platform-item">
-          <h3>Local MCP server</h3>
-          <p>Version 5.1 includes an optional local stdio MCP server exposing 20 research tools for local folders, 35 online sources, imports, and exports. See the <a href="mcp/">MCP guide</a>.</p>
+          <p>Download the source package from the v5.1 release, unpack it and run <code>cpe-gui.command</code> (macOS) or <code>cpe-gui.sh</code> (Linux). On the first run, the launcher offers to install uv and automatically downloads the Python environment and dependencies, which requires an active internet connection. The source package works without Rust.</p>
         </div>
       </div>
+      <details class="advanced-panel">
+        <summary>Command line and local MCP server</summary>
+        <div class="advanced-panel-body">
+          <h3>Command line</h3>
+          <p>The source package also includes the <code>cpe</code> command-line tool, which writes CSV, JSONL and execution records. See the <a href="https://github.com/cobari/CPE-release/blob/main/README.md">guide</a> for details.</p>
+          <h3>Local MCP server</h3>
+          <p>Version 5.1 includes an optional local stdio MCP server exposing 20 research tools for local folders, 35 online sources, imports, and exports. By default it returns references and metadata only; source text requires an explicit <code class="syntax">--allow-source-text</code> grant for each source. See the <a href="mcp/">MCP guide</a>.</p>
+        </div>
+      </details>
 
       <h3 class="section-subhead">Run your first search</h3>
       <div class="steps-grid">
@@ -154,24 +154,8 @@
           <p>Inspect the returned result or record. Follow source links where available to check the original context. In Compound search, review A/B text and structural groups where provided.</p>
         </div>
       </div>
-    </section>
-
-    <section id="features">
-      <h2>Key features</h2>
-      <div class="method-grid">
-        <div class="method-item">
-          <h3>Candidates in context</h3>
-          <p>Read candidates in the context supplied by the source. Records that cannot be verified in the source text are marked as unverified. Source links allow checking the full passage where available.</p>
-        </div>
-        <div class="method-item">
-          <h3>Six interface languages</h3>
-          <p>Korean, Japanese, Simplified Chinese, Traditional Chinese, Vietnamese, and English. Changing the language never converts or alters the source text.</p>
-        </div>
-        <div class="method-item">
-          <h3>A research aid, not a parser</h3>
-          <p>Compound search groups candidates by structural cues into likely and less likely results. These groups help you examine the evidence; they do not establish a grammatical reading.</p>
-        </div>
-      </div>
+      <p class="section-note">The interface is available in Korean, Japanese, Simplified Chinese, Traditional Chinese, Vietnamese, and English. Changing the language never converts or alters the source text.</p>
+      <p class="section-note">The pattern guide covers both search modes, Pattern DSL expressions, structural grouping, and common problems. <a href="patterns/">Read pattern guide</a></p>
     </section>
 
     <section id="scope">
@@ -181,56 +165,42 @@
           <h3>Your own texts</h3>
           <div class="scope-sub">Full text on your computer</div>
           <p>Search the full text of <span class="nb">UTF-8</span> .txt and .md files in a folder you choose, along with .texts.jsonl text collections saved by the app's supported importers. Searching runs offline.</p>
-          <ul>
-            <li>Supported original-text releases from Korea's public data portal, including the National Institute of Korean History, the Institute for the Translation of Korean Classics and the Academy of Korean Studies, saved as searchable text bundles.</li>
-            <li>Chinese Text Project (CTP/CText, ctext.org): try a single chapter without a key where CTP permits it. A work's full chapter list requires your own CTP API key.</li>
-            <li>Selected portions of MPIWG rare local gazetteers; supported Project Gutenberg and NDL texts; CBETA and NIKH XML files.</li>
-            <li><a href="https://zenodo.org/records/1133490" target="_blank" rel="noopener noreferrer">Dunhuang&nbsp;· Early Chan manuscripts</a>&nbsp;· XML</li>
-            <li>Any plain-text files you prepare yourself.</li>
-          </ul>
+          <details class="disclosure">
+            <summary>Texts you can import or prepare</summary>
+            <ul>
+              <li>Supported original-text releases from Korea's public data portal, including the National Institute of Korean History, the Institute for the Translation of Korean Classics and the Academy of Korean Studies, saved as searchable text bundles.</li>
+              <li>Chinese Text Project (CTP/CText, ctext.org): try a single chapter without a key where CTP permits it. A work's full chapter list requires your own CTP API key.</li>
+              <li>Selected portions of MPIWG rare local gazetteers; supported Project Gutenberg and NDL texts; CBETA and NIKH XML files.</li>
+              <li><a href="https://zenodo.org/records/1133490" target="_blank" rel="noopener noreferrer">Dunhuang&nbsp;· Early Chan manuscripts</a>&nbsp;· XML</li>
+              <li>Any plain-text files you prepare yourself.</li>
+            </ul>
+          </details>
         </article>
 
         <article class="scope-col">
           <h3>Online source search</h3>
           <div class="scope-sub">35 online sources&nbsp;· records, excerpts or browser links</div>
-          <p>Send a query to a supported source and examine the text or records it supplies; some sources open their official search page instead. Provider limits apply. Sources are grouped into five regions for browsing:</p>
-          <ul>
-            <li><strong>Korea (13):</strong> Korean Classics DB (ITKC), Cyber Seodang (Dongyang Classics DB), Korean History Database integrated search, Annals of the Joseon Dynasty&nbsp;· NIKH search, NAHF Northeast Asian History Net search, NRICH&nbsp;· Wooden-tablet transcriptions, AKS Korean Historical Manuscript Archive, Kyujanggak&nbsp;· original texts, NMK&nbsp;· Oegyujanggak Uigwe, NRICH&nbsp;· Korean inscriptions, Korean Studies Institute&nbsp;· Diaries, Korean regional archives, AKS Promotion Portal&nbsp;· Old books.</li>
-            <li><strong>Japan (10):</strong> National Diet Library, Japan (NDL OCR), SAT Daizōkyō Text Database, University of Tokyo SHIPS (7 full-text databases selector)&nbsp;· official search, Digital Engishiki (official browser search, CC BY 4.0), CanD Chinese and Japanese poetry&nbsp;· references, Nabunken Mokkanko, Rekidai Hoan&nbsp;· Ryukyu, Jōdo-shū Zensho, Nihon Jurin Sōsho, Jōdo Shinshū Seiten.</li>
-            <li><strong>China (1):</strong> Zhejiang University Chinese Stone Inscription Database&nbsp;· transcription search.</li>
-            <li><strong>Taiwan (10):</strong> CBETA Chinese Buddhist Canon, DocuSky&nbsp;· 佛寺志靈應故事, Academia Sinica ITH Taiwan Full-text Database, Taiwan History Digital Library&nbsp;· Old Deeds, Academia Sinica Juyan Han Slips, DILA&nbsp;· Chinese Buddhist temple gazetteers, 中醫笈成 (Jicheng)&nbsp;· medical texts, Sino-Ryukyu records, Qing Huidian and Zeli, Academia Sinica&nbsp;· Old &amp; Middle Chinese corpora.</li>
-            <li><strong>Vietnam (1):</strong> Việt Điển Hán-Nôm OCR corpus.</li>
-          </ul>
+          <p>Send a query to a supported source and examine the text or records it supplies; some sources open their official search page instead.</p>
+          <details class="disclosure">
+            <summary>Online sources by region</summary>
+            <ul>
+              <li><strong>Korea (13):</strong> Korean Classics DB (ITKC), Cyber Seodang (Dongyang Classics DB), Korean History Database integrated search, Annals of the Joseon Dynasty&nbsp;· NIKH search, NAHF Northeast Asian History Net search, NRICH&nbsp;· Wooden-tablet transcriptions, AKS Korean Historical Manuscript Archive, Kyujanggak&nbsp;· original texts, NMK&nbsp;· Oegyujanggak Uigwe, NRICH&nbsp;· Korean inscriptions, Korean Studies Institute&nbsp;· Diaries, Korean regional archives, AKS Promotion Portal&nbsp;· Old books.</li>
+              <li><strong>Japan (10):</strong> National Diet Library, Japan (NDL OCR), SAT Daizōkyō Text Database, University of Tokyo SHIPS (7 full-text databases selector)&nbsp;· official search, Digital Engishiki (official browser search, CC BY 4.0), CanD Chinese and Japanese poetry&nbsp;· references, Nabunken Mokkanko, Rekidai Hoan&nbsp;· Ryukyu, Jōdo-shū Zensho, Nihon Jurin Sōsho, Jōdo Shinshū Seiten.</li>
+              <li><strong>China (1):</strong> Zhejiang University Chinese Stone Inscription Database&nbsp;· transcription search.</li>
+              <li><strong>Taiwan (10):</strong> CBETA Chinese Buddhist Canon, DocuSky&nbsp;· 佛寺志靈應故事, Academia Sinica ITH Taiwan Full-text Database, Taiwan History Digital Library&nbsp;· Old Deeds, Academia Sinica Juyan Han Slips, DILA&nbsp;· Chinese Buddhist temple gazetteers, 中醫笈成 (Jicheng)&nbsp;· medical texts, Sino-Ryukyu records, Qing Huidian and Zeli, Academia Sinica&nbsp;· Old &amp; Middle Chinese corpora.</li>
+              <li><strong>Vietnam (1):</strong> Việt Điển Hán-Nôm OCR corpus.</li>
+            </ul>
+          </details>
         </article>
       </div>
-    </section>
-
-    <section id="guides">
-      <h2>Topic guides</h2>
-      <div class="guide-grid">
-        <article class="guide-card">
-          <h3>Connected databases &amp; local imports</h3>
-          <p>Browse all 35 online connections across Korea, Japan, China, Taiwan, and Vietnam, their query/excerpt limits, and local XML/JSONL importers.</p>
-          <a class="card-link" href="databases/">Read database guide</a>
-        </article>
-        <article class="guide-card">
-          <h3>Pattern search workflow &amp; FAQ</h3>
-          <p>Learn Single search, Compound search (<span class="pattern" lang="lzh">以…爲</span>, <span class="pattern" lang="lzh">雖…而</span>, <span class="pattern" lang="lzh">非…不</span>), Pattern DSL expressions, structural grouping, and common troubleshooting answers.</p>
-          <a class="card-link" href="patterns/">Read pattern guide</a>
-        </article>
-        <article class="guide-card">
-          <h3>Local MCP server (20 tools)</h3>
-          <p>Configure the local stdio MCP server for AI research workflows with references-only defaults and explicit per-source <code class="syntax">--allow-source-text</code> grants.</p>
-          <a class="card-link" href="mcp/">Read MCP guide</a>
-        </article>
-      </div>
+      <p class="section-note">The database guide gives each source's query and excerpt limits and explains the local XML/JSONL importers. <a href="databases/">Read database guide</a></p>
     </section>
 
     <section id="guidance" class="guidance-section" aria-labelledby="guidance-title">
       <h2 id="guidance-title">Interpreting results</h2>
       <div class="guidance-copy">
-        <p>An empty result does not show that a pattern never occurs. Compound search groups candidates by structural cues into likely and less likely results; these do not establish a grammatical reading.</p>
-        <p>Before citing a candidate, open its source link where available and check the full passage and context.</p>
+        <p>An empty result does not show that a pattern never occurs. Compound search groups candidates by structural cues into likely and less likely results. These groups help you examine the evidence; they do not establish a grammatical reading.</p>
+        <p>Before citing a candidate, open its source link where available and check the full passage and context. Records that cannot be verified in the source text are marked as unverified.</p>
         <p>NDL's OCR text and Việt Điển's OCR snippets may contain recognition errors; check the primary image before citing.</p>
       </div>
     </section>

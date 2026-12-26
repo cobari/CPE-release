@@ -27,18 +27,29 @@ if (form) {
   form.append(status);
   let wasEmpty = false;
   const normalize = value => value.toLowerCase().replace(/\s+/g, " ").trim();
-  const cards = Array.from(document.querySelectorAll(".source-card"), card => ({
-    card, group: card.closest("section"), text: normalize(card.id.slice(3) + " " + card.textContent)
-  }));
+  // The shared summary label is left out, or its words would match every card.
+  const cards = Array.from(document.querySelectorAll(".source-card"), card => {
+    const details = card.querySelector("details");
+    const label = details.querySelector("summary").textContent;
+    const notes = details.textContent.replace(label, "");
+    const shown = normalize(card.id.slice(3) + " " + card.textContent.replace(details.textContent, ""));
+    return { card, details, group: card.closest("section"), shown, text: shown + " " + normalize(notes), opened: false };
+  });
   function filter() {
     const terms = normalize(query.value).split(" ");
     const {region, feature} = form.elements;
     let count = 0;
-    for (const {card, group, text} of cards) {
+    for (const entry of cards) {
+      const {card, details, group, shown, text} = entry;
       card.hidden = (region.value && group.id !== region.value) ||
         (feature.value && card.dataset.feature !== feature.value) ||
         !terms.every(term => text.includes(term));
       if (!card.hidden) count++;
+      // Open the notes when only they contain a searched word, so that the match
+      // is visible, and close them again unless the reader opened them.
+      const inNotes = !card.hidden && !terms.every(term => shown.includes(term));
+      if (inNotes && !details.open) details.open = entry.opened = true;
+      else if (!inNotes && entry.opened) details.open = entry.opened = false;
     }
     for (const group of groups) group.hidden = !group.querySelector(".source-card:not([hidden])");
     const isEmpty = count === 0;
@@ -51,14 +62,20 @@ if (form) {
   }
   function reveal(id) {
     const target = document.getElementById(id);
-    if (target?.closest("[hidden]")) {
+    if (!target) return;
+    const filtered = target.closest("[hidden]");
+    if (filtered) {
       form.reset();
       filter();
-      target.scrollIntoView();
     }
+    const closed = target.closest("details:not([open])");
+    const details = closed || (target.matches(".source-card") && target.querySelector("details"));
+    if (details) details.open = true;
+    if (filtered || closed) target.scrollIntoView();
   }
-  document.querySelector(".jump-nav").addEventListener("click", event => {
-    const link = event.target.closest("a");
+  // A click also covers a link to the current hash, which fires no hashchange.
+  document.addEventListener("click", event => {
+    const link = event.target.closest("a[href^='#']");
     if (link) reveal(link.hash.slice(1));
   });
   window.addEventListener("hashchange", () => reveal(location.hash.slice(1)));

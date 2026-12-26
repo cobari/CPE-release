@@ -91,7 +91,6 @@
           <a class="button" href="https://github.com/cobari/CPE-release/releases/tag/v5.1">Danh sách tệp phát hành v5.1<small>Gói mã nguồn cho macOS và Linux</small></a>
           <a class="button" href="https://github.com/cobari/CPE-release/blob/main/README.vi.md">Đọc hướng dẫn sử dụng<small>Tài liệu chi tiết (README)</small></a>
         </div>
-        <p class="action-note">Trên Windows, hãy chạy <code>cpe-gui.exe</code>. Bản Windows đã tích hợp bộ máy tìm kiếm viết bằng Rust. Trên macOS và Linux, bạn có thể dùng gói mã nguồn mà không cần cài Rust. Lần chạy đầu tiên cần kết nối Internet.</p>
       </div>
       <figure class="hero-preview">
         <picture>
@@ -125,21 +124,22 @@
       <div class="platforms-grid">
         <div class="platform-item">
           <h3>Windows</h3>
-          <p>Tải <code>cpe-gui.exe</code> từ bản phát hành v5.1 và nhấp đúp để chạy; không cần cài đặt Python. Ứng dụng chạy trên <a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/">Microsoft Edge WebView2 Runtime</a>; nếu cửa sổ không mở, hãy cài đặt WebView2 Runtime này.</p>
+          <p>Tải <code>cpe-gui.exe</code> từ bản phát hành v5.1 và nhấp đúp để chạy; không cần cài đặt Python. Ứng dụng chạy trên <a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/">Microsoft Edge WebView2 Runtime</a>; nếu cửa sổ không mở, hãy cài đặt WebView2 Runtime này. Bản Windows đã tích hợp bộ máy tìm kiếm viết bằng Rust.</p>
         </div>
         <div class="platform-item">
           <h3>macOS và Linux</h3>
-          <p>Tải gói mã nguồn từ bản phát hành v5.1, giải nén và chạy <code>cpe-gui.command</code> (macOS) hoặc <code>cpe-gui.sh</code> (Linux). Lần đầu khởi chạy, trình chạy sẽ hỏi ý kiến cài đặt uv và tự động tải môi trường Python cùng các phần phụ thuộc, yêu cầu có kết nối Internet.</p>
-        </div>
-        <div class="platform-item">
-          <h3>Dòng lệnh</h3>
-          <p>Gói mã nguồn cũng bao gồm công cụ dòng lệnh <code>cpe</code> để xuất CSV, JSONL và nhật ký thực thi. Xem <a href="https://github.com/cobari/CPE-release/blob/main/README.vi.md">hướng dẫn sử dụng</a> để biết chi tiết.</p>
-        </div>
-        <div class="platform-item">
-          <h3>Máy chủ MCP cục bộ</h3>
-          <p>Phiên bản 5.1 có thêm tùy chọn máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu cho thư mục văn bản, 35 nguồn trực tuyến, nhập và xuất dữ liệu. Xem <a href="mcp/">hướng dẫn MCP</a> để biết chi tiết.</p>
+          <p>Tải gói mã nguồn từ bản phát hành v5.1, giải nén và chạy <code>cpe-gui.command</code> (macOS) hoặc <code>cpe-gui.sh</code> (Linux). Lần đầu khởi chạy, trình chạy sẽ hỏi ý kiến cài đặt uv và tự động tải môi trường Python cùng các phần phụ thuộc, yêu cầu có kết nối Internet. Gói mã nguồn không cần cài Rust.</p>
         </div>
       </div>
+      <details class="advanced-panel">
+        <summary>Dòng lệnh và máy chủ MCP cục bộ</summary>
+        <div class="advanced-panel-body">
+          <h3>Dòng lệnh</h3>
+          <p>Gói mã nguồn cũng bao gồm công cụ dòng lệnh <code>cpe</code> để xuất CSV, JSONL và nhật ký thực thi. Xem <a href="https://github.com/cobari/CPE-release/blob/main/README.vi.md">hướng dẫn sử dụng</a> để biết chi tiết.</p>
+          <h3>Máy chủ MCP cục bộ</h3>
+          <p>Phiên bản 5.1 có thêm tùy chọn máy chủ stdio MCP cục bộ với 20 công cụ nghiên cứu cho thư mục văn bản, 35 nguồn trực tuyến, nhập và xuất dữ liệu. Mặc định chỉ trả về tham chiếu và siêu dữ liệu; muốn trả về văn bản hoặc đoạn trích, phải chỉ định <code class="syntax">--allow-source-text</code> cho từng nguồn. Xem <a href="mcp/">hướng dẫn MCP</a> để biết chi tiết.</p>
+        </div>
+      </details>
 
       <h3 class="section-subhead">Các bước tìm kiếm đầu tiên</h3>
       <div class="steps-grid">
@@ -156,24 +156,8 @@
           <p>Xem kết quả hoặc bản ghi thư mục được trả về. Mở liên kết nguồn khi có để đối chiếu ngữ cảnh gốc. Trong Tìm kiếm cặp, xem thêm văn bản A/B và cách phân nhóm theo dấu hiệu cấu trúc nếu có.</p>
         </div>
       </div>
-    </section>
-
-    <section id="features">
-      <h2>Chức năng chính</h2>
-      <div class="method-grid">
-        <div class="method-item">
-          <h3>Kết quả trong ngữ cảnh</h3>
-          <p>Xem kết quả trong ngữ cảnh được cung cấp. Kết quả không đối chiếu được với nguyên văn sẽ ghi rõ là chưa xác minh. Nếu có liên kết xuất xứ, bạn có thể kiểm tra toàn văn tài liệu gốc.</p>
-        </div>
-        <div class="method-item">
-          <h3>Sáu ngôn ngữ giao diện</h3>
-          <p>Tiếng Việt, tiếng Hàn, tiếng Nhật, tiếng Trung giản thể, tiếng Trung phồn thể và tiếng Anh. Thay đổi ngôn ngữ giao diện không bao giờ làm biến đổi hay thay thế văn bản gốc.</p>
-        </div>
-        <div class="method-item">
-          <h3>Công cụ hỗ trợ, không phải bộ phân tích cú pháp</h3>
-          <p>Trong Tìm kiếm cặp, công cụ chỉ phân loại kết quả theo dấu hiệu cấu trúc thành nhóm khả năng phù hợp cao và thấp. Cách phân nhóm này không phải kết luận ngữ pháp; việc đọc và đánh giá vẫn thuộc về bạn.</p>
-        </div>
-      </div>
+      <p class="section-note">Giao diện có tiếng Việt, tiếng Hàn, tiếng Nhật, tiếng Trung giản thể, tiếng Trung phồn thể và tiếng Anh. Thay đổi ngôn ngữ giao diện không bao giờ làm biến đổi hay thay thế văn bản gốc.</p>
+      <p class="section-note">Hai chế độ tìm kiếm, biểu thức Mẫu DSL, phân nhóm cấu trúc và các câu hỏi thường gặp được trình bày ở trang riêng. <a href="patterns/">Xem hướng dẫn mẫu câu</a></p>
     </section>
 
     <section id="scope">
@@ -183,56 +167,42 @@
           <h3>Văn bản của bạn</h3>
           <div class="scope-sub">Toàn văn trên máy tính của bạn</div>
           <p>Thư mục bạn chọn: các tệp <span class="nb">UTF-8</span> .txt và .md, cùng các tệp .texts.jsonl do ứng dụng chuyển đổi từ tài liệu gốc của các viện nghiên cứu. Toàn văn mỗi tệp đều được tìm kiếm ngoại tuyến.</p>
-          <ul>
-            <li>Tài liệu gốc từ Cổng dữ liệu công cộng Hàn Quốc của Viện Lịch sử Quốc gia Hàn Quốc (NIKH), Viện Dịch thuật Kinh điển Hàn Quốc và Học viện Nghiên cứu Hàn Quốc được lưu thành gói văn bản có thể tìm kiếm.</li>
-            <li>Chinese Text Project (CTP/CText, ctext.org): có thể thử tải một chương mà không cần khóa nếu CTP cho phép; danh mục toàn bộ chương của tác phẩm yêu cầu khóa API CTP của bạn.</li>
-            <li>Các phần chọn lọc từ địa chí quý hiếm của MPIWG, tài liệu Project Gutenberg và NDL, tệp XML từ CBETA và NIKH.</li>
-            <li><a href="https://zenodo.org/records/1133490" target="_blank" rel="noopener noreferrer">Bản chép tay Thiền tông sơ kỳ ở Đôn Hoàng</a>&nbsp;· XML</li>
-            <li>Tệp văn bản thuần túy do bạn tự chuẩn bị.</li>
-          </ul>
+          <details class="disclosure">
+            <summary>Tài liệu có thể nhập hoặc tự chuẩn bị</summary>
+            <ul>
+              <li>Tài liệu gốc từ Cổng dữ liệu công cộng Hàn Quốc của Viện Lịch sử Quốc gia Hàn Quốc (NIKH), Viện Dịch thuật Kinh điển Hàn Quốc và Học viện Nghiên cứu Hàn Quốc được lưu thành gói văn bản có thể tìm kiếm.</li>
+              <li>Chinese Text Project (CTP/CText, ctext.org): có thể thử tải một chương mà không cần khóa nếu CTP cho phép; danh mục toàn bộ chương của tác phẩm yêu cầu khóa API CTP của bạn.</li>
+              <li>Các phần chọn lọc từ địa chí quý hiếm của MPIWG, tài liệu Project Gutenberg và NDL, tệp XML từ CBETA và NIKH.</li>
+              <li><a href="https://zenodo.org/records/1133490" target="_blank" rel="noopener noreferrer">Bản chép tay Thiền tông sơ kỳ ở Đôn Hoàng</a>&nbsp;· XML</li>
+              <li>Tệp văn bản thuần túy do bạn tự chuẩn bị.</li>
+            </ul>
+          </details>
         </article>
 
         <article class="scope-col">
           <h3>Tìm kiếm nguồn trực tuyến</h3>
           <div class="scope-sub">35 nguồn trực tuyến&nbsp;· thông tin thư mục, đoạn trích hoặc liên kết tìm kiếm</div>
-          <p>Gửi từ khóa đến các nguồn được hỗ trợ và xem đoạn trích hoặc bản ghi thư mục được trả về; một số nguồn sẽ mở trang tìm kiếm chính thức thay vì trả về kết quả. Số kết quả tuân theo giới hạn của từng nguồn. Các nguồn được chia theo 5 khu vực:</p>
-          <ul>
-            <li><strong>Hàn Quốc (13):</strong> CSDL Kinh điển Hàn Quốc (ITKC), Cyber Seodang (CSDL Kinh điển phương Đông), Tra cứu tổng hợp CSDL Lịch sử Hàn Quốc, Thực lục triều Joseon&nbsp;· tìm kiếm NIKH, Tra cứu Mạng Lịch sử Đông Bắc Á của NAHF, Thẻ gỗ NRICH (Hàn Quốc), Lưu trữ bản thảo lịch sử Hàn Quốc AKS, Kyujanggak&nbsp;· nguyên văn, Bảo tàng Quốc gia Hàn Quốc&nbsp;· Nghi quỹ Ngoại Khuê Chương Các, NRICH&nbsp;· Kim thạch văn Hàn Quốc, Viện Quốc học Hàn Quốc&nbsp;· Nhật ký, Kho tư liệu địa phương Hàn Quốc, Cổng kết quả AKS&nbsp;· Cổ thư và cổ văn thư.</li>
-            <li><strong>Nhật Bản (10):</strong> Thư viện Quốc hội Nhật Bản (NDL OCR), CSDL văn bản Đại tạng kinh SAT, SHIPS Đại học Tokyo (bộ chọn 7 CSDL toàn văn)&nbsp;· tìm kiếm chính thức, Digital Engishiki (tìm kiếm trình duyệt chính thức, CC BY 4.0), Thơ Trung Quốc và Nhật Bản CanD&nbsp;· tham chiếu, Kho thẻ gỗ Mokkan của Nabunken, Lịch đại bảo án&nbsp;· Lưu Cầu, Tịnh độ tông toàn thư, Nhật Bản Nho lâm tùng thư, Tịnh độ Chân tông thánh điển.</li>
-            <li><strong>Trung Quốc (1):</strong> CSDL văn bia Trung Quốc (Đại học Chiết Giang)&nbsp;· tìm bản phiên văn.</li>
-            <li><strong>Đài Loan (10):</strong> Đại tạng kinh Hán văn CBETA, DocuSky&nbsp;· 佛寺志靈應故事, CSDL toàn văn Đài Loan (ITH, Academia Sinica), Thư viện số Lịch sử Đài Loan&nbsp;· Văn khế cổ, Thẻ tre gỗ thời Hán ở Cư Diên, Academia Sinica, DILA&nbsp;· Địa chí chùa Phật giáo Trung Quốc, 中醫笈成 (Jicheng)&nbsp;· thư tịch y học Trung Quốc, Sử liệu Trung Quốc – Lưu Cầu, Đại Thanh hội điển và tắc lệ, Academia Sinica&nbsp;· Ngữ liệu Hán ngữ Thượng cổ &amp; Trung cổ.</li>
-            <li><strong>Việt Nam (1):</strong> Kho OCR Hán-Nôm (Hán Nôm) Việt Điển.</li>
-          </ul>
+          <p>Gửi từ khóa đến các nguồn được hỗ trợ và xem đoạn trích hoặc bản ghi thư mục được trả về; một số nguồn sẽ mở trang tìm kiếm chính thức thay vì trả về kết quả.</p>
+          <details class="disclosure">
+            <summary>Nguồn trực tuyến theo khu vực</summary>
+            <ul>
+              <li><strong>Hàn Quốc (13):</strong> CSDL Kinh điển Hàn Quốc (ITKC), Cyber Seodang (CSDL Kinh điển phương Đông), Tra cứu tổng hợp CSDL Lịch sử Hàn Quốc, Thực lục triều Joseon&nbsp;· tìm kiếm NIKH, Tra cứu Mạng Lịch sử Đông Bắc Á của NAHF, Thẻ gỗ NRICH (Hàn Quốc), Lưu trữ bản thảo lịch sử Hàn Quốc AKS, Kyujanggak&nbsp;· nguyên văn, Bảo tàng Quốc gia Hàn Quốc&nbsp;· Nghi quỹ Ngoại Khuê Chương Các, NRICH&nbsp;· Kim thạch văn Hàn Quốc, Viện Quốc học Hàn Quốc&nbsp;· Nhật ký, Kho tư liệu địa phương Hàn Quốc, Cổng kết quả AKS&nbsp;· Cổ thư và cổ văn thư.</li>
+              <li><strong>Nhật Bản (10):</strong> Thư viện Quốc hội Nhật Bản (NDL OCR), CSDL văn bản Đại tạng kinh SAT, SHIPS Đại học Tokyo (bộ chọn 7 CSDL toàn văn)&nbsp;· tìm kiếm chính thức, Digital Engishiki (tìm kiếm trình duyệt chính thức, CC BY 4.0), Thơ Trung Quốc và Nhật Bản CanD&nbsp;· tham chiếu, Kho thẻ gỗ Mokkan của Nabunken, Lịch đại bảo án&nbsp;· Lưu Cầu, Tịnh độ tông toàn thư, Nhật Bản Nho lâm tùng thư, Tịnh độ Chân tông thánh điển.</li>
+              <li><strong>Trung Quốc (1):</strong> CSDL văn bia Trung Quốc (Đại học Chiết Giang)&nbsp;· tìm bản phiên văn.</li>
+              <li><strong>Đài Loan (10):</strong> Đại tạng kinh Hán văn CBETA, DocuSky&nbsp;· 佛寺志靈應故事, CSDL toàn văn Đài Loan (ITH, Academia Sinica), Thư viện số Lịch sử Đài Loan&nbsp;· Văn khế cổ, Thẻ tre gỗ thời Hán ở Cư Diên, Academia Sinica, DILA&nbsp;· Địa chí chùa Phật giáo Trung Quốc, 中醫笈成 (Jicheng)&nbsp;· thư tịch y học Trung Quốc, Sử liệu Trung Quốc – Lưu Cầu, Đại Thanh hội điển và tắc lệ, Academia Sinica&nbsp;· Ngữ liệu Hán ngữ Thượng cổ &amp; Trung cổ.</li>
+              <li><strong>Việt Nam (1):</strong> Kho OCR Hán-Nôm (Hán Nôm) Việt Điển.</li>
+            </ul>
+          </details>
         </article>
       </div>
-    </section>
-
-    <section id="guides">
-      <h2>Hướng dẫn chuyên đề</h2>
-      <div class="guide-grid">
-        <article class="guide-card">
-          <h3>Nguồn trực tuyến và nhập văn bản cục bộ</h3>
-          <p>Xem chi tiết phạm vi và giới hạn của 35 nguồn trực tuyến tại Hàn Quốc, Nhật Bản, Trung Quốc, Đài Loan và Việt Nam cùng các cách nhập XML/JSONL cục bộ.</p>
-          <a class="card-link" href="databases/">Xem hướng dẫn nguồn</a>
-        </article>
-        <article class="guide-card">
-          <h3>Quy trình tìm mẫu câu Hán văn &amp; FAQ</h3>
-          <p>Hướng dẫn Tìm kiếm đơn, Tìm kiếm cặp (<span class="pattern" lang="lzh">以…爲</span>, <span class="pattern" lang="lzh">雖…而</span>, <span class="pattern" lang="lzh">非…不</span>), biểu thức Mẫu DSL, phân nhóm cấu trúc và các câu hỏi thường gặp.</p>
-          <a class="card-link" href="patterns/">Xem hướng dẫn mẫu câu</a>
-        </article>
-        <article class="guide-card">
-          <h3>Máy chủ MCP cục bộ (20 công cụ)</h3>
-          <p>Thiết lập máy chủ stdio MCP cục bộ với mặc định chỉ trả về tham chiếu và siêu dữ liệu cùng quyền <code class="syntax">--allow-source-text</code> theo từng nguồn.</p>
-          <a class="card-link" href="mcp/">Xem hướng dẫn MCP</a>
-        </article>
-      </div>
+      <p class="section-note">Phạm vi và giới hạn của từng nguồn cùng các cách nhập XML/JSONL cục bộ được trình bày ở trang riêng. <a href="databases/">Xem hướng dẫn nguồn</a></p>
     </section>
 
     <section id="guidance" class="guidance-section" aria-labelledby="guidance-title">
       <h2 id="guidance-title">Lưu ý khi diễn giải kết quả</h2>
       <div class="guidance-copy">
-        <p>Không có kết quả không có nghĩa là mẫu câu đó chưa từng được dùng. Trong Tìm kiếm cặp, việc phân nhóm chỉ là gợi ý cấu trúc để hỗ trợ tra cứu, không phải kết luận ngữ pháp.</p>
-        <p>Trước khi trích dẫn, hãy mở liên kết xuất xứ khi có để kiểm tra toàn bộ văn bản và ngữ cảnh.</p>
+        <p>Không có kết quả không có nghĩa là mẫu câu đó chưa từng được dùng. Tìm kiếm cặp phân loại kết quả theo dấu hiệu cấu trúc thành nhóm khả năng phù hợp cao và thấp để hỗ trợ tra cứu. Cách phân nhóm này không phải kết luận ngữ pháp; việc đọc và đánh giá vẫn thuộc về bạn.</p>
+        <p>Trước khi trích dẫn, hãy mở liên kết xuất xứ khi có để kiểm tra toàn bộ văn bản và ngữ cảnh. Kết quả không đối chiếu được với nguyên văn sẽ ghi rõ là chưa xác minh.</p>
         <p>Văn bản OCR của NDL và đoạn trích OCR của Việt Điển có thể chứa lỗi nhận dạng; vui lòng kiểm tra hình ảnh trang trước khi trích dẫn.</p>
       </div>
     </section>
