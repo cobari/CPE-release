@@ -117,7 +117,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   }
 }</code></pre>
         <h3 id="mcp-windows-config">Mẫu cấu hình tệp thực thi Windows</h3>
-        <p>Trên Windows không cần cài Python, bạn có thể tải tệp thực thi độc lập <a href="https://github.com/cobari/CPE-release/releases/download/v5.0/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v5.0)</a> và cấu hình trực tiếp trong máy khách stdio MCP:</p>
+        <p>Trên Windows không cần cài Python, bạn có thể tải tệp thực thi độc lập <a href="https://github.com/cobari/CPE-release/releases/download/v5.1/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v5.1)</a> và cấu hình trực tiếp trong máy khách stdio MCP:</p>
         <button type="button" class="copy-code" hidden data-success="Đã sao chép" data-fallback="Hãy chọn và sao chép thủ công">Sao chép mã</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
@@ -152,8 +152,8 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
         <table role="table" class="data-table" aria-labelledby="mcp-startup-flags">
           <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Tham số</th><th scope="col" role="columnheader">Phạm vi cho phép</th><th scope="col" role="columnheader">Điều không được cấp</th></tr></thead>
           <tbody role="rowgroup">
-            <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--allow-source-text SOURCE</code></th><td role="cell" data-label="Phạm vi cho phép">Có thể lặp lại (không có giá trị all): local–local4, 26 mã nguồn trực tuyến, docusky:DATABASE, import:PROVIDER.</td><td role="cell" data-label="Điều không được cấp">Không phải giấy phép bản quyền, cam kết không lưu dữ liệu hay chứng nhận chạy mô hình cục bộ.</td></tr>
-            <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--enable-online SOURCE</code></th><td role="cell" data-label="Phạm vi cho phép">Cho phép kết nối nguồn trực tuyến (all, docusky:DATABASE hoặc 26 mã trực tuyến).</td><td role="cell" data-label="Điều không được cấp">Không cho phép trả về đoạn trích nếu thiếu <code class="syntax">--allow-source-text</code> tương ứng.</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--allow-source-text SOURCE</code></th><td role="cell" data-label="Phạm vi cho phép">Có thể lặp lại (không có giá trị all): local–local4, 35 mã nguồn trực tuyến, docusky:DATABASE, import:PROVIDER.</td><td role="cell" data-label="Điều không được cấp">Không phải giấy phép bản quyền, cam kết không lưu dữ liệu hay chứng nhận chạy mô hình cục bộ.</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--enable-online SOURCE</code></th><td role="cell" data-label="Phạm vi cho phép">Cho phép kết nối nguồn trực tuyến (all, docusky:DATABASE hoặc 35 mã trực tuyến).</td><td role="cell" data-label="Điều không được cấp">Không cho phép trả về đoạn trích nếu thiếu <code class="syntax">--allow-source-text</code> tương ứng.</td></tr>
             <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--enable-import PROVIDER</code></th><td role="cell" data-label="Phạm vi cho phép">Cho phép dùng trình nhập và xem siêu dữ liệu xem trước/tiến độ.</td><td role="cell" data-label="Điều không được cấp">Không trả về văn bản đơn vị thô nếu thiếu import:PROVIDER.</td></tr>
             <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--read-root / --write-root</code></th><td role="cell" data-label="Phạm vi cho phép">Giới hạn thư mục đọc/ghi hợp lệ (từ chối symlink và junction vượt ra ngoài gốc).</td><td role="cell" data-label="Điều không được cấp">Quyền truy cập đường dẫn không đồng nghĩa quyền tiết lộ văn bản gốc.</td></tr>
           </tbody>
@@ -198,7 +198,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <aside class="cta-band">
       <div>
         <h2>Khám phá đầy đủ hệ sinh thái CPE</h2>
-        <p>Xem giới hạn của 26 nguồn trực tuyến và quy tắc tìm mẫu câu dùng chung cho cả GUI và MCP.</p>
+        <p>Xem giới hạn của 35 nguồn trực tuyến và quy tắc tìm mẫu câu dùng chung cho cả GUI và MCP.</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../vi/">Tải xuống &amp; tổng quan</a>
@@ -208,7 +208,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     </aside>
   </main>
   <footer class="site-foot">
-    <p>Phiên bản 5.0 (tag v5.0). Giấy phép MIT. Dự án cá nhân độc lập, không liên kết với các cơ quan hoặc cơ sở dữ liệu được kết nối. Không đính kèm kho ngữ liệu, bản dịch hiện đại hoặc phản hồi API gốc.</p>
+    <p>Phiên bản 5.1 (tag v5.1). Giấy phép MIT. Dự án cá nhân độc lập, không liên kết với các cơ quan hoặc cơ sở dữ liệu được kết nối. Không đính kèm kho ngữ liệu, bản dịch hiện đại hoặc phản hồi API gốc.</p>
     <p>Mã nguồn và các bản phát hành trên GitHub&nbsp;· <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">Gửi góp ý và đề xuất (Google Biểu mẫu)</a></p>
   </footer>

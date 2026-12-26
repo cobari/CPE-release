@@ -6,7 +6,7 @@
   <meta name="robots" content="index, follow">
   <meta name="googlebot" content="index, follow">
   <title>古漢語與文言文句型本機 MCP 伺服器指南｜CPE</title>
-  <meta name="description" content="連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 26 個來源。">
+  <meta name="description" content="連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 35 個來源。">
   <link rel="canonical" href="https://cobari.github.io/CPE-release/zh-hant/mcp/">
   <link rel="alternate" hreflang="en" href="https://cobari.github.io/CPE-release/mcp/">
   <link rel="alternate" hreflang="ko" href="https://cobari.github.io/CPE-release/ko/mcp/">
@@ -18,7 +18,7 @@
   <meta property="og:type" content="article">
   <meta property="og:site_name" content="Classic Pattern Explorer">
   <meta property="og:title" content="古漢語與文言文句型本機 MCP 伺服器指南｜CPE">
-  <meta property="og:description" content="連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 26 個來源。">
+  <meta property="og:description" content="連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 35 個來源。">
   <meta property="og:url" content="https://cobari.github.io/CPE-release/zh-hant/mcp/">
   <meta property="og:locale" content="zh_TW">
   <meta property="og:locale:alternate" content="en_US">
@@ -32,10 +32,10 @@
   <meta property="og:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="古漢語與文言文句型本機 MCP 伺服器指南｜CPE">
-  <meta name="twitter:description" content="連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 26 個來源。">
+  <meta name="twitter:description" content="連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 35 個來源。">
   <meta name="twitter:image" content="https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png">
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 檢索介面（繁體中文）。">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"面向古漢語與文言文句型研究的本機 MCP 伺服器","description":"連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 26 個來源。","url":"https://cobari.github.io/CPE-release/zh-hant/mcp/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-26","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/mcp/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"面向古漢語與文言文句型研究的本機 MCP 伺服器","description":"連接 Claude Desktop 或 Cursor，透過本機 stdio MCP 伺服器檢索古漢語與文言文句型虛詞，支援本機文本與 CBETA、NDL、ITKC 等 35 個來源。","url":"https://cobari.github.io/CPE-release/zh-hant/mcp/","inLanguage":"zh-Hant","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-zh-hant.png","datePublished":"2026-11-28","dateModified":"2026-12-26","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/zh-hant/mcp/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概覽","item":"https://cobari.github.io/CPE-release/zh-hant/"},{"@type":"ListItem","position":2,"name":"本機 MCP 伺服器","item":"https://cobari.github.io/CPE-release/zh-hant/mcp/"}]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"為什麼 MCP 主機只顯示出處資訊，沒有摘錄？","acceptedAnswer":{"@type":"Answer","text":"CPE 預設只傳回出處資訊和中繼資料。用 list_sources 查看已啟用的來源，用 get_source_details 查看支援的檢索方式。若要取得 CBETA 摘錄，使用 \"--enable-online\", \"cbeta\" 允許發出請求，再用 \"--allow-source-text\", \"cbeta\" 允許傳回正文給 MCP 主機。"}},{"@type":"Question","name":"如何核對 CBETA 或 NDL 的檢索結果？","acceptedAnswer":{"@type":"Answer","text":"檢索 CBETA 時，開啟結果連結指向的卷，查看命中處的上下文。檢索 NDL 時，請輸入至少兩個連續字元，並將 OCR 摘錄與該頁的掃描影像核對。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
@@ -117,7 +117,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
   }
 }</code></pre>
         <h3 id="mcp-windows-config">Windows 獨立<wbr>執行檔<wbr>設定<wbr>範例</h3>
-        <p>若無需安裝 Python 環境，可直接下載 Windows 獨立執行檔 <a href="https://github.com/cobari/CPE-release/releases/download/v5.0/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v5.0)</a> 並於 stdio MCP 用戶端中如下設定：</p>
+        <p>若無需安裝 Python 環境，可直接下載 Windows 獨立執行檔 <a href="https://github.com/cobari/CPE-release/releases/download/v5.1/cpe-mcp.exe"><code>cpe-mcp.exe</code> (v5.1)</a> 並於 stdio MCP 用戶端中如下設定：</p>
         <button type="button" class="copy-code" hidden data-success="已複製" data-fallback="請手動選取並複製">複製程式碼</button>
         <pre class="code-block" tabindex="0" role="region" aria-labelledby="mcp-windows-config"><code>{
   &quot;mcpServers&quot;: {
@@ -152,8 +152,8 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
         <table role="table" class="data-table" aria-labelledby="mcp-startup-flags">
           <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">啟動參數</th><th scope="col" role="columnheader">授予的能力</th><th scope="col" role="columnheader">未授予的範圍</th></tr></thead>
           <tbody role="rowgroup">
-            <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--allow-source-text SOURCE</code></th><td role="cell" data-label="授予的能力">可重複指定（無 all 值）：local–local4、26 個線上 ID、docusky:DATABASE、import:PROVIDER。</td><td role="cell" data-label="未授予的範圍">不構成出版方授權許可、零留存保證或本機模型執行證明。</td></tr>
-            <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--enable-online SOURCE</code></th><td role="cell" data-label="授予的能力">允許向指定線上來源發送查詢（all、docusky:DATABASE 或 26 個線上 ID）。</td><td role="cell" data-label="未授予的範圍">不包含傳回原文摘錄的權限，仍須配對 <code class="syntax">--allow-source-text</code>。</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--allow-source-text SOURCE</code></th><td role="cell" data-label="授予的能力">可重複指定（無 all 值）：local–local4、35 個線上 ID、docusky:DATABASE、import:PROVIDER。</td><td role="cell" data-label="未授予的範圍">不構成出版方授權許可、零留存保證或本機模型執行證明。</td></tr>
+            <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--enable-online SOURCE</code></th><td role="cell" data-label="授予的能力">允許向指定線上來源發送查詢（all、docusky:DATABASE 或 35 個線上 ID）。</td><td role="cell" data-label="未授予的範圍">不包含傳回原文摘錄的權限，仍須配對 <code class="syntax">--allow-source-text</code>。</td></tr>
             <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--enable-import PROVIDER</code></th><td role="cell" data-label="授予的能力">允許呼叫匯入提供方並檢視預覽與進度中繼資料。</td><td role="cell" data-label="未授予的範圍">未授予 import:PROVIDER 時不傳回原始單元文本。</td></tr>
             <tr role="row"><th scope="row" role="rowheader"><code class="syntax">--read-root / --write-root</code></th><td role="cell" data-label="授予的能力">限定工具可讀寫的檔案系統根目錄（拒絕越界符號連結與目錄聯接）。</td><td role="cell" data-label="未授予的範圍">路徑讀寫權不等於原文文本揭露授權。</td></tr>
           </tbody>
@@ -198,7 +198,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     <aside class="cta-band">
       <div>
         <h2>繼續<wbr>了解<wbr>資料<wbr>來源與<wbr>句式<wbr>檢索</h2>
-        <p>查看 GUI 與 MCP 工具共同遵循的 26 個來源限制與模式 DSL 語法。</p>
+        <p>查看 GUI 與 MCP 工具共同遵循的 35 個來源限制與模式 DSL 語法。</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../zh-hant/">下載與概覽</a>
@@ -208,7 +208,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
     </aside>
   </main>
   <footer class="site-foot">
-    <p>版本 5.0（標籤 v5.0）。MIT 授權條款。本專案為獨立個人專案，與所連線的各學術機構或資料庫均無隸屬關係。各資料庫原文語料、現代譯文及 API 原始回應均不隨軟體套件散布。</p>
+    <p>版本 5.1（標籤 v5.1）。MIT 授權條款。本專案為獨立個人專案，與所連線的各學術機構或資料庫均無隸屬關係。各資料庫原文語料、現代譯文及 API 原始回應均不隨軟體套件散布。</p>
     <p>GitHub 上的原始碼與發布&nbsp;· <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">提供意見與建議（Google 表單）</a></p>
   </footer>
