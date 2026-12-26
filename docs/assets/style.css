@@ -427,11 +427,13 @@ p:last-child {
   outline-offset: 3px;
 }
 
-/* Hero interface preview figure; its caption names it, so no label above. */
+/* Hero interface preview figure; its caption names it, so no label above.
+   The small margin adds to the hero grid gap. A larger one pushes the picture
+   below the first screen of a 1440x900 window. */
 .hero-preview {
   grid-column: 1 / -1;
   grid-row: 2;
-  margin: 36px 0 0;
+  margin: 4px 0 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: var(--surface);
@@ -716,9 +718,6 @@ main > .compare-card {
   .action-secondary .button {
     width: 100%;
   }
-  .hero-preview {
-    margin: 24px 0 0;
-  }
 }
 
 @media (max-width: 860px) {
@@ -775,9 +774,6 @@ main > .compare-card {
   }
   .step-item {
     padding: 18px 20px;
-  }
-  .hero-preview {
-    margin: 20px 0 0;
   }
   /* Narrow screens get a capture of one result at a readable size. */
   .hero-preview img {
@@ -1413,13 +1409,13 @@ h1 .pattern {
   border-radius: var(--radius-card);
   background: var(--surface);
 }
-.sample-controls, .quick-links {
+.sample-controls {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 12px;
   align-items: center;
+  margin-top: 12px;
 }
-.sample-controls, .quick-links { margin-top: 12px; }
 .samples p { font-size: clamp(1.35rem, 2vw, 1.75rem); margin: 12px 0 4px; line-height: 1.7; }
 .samples mark {
   background: var(--pattern-bg);
@@ -1460,7 +1456,6 @@ h1 .pattern {
   text-underline-offset: 0.18em;
   text-decoration-skip-ink: none;
 }
-.quick-links .card-link { margin: 0; display: inline-flex; align-items: center; min-height: 44px; }
 .source-filter {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) auto;
