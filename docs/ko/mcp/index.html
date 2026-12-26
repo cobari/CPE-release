@@ -79,7 +79,7 @@
       <p class="lead">CPE를 AI 앱에 연결하면 대화하면서 내 컴퓨터의 텍스트를 검색하고 35개 온라인 한문 DB를 이용할 수 있습니다.</p>
       <p class="meta-note">기본 설정에서는 출처와 자료 정보만 AI 앱에 전달됩니다. 원문이나 발췌문을 전달하려면 자료원별로 직접 허용해야 합니다.</p>
       <p class="meta-note">자료원 목록을 간단히 보려면 <code>list_sources(compact=true)</code>&#8288;를 사용하세요. 다음 항목은 <code>next_start</code> 값으로 이어서 조회합니다. 원문 접근 권한은 그대로 유지됩니다.</p>
-      <nav class="jump-nav" aria-label="이 페이지의 목차"><a href="#mcp-windows-config">Windows 빠른 연결</a><a href="#mcp-startup-flags">원문 전달 허용 설정</a><a href="#mcp-source-faq">자주 묻는 질문</a><a href="#tools">AI 앱에서 쓸 수 있는 기능 (24가지)</a><a href="#mcp-advanced">고급 안내 (Python·uv)</a><a href="#publication">유의사항</a></nav>
+      <nav class="jump-nav" aria-label="이 페이지의 목차"><a href="#mcp-windows-config">Windows 빠른 연결</a><a href="#mcp-startup-flags">원문 전달 허용 설정</a><a href="#mcp-source-faq">자주 묻는 질문</a><a href="#tools">AI 앱에서 쓸 수 있는 기능 (25가지)</a><a href="#mcp-advanced">고급 안내 (Python·uv)</a><a href="#publication">유의사항</a></nav>
     </section>
     <section>
       <h2 id="mcp-windows-config">Windows <span class="nb">실행 파일로</span> 바로 연결하기</h2>
@@ -134,7 +134,7 @@
       </div>
     </section>
     <section>
-      <h2 id="tools">AI 앱에서 <span class="nb">쓸 수 있는</span> 기능 (24가지)</h2>
+      <h2 id="tools">AI 앱에서 <span class="nb">쓸 수 있는</span> 기능 (25가지)</h2>
       <p class="meta-note">AI 앱에서 호출하는 모든 검색도 일반 프로그램과 동일하게 출처 범위 표기, 요청 간격 제한, 응답 크기 보호 규칙을 그대로 따릅니다.</p>
       <div class="steps-grid">
         <article class="step-item">
@@ -142,8 +142,8 @@
           <p>등록된 폴더와 온라인 DB 목록을 확인하고, 작품 이름으로 자료원을 찾거나 자료원별 검색 제한을 조회하고 폴더를 바꿉니다(<code>get_workspace</code>, <code>list_sources</code>, <code>get_source_details</code>, <code>find_work_sources</code>, <code>get_source_catalog</code>, <code>configure_workspace</code>, <code>manage_library</code>).</p>
         </article>
         <article class="step-item">
-          <h3>한문 검색 (4가지)</h3>
-          <p><span class="nb">단일·</span>복합 검색, 최대 4개 자료원 동시 검색, 패턴 DSL 문형 검색, ITKC 단계별 검색을 실행합니다(<code>search_pattern</code>, <code>search_sources</code>, <code>search_dsl</code>, <code>itkc_search</code>).</p>
+          <h3>한문 검색 (5가지)</h3>
+          <p><span class="nb">단일·</span>복합 검색, 최대 4개 자료원 동시 검색, 패턴 DSL 문형 검색, ITKC 단계별 검색을 실행합니다. 구조를 검토한 DocuSky DB는 다음 쪽을 한 번에 한 쪽씩, 최대 5쪽까지 이어서 받을 수 있습니다(<code>search_pattern</code>, <code>search_sources</code>, <code>search_dsl</code>, <code>itkc_search</code>, <code>continue_docusky_search</code>).</p>
         </article>
         <article class="step-item">
           <h3>검색 결과 읽기와 비교 (5가지)</h3>

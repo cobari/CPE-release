@@ -182,7 +182,7 @@ uv run --locked python itkc_search.py --help
 
 ### 本機 MCP 伺服器（AI 整合）
 
-5.1 版本包含基於官方 Python SDK v2 的本機 stdio MCP (Model Context Protocol) 伺服器。提供 24 個結構化工具，涵蓋 4 個本機文獻庫插槽、全部 35 個線上資料來源轉接器、典藏目錄、分步 ITKC 典籍集工作階段、漢文句型 DSL 檢索、安全的語料匯入流程以及 CSV/JSONL 直接匯出。
+5.1 版本包含基於官方 Python SDK v2 的本機 stdio MCP (Model Context Protocol) 伺服器。提供 25 個結構化工具，涵蓋 4 個本機文獻庫插槽、全部 35 個線上資料來源轉接器、典藏目錄、分步 ITKC 典籍集工作階段、漢文句型 DSL 檢索、安全的語料匯入流程以及 CSV/JSONL 直接匯出。
 
 ```sh
 # 透過 stdio 啟動 MCP 伺服器，並允許傳送本機原文

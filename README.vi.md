@@ -182,7 +182,7 @@ uv run --locked python itkc_search.py --help
 
 ### Máy chủ MCP cục bộ (Tích hợp AI)
 
-Phiên bản 5.1 bao gồm máy chủ stdio MCP (Model Context Protocol) cục bộ tùy chọn dựa trên Python SDK v2 chính thức. Máy chủ cung cấp 24 công cụ có cấu trúc bao quát 4 ngăn thư viện cục bộ, toàn bộ 35 bộ điều hợp nguồn trực tuyến, danh mục nhà cung cấp, phiên làm việc theo giai đoạn cho các bộ sưu tập ITKC, tìm kiếm DSL mẫu câu Hán văn, quy trình nhập ngữ liệu an toàn và xuất trực tiếp tệp CSV/JSONL.
+Phiên bản 5.1 bao gồm máy chủ stdio MCP (Model Context Protocol) cục bộ tùy chọn dựa trên Python SDK v2 chính thức. Máy chủ cung cấp 25 công cụ có cấu trúc bao quát 4 ngăn thư viện cục bộ, toàn bộ 35 bộ điều hợp nguồn trực tuyến, danh mục nhà cung cấp, phiên làm việc theo giai đoạn cho các bộ sưu tập ITKC, tìm kiếm DSL mẫu câu Hán văn, quy trình nhập ngữ liệu an toàn và xuất trực tiếp tệp CSV/JSONL.
 
 ```sh
 # Khởi động máy chủ MCP qua stdio và cho phép cung cấp văn bản gốc cục bộ

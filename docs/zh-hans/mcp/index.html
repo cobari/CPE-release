@@ -79,8 +79,8 @@
       <p class="lead">将 CPE 连接到 AI 应用后，可以在对话中检索自己的文本，并使用 35 个在线古籍数据库。</p>
       <p class="meta-note">默认模式仅返回引用与元数据（text_withheld: true）。如需返回本地文本或在线摘录，必须在启动参数中为对应来源显式添加 <code class="syntax">--allow-source-text</code>。</p>
       <p class="meta-note">使用 <code>list_sources(compact=true)</code> 可精简资料来源列表。根据 <code>next_start</code> 的值继续查询后续条目。原文访问权限保持不变。</p>
-      <p class="meta-note">先用 <code>list_sources</code> 和 <code>get_source_details</code> 确认检索范围。CBETA 可返回命中词附近的摘录，NDL 可返回 OCR 摘录。两个来源均须显式启用在线连接。请打开来源链接，结合上下文核查候选结果。CPE 基于官方 Python MCP SDK v2，通过本地 <code>stdin</code>/<code>stdout</code> 提供 24 个工具。</p>
-      <nav class="jump-nav" aria-label="本页目录"><a href="#mcp-preflight">安装与启动前自检</a><a href="#mcp-config">客户端配置模板（默认仅返回引用）</a><a href="#mcp-source-faq">MCP 检索结果常见问题</a><a href="#mcp-startup-flags">启动参数与权限边界</a><a href="#tools">5 大类共 24 个结构化工具</a><a href="#publication">发布形式与生态边界</a></nav>
+      <p class="meta-note">先用 <code>list_sources</code> 和 <code>get_source_details</code> 确认检索范围。CBETA 可返回命中词附近的摘录，NDL 可返回 OCR 摘录。两个来源均须显式启用在线连接。请打开来源链接，结合上下文核查候选结果。CPE 基于官方 Python MCP SDK v2，通过本地 <code>stdin</code>/<code>stdout</code> 提供 25 个工具。</p>
+      <nav class="jump-nav" aria-label="本页目录"><a href="#mcp-preflight">安装与启动前自检</a><a href="#mcp-config">客户端配置模板（默认仅返回引用）</a><a href="#mcp-source-faq">MCP 检索结果常见问题</a><a href="#mcp-startup-flags">启动参数与权限边界</a><a href="#tools">5 大类共 25 个结构化工具</a><a href="#publication">发布形式与生态边界</a></nav>
     </section>
     <section>
       <h2 id="mcp-preflight">安装与<wbr>启动前自检</h2>
@@ -162,7 +162,7 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
       <p>选择 ITKC 或全部来源（all）时，还需指定请求日志文件的路径。 <code class="syntax">"--itkc-log",</code> <code class="syntax">"itkc-requests.jsonl"</code></p>
     </section>
     <section>
-      <h2 id="tools">5 大类共 24 个<wbr>结构化<wbr>工具</h2>
+      <h2 id="tools">5 大类共 25 个<wbr>结构化<wbr>工具</h2>
       <p class="meta-note">所有工具均遵循 CPE 的证据范围标注、请求频次保护与会话预算（单页 256 KiB 上限，最多保留 8 个快照 / 64 MiB）。</p>
       <div class="steps-grid">
         <article class="step-item">
@@ -170,8 +170,8 @@ uv run --extra mcp cpe mcp path/to/texts --allow-source-text local</code></pre>
           <p><code>get_workspace</code>、<code>list_sources</code>、<code>get_source_details</code>、<code>find_work_sources</code>（按典籍名称查找来源）、<code>get_source_catalog</code>、<code>configure_workspace</code>、<code>manage_library</code>。</p>
         </article>
         <article class="step-item">
-          <h3>核心检索（4）</h3>
-          <p><code>search_pattern</code>（组合/单项）、<code>search_sources</code>（最多 4 面板）、<code>search_dsl</code>（本地模式 DSL）、<code>itkc_search</code>（GO_AA → MO_AA → KP_AA 分步会话）。</p>
+          <h3>核心检索（5）</h3>
+          <p><code>search_pattern</code>（组合/单项）、<code>search_sources</code>（最多 4 面板）、<code>search_dsl</code>（本地模式 DSL）、<code>itkc_search</code>（GO_AA → MO_AA → KP_AA 分步会话）、<code>continue_docusky_search</code>（获取已核查 DocuSky 数据库的下一页，最多 5 页）。</p>
         </article>
         <article class="step-item">
           <h3>结果<wbr>阅读与<wbr>比较<wbr>（5）</h3>

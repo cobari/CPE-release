@@ -182,7 +182,7 @@ uv run --locked python itkc_search.py --help
 
 ### 本地 MCP 服务器（AI 联动）
 
-5.1 版本包含基于官方 Python SDK v2 的本地 stdio MCP (Model Context Protocol) 服务器。提供 24 个结构化工具，涵盖 4 个本地文献库槽位、全部 35 个在线数据源适配器、提供方目录、分步 ITKC 典籍集会话、文言文句型 DSL 检索、安全的语料导入管线以及 CSV/JSONL 直接导出。
+5.1 版本包含基于官方 Python SDK v2 的本地 stdio MCP (Model Context Protocol) 服务器。提供 25 个结构化工具，涵盖 4 个本地文献库槽位、全部 35 个在线数据源适配器、提供方目录、分步 ITKC 典籍集会话、文言文句型 DSL 检索、安全的语料导入管线以及 CSV/JSONL 直接导出。
 
 ```sh
 # 通过 stdio 启动 MCP 服务器，并允许提供本地原文

@@ -182,7 +182,7 @@ uv run --locked python itkc_search.py --help
 
 ### Local MCP Server (AI Integration)
 
-Version 5.1 includes an optional local stdio MCP (Model Context Protocol) server based on the official Python SDK v2. It exposes 24 structured tools covering the 4 local library slots, all 35 online adapters, provider catalogues, staged ITKC collection sessions, full Literary Sinitic pattern DSL search, safe corpus imports, and direct CSV/JSONL exports.
+Version 5.1 includes an optional local stdio MCP (Model Context Protocol) server based on the official Python SDK v2. It exposes 25 structured tools covering the 4 local library slots, all 35 online adapters, provider catalogues, staged ITKC collection sessions, full Literary Sinitic pattern DSL search, safe corpus imports, and direct CSV/JSONL exports.
 
 ```sh
 # Start the MCP server on stdio and grant local source text

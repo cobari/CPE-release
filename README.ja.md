@@ -182,7 +182,7 @@ uv run --locked python itkc_search.py --help
 
 ### ローカル MCP サーバー（AI 連携）
 
-5.1 リリースには、公式 Python SDK v2 に基づくローカル stdio MCP（Model Context Protocol）サーバーが含まれています。4 つのローカルライブラリスロット、35 のオンライン資料源アダプター、提供元の目録、段階的な ITKC コレクションセッション、漢文文型 DSL 検索、安全なコーパス取り込み、CSV/JSONL 直接エクスポートを網羅する 24 の専用ツールを提供します。
+5.1 リリースには、公式 Python SDK v2 に基づくローカル stdio MCP（Model Context Protocol）サーバーが含まれています。4 つのローカルライブラリスロット、35 のオンライン資料源アダプター、提供元の目録、段階的な ITKC コレクションセッション、漢文文型 DSL 検索、安全なコーパス取り込み、CSV/JSONL 直接エクスポートを網羅する 25 の専用ツールを提供します。
 
 ```sh
 # stdio 経由で MCP サーバーを起動し、ローカル原文の提供を許可
