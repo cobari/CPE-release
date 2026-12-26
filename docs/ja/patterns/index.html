@@ -149,7 +149,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
       <div class="method-grid">
         <article class="method-item">
           <h3>候補ノートと校勘（異文対照）</h3>
-          <p>結果カードを「候補ノート」へ保存し、2〜4件の異文対照・校勘を行えます。「貼り付けた本文を比較」から直接対照することもでき、対照表を Markdown・CSV・JSONL で書き出せます（オンライン検索結果は出典情報のみ保存されます）。詳細は<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異本対照・校勘手順（英語）</a>を参照してください。</p>
+          <p>結果カードを「候補ノート」へ保存し、2〜4件の異文対照・校勘を行えます。「文字を比較」で検索結果や貼り付けた本文を直接対照することもでき、対照表を Markdown・CSV・JSONL で書き出せます（オンライン検索結果は出典情報のみ保存されます）。詳細は<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異本対照・校勘手順（英語）</a>を参照してください。</p>
         </article>
         <article class="method-item">
           <h3>切り詰め境界の省略記号（…）</h3>
@@ -160,13 +160,13 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
     <section class="compare-card" aria-labelledby="compare">
       <div class="compare-copy">
         <h2 id="compare">異本の文字の違いを比較する</h2>
-        <p><strong>貼り付けた本文を比較</strong>に、同じ箇所の本文を2〜4件貼り付けます。1件目を基準に残りを1文字ずつ比較し、異なる文字に印を付けて、相違を一覧表にまとめます。</p>
+        <p>同じ箇所を含む検索結果2〜4件で<strong>文字比較に追加</strong>を押します。異なる資料源の結果も一緒に追加できます。1件目を基準に残りを1文字ずつ比較し、異なる文字に印を付けて、相違を一覧表にまとめます。</p>
         <ol>
-          <li><strong>貼り付けた本文を比較</strong>を開き、基準にする本文を1件目の欄に貼り付けます。</li>
-          <li>残りの欄に比較する本文を貼り付け、<strong>比較</strong>を押します。句読点と空白を除いて比較する場合は、<strong>句読点・空白を無視</strong>を選びます。</li>
+          <li>比較する検索結果ごとに<strong>文字比較に追加</strong>を押します。別の資料源や以前の検索の結果も追加できます。</li>
+          <li>画面下に表示される<strong>文字を比較</strong>を押します。1件目が基準です。本文を貼り付けたり整えたりするには<strong>比較する本文</strong>を開きます。句読点と空白を除いて比較する場合は、<strong>句読点・空白を無視</strong>を選びます。</li>
           <li>印の付いた文字と相違一覧を確認し、<strong>Markdown 書き出し</strong>または<strong>CSV 書き出し</strong>で保存します。</li>
         </ol>
-        <p>比較結果は Markdown または CSV で書き出せます。貼り付けた本文は保存されません。</p>
+        <p>本文を直接貼り付けることもできます。本文は保存されません。比較結果は Markdown または CSV で書き出せます。</p>
       </div>
       <figure class="shot">
           <picture>

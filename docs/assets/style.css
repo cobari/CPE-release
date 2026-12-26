@@ -271,7 +271,8 @@ main > section {
   padding: 44px 0;
   border-bottom: 1px solid var(--line);
 }
-main > section:last-child {
+/* A card as the last section keeps its full outline. */
+main > section:last-child:not(.guidance-section) {
   border-bottom: none;
 }
 

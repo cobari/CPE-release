@@ -149,7 +149,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
       <div class="method-grid">
         <article class="method-item">
           <h3>Sổ rà soát &amp; khảo dị (đối chiếu dị bản)</h3>
-          <p>Lưu ứng viên vào Sổ rà soát để đối chiếu dị bản (khảo dị) 2–4 bản song song hoặc mở “So sánh văn bản dán vào” để đối chiếu trực tiếp, rồi xuất bảng đối chiếu sang Markdown, CSV hoặc JSONL (kết quả trực tuyến chỉ lưu thông tin nguồn, không lưu đoạn trích). Xem thêm <a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">quy trình đối chiếu dị bản &amp; khảo dị (tiếng Anh)</a>.</p>
+          <p>Lưu ứng viên vào Sổ rà soát để đối chiếu dị bản (khảo dị) 2–4 bản song song hoặc dùng “So sánh từng ký tự” để đối chiếu trực tiếp kết quả tìm kiếm hay văn bản dán vào, rồi xuất bảng đối chiếu sang Markdown, CSV hoặc JSONL (kết quả trực tuyến chỉ lưu thông tin nguồn, không lưu đoạn trích). Xem thêm <a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">quy trình đối chiếu dị bản &amp; khảo dị (tiếng Anh)</a>.</p>
         </article>
         <article class="method-item">
           <h3>Dấu lược trích (…) ở ranh giới</h3>
@@ -160,13 +160,13 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
     <section class="compare-card" aria-labelledby="compare">
       <div class="compare-copy">
         <h2 id="compare">So sánh từng chữ giữa các dị bản</h2>
-        <p>Dán từ hai đến bốn bản của cùng một đoạn vào <strong>So sánh văn bản dán vào</strong>. CPE so sánh từng chữ của mỗi bản với bản thứ nhất, đánh dấu những chữ khác nhau và liệt kê chúng trong một bảng.</p>
+        <p>Tìm cùng một đoạn trong hai đến bốn kết quả, từ một hay nhiều nguồn, rồi chọn <strong>Thêm vào so sánh từng ký tự</strong> ở mỗi kết quả. CPE so sánh từng chữ của mỗi văn bản với văn bản thứ nhất, đánh dấu những chữ khác nhau và liệt kê chúng trong một bảng.</p>
         <ol>
-          <li>Mở <strong>So sánh văn bản dán vào</strong> và dán văn bản dùng làm bản nền vào mục 1.</li>
-          <li>Dán các bản còn lại vào những ô tiếp theo rồi chọn <strong>So sánh</strong>. Nếu không muốn so sánh dấu câu và khoảng trắng, hãy chọn <strong>Bỏ qua dấu câu và khoảng trắng</strong>.</li>
+          <li>Ở mỗi kết quả muốn so sánh, chọn <strong>Thêm vào so sánh từng ký tự</strong>. Có thể thêm cả kết quả từ nguồn khác hoặc từ lần tìm trước.</li>
+          <li>Chọn <strong>So sánh từng ký tự</strong> trên thanh hiện ra. Văn bản thứ nhất là bản nền. Để dán hoặc cắt bớt văn bản, hãy mở <strong>Văn bản cần so sánh</strong>. Nếu không muốn so sánh dấu câu và khoảng trắng, hãy chọn <strong>Bỏ qua dấu câu và khoảng trắng</strong>.</li>
           <li>Kiểm tra các chữ được đánh dấu và bảng khác biệt, rồi lưu bằng <strong>Xuất Markdown</strong> hoặc <strong>Xuất CSV</strong>.</li>
         </ol>
-        <p>Có thể xuất kết quả sang Markdown hoặc CSV. Các văn bản đã dán không được lưu lại.</p>
+        <p>Cũng có thể dán văn bản vào. CPE không lưu các văn bản này; có thể xuất kết quả sang Markdown hoặc CSV.</p>
       </div>
       <figure class="shot">
           <picture>

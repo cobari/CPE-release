@@ -149,7 +149,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
       <div class="method-grid">
         <article class="method-item">
           <h3>审阅<wbr>记录与<wbr>版本对校<wbr>（校勘）</h3>
-          <p>可将候选存入“审阅记录”进行 2–4 条版本对校（校勘）与异体字比对，或通过“比对粘贴的文本”直接对校，并将校勘对校表导出为 Markdown、CSV 或 JSONL（在线检索结果仅保存出处信息，不含原文摘录）。详情见<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">异本对校与校勘流程（英文）</a>。</p>
+          <p>可将候选存入“审阅记录”进行 2–4 条版本对校（校勘）与异体字比对，或通过“逐字比对”直接对校检索结果或粘贴的文本，并将校勘对校表导出为 Markdown、CSV 或 JSONL（在线检索结果仅保存出处信息，不含原文摘录）。详情见<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">异本对校与校勘流程（英文）</a>。</p>
         </article>
         <article class="method-item">
           <h3>截断<wbr>边界<wbr>省略号<wbr>（…）</h3>
@@ -160,13 +160,13 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
     <section class="compare-card" aria-labelledby="compare">
       <div class="compare-copy">
         <h2 id="compare">逐字<wbr>比对<wbr>不同<wbr>版本</h2>
-        <p>在<strong>比对粘贴的文本</strong>中粘贴同一段落的 2–4 个版本。CPE 以第1条为底本，将其余各条与之逐字比对，标出不同的字，并将异文列成对照表。</p>
+        <p>在含有同一段落的 2–4 条检索结果上点击<strong>加入逐字比对</strong>，不同来源的结果也可一并加入。CPE 以第1条为底本，将其余各条与之逐字比对，标出不同的字，并将异文列成对照表。</p>
         <ol>
-          <li>打开<strong>比对粘贴的文本</strong>，将作为底本的文本粘贴到第1条。</li>
-          <li>将其他版本粘贴到其余输入框，然后点击<strong>比对</strong>。如不需要比对标点和空白，请选择<strong>忽略标点与空白</strong>。</li>
+          <li>在每条要比对的检索结果上点击<strong>加入逐字比对</strong>。其他来源或先前检索的结果也可加入。</li>
+          <li>点击屏幕下方出现的<strong>逐字比对</strong>，第1条为底本。如需粘贴或删减文本，请展开<strong>待比对文本</strong>。如不需要比对标点和空白，请选择<strong>忽略标点与空白</strong>。</li>
           <li>查看标出的字和异文对照表，再用<strong>导出 Markdown</strong>或<strong>导出 CSV</strong>保存。</li>
         </ol>
-        <p>比对结果可导出为 Markdown 或 CSV。粘贴的文本不会被保存。</p>
+        <p>也可直接粘贴文本。文本不会被保存，比对结果可导出为 Markdown 或 CSV。</p>
       </div>
       <figure class="shot">
           <picture>
