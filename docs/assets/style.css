@@ -34,12 +34,8 @@
   --heading-gap: 12px;
   --subheading-space: 36px;
   --shadow-preview: none;
-  /* Long prose keeps a readable line length on ultra-wide screens while filling
-     the available card/column width on standard desktops. */
-  --measure: max(62rem, 70%);
   color-scheme: light;
 }
-:lang(en), :lang(vi) { --measure: max(58rem, 68%); }
 
 * { box-sizing: border-box; }
 /* File and command names read as part of the sentence, not as inline code. */
@@ -271,7 +267,8 @@ main > section {
   padding: 44px 0;
   border-bottom: 1px solid var(--line);
 }
-main > section:last-child {
+/* A card as the last section keeps its full outline. */
+main > section:last-child:not(.guidance-section) {
   border-bottom: none;
 }
 
@@ -359,16 +356,6 @@ p:last-child {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 8px;
   width: 100%;
-}
-/* Plain supporting prose under the download buttons, not a callout box. */
-.action-note {
-  grid-column: 1 / -1;
-  margin: 4px 0 0;
-  padding: 0 2px;
-  color: var(--muted);
-  font-size: 15px;
-  line-height: 1.65;
-  max-width: none;
 }
 .button {
   display: inline-flex;
@@ -574,6 +561,32 @@ main > .compare-card {
   line-height: 1.7;
   color: var(--ink);
 }
+
+/* A sentence that closes a section: plain text under the cards, not a card. */
+.section-note {
+  margin: 18px 0 0;
+  font-size: 17px;
+  line-height: 1.7;
+}
+.section-note + .section-note { margin-top: 10px; }
+.section-note a { display: inline-block; font-weight: 600; }
+
+/* Detail opened on request inside a card. The summary is the card's last line,
+   so opening it pushes nothing else in the card out of place. */
+.disclosure > summary {
+  padding-block: 10px;
+  color: var(--link-color);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.6;
+  cursor: pointer;
+}
+.disclosure > summary:hover {
+  color: var(--link-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.disclosure > :last-child { margin-bottom: 10px; }
 
 /* Scope & Holdings Dossier */
 .scope-dossier {
@@ -791,7 +804,7 @@ main > .compare-card {
 }
 
 /* One card system, as in the desktop GUI: every content block inside a section
-   (platforms, first-search steps, features, scope summary and dossiers, and
+   (platforms, first-search steps, search modes, scope summary and dossiers, and
    each guidance section) is the same white card on the canvas, with one gap.
    Cards carry the separation, so sections no longer draw dividing rules. */
 main > section {
@@ -989,7 +1002,6 @@ h1 .pattern {
   display: inline-block;
 }
 .sub-hero .lead {
-  max-width: var(--measure);
   margin: 0;
   font-size: 18px;
   line-height: 1.75;
@@ -1013,43 +1025,9 @@ h1 .pattern {
 }
 .meta-note {
   margin: 14px 0 0;
-  max-width: var(--measure);
   font-size: 14.5px;
   line-height: 1.65;
   color: var(--muted);
-}
-
-/* Guide cross-link cards */
-.guide-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  gap: var(--card-gap);
-  margin-top: 20px;
-}
-.guide-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--heading-gap);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-  padding: 22px 24px;
-}
-.guide-card h3 {
-  margin: 0;
-  font-size: 18px;
-  line-height: 1.4;
-}
-.guide-card p {
-  margin: 0;
-  font-size: 16px;
-  line-height: 1.65;
-  color: var(--ink);
-}
-.guide-card .card-link {
-  margin-top: auto;
-  padding-top: 4px;
-  font-weight: 600;
 }
 
 /* Regional source cards (databases guide) */
@@ -1067,7 +1045,6 @@ h1 .pattern {
   padding-inline-start: 10px;
 }
 .source-group > p {
-  max-width: var(--measure);
   color: var(--muted);
   margin: 0 0 18px;
 }
@@ -1085,7 +1062,7 @@ h1 .pattern {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
-  padding: 20px 22px;
+  padding: 20px 22px 8px;
 }
 .source-card:target {
   outline: 2px solid var(--selection-indicator);
@@ -1137,10 +1114,17 @@ h1 .pattern {
   color: var(--ink);
 }
 .source-card .source-provider-link {
-  margin-top: auto;
-  padding-top: 6px;
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 600;
+}
+.source-card .disclosure {
+  margin-top: -8px;
+}
+/* What a reader must know before following the link stays outside the closed
+   details: an unencrypted site, a large download or a limit on use. */
+.source-card .source-caution {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--line-strong);
 }
 
 /* Prose card & lists */
@@ -1150,11 +1134,6 @@ h1 .pattern {
   border-radius: var(--radius-card);
   padding: 24px 26px;
   margin-top: var(--card-gap);
-}
-.prose-card > :is(p, ul, ol),
-.advanced-panel-body > p,
-.guidance-copy > p {
-  max-width: var(--measure);
 }
 .prose-card h3 {
   margin: var(--subheading-space) 0 var(--heading-gap);
@@ -1387,12 +1366,20 @@ h1 .pattern {
   .faq-item, .prose-card {
     overflow-wrap: anywhere;
   }
-  .guide-card,
-  .source-card,
   .prose-card,
   .faq-item,
   .cta-band {
     padding: 18px 20px;
+  }
+  .source-cards {
+    gap: 12px;
+  }
+  .source-card {
+    padding: 14px 20px 4px;
+    gap: 6px;
+  }
+  .source-card .disclosure {
+    margin-top: -4px;
   }
 }
 @media (max-width: 480px) {

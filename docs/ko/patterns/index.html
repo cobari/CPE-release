@@ -37,7 +37,7 @@
   <meta name="twitter:image:alt" content="Classic Pattern Explorer 검색 화면(한국어 인터페이스).">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"한문 문형 검색 방법 및 자주 묻는 질문","description":"以…爲·雖…而·非…不 문형을 단일·복합 검색과 패턴 DSL로 찾고, 후보 검토함에서 2~4건 판본 대조(교감) 및 Markdown 내보내기를 활용하는 방법과 FAQ.","url":"https://cobari.github.io/CPE-release/ko/patterns/","inLanguage":"ko","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ko.png","datePublished":"2026-11-28","dateModified":"2026-12-26","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ko/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"개요","item":"https://cobari.github.io/CPE-release/ko/"},{"@type":"ListItem","position":2,"name":"문형 검색·FAQ","item":"https://cobari.github.io/CPE-release/ko/patterns/"}]}</script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"온라인 자료원 검색에서 결과가 0건이거나 공백을 입력할 수 없는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"조선왕조실록(NIKH), 한국사DB, 동북아역사넷, NRICH, ITH, SAT, AKS, THDL, CSID, CanD, 규장각, SHIPS, 연희식 등 다수의 공개 검색창은 공백·따옴표·연산자가 없는 연속된 단일 어구만 허용합니다. 또한 일본 국립국회도서관(NDL)은 2자 이상 입력해야 합니다. 결과가 없더라도 전체 문헌에 해당 용례가 없다는 뜻은 아닙니다."}},{"@type":"Question","name":"‘가능성 높음/낮음’ 분류가 문법적 정답을 판정해 주나요?","acceptedAnswer":{"@type":"Answer","text":"아닙니다. 복합 검색의 높음/낮음(문형 검색의 ‘일치 결과’/‘분류 검토 필요’)은 더 가까운 둘째 요소를 건너뛰었는지, 절 경계 구두점을 넘는지 같은 구조적 단서만 표시합니다. 실제 문법 해석과 인용 여부는 반드시 원문 링크를 열어 연구자가 직접 판단해야 합니다."}},{"@type":"Question","name":"화면 언어를 바꾸면 한문 원문의 번체자·간체자·이체자가 바뀌나요?","acceptedAnswer":{"@type":"Answer","text":"바뀌지 않습니다. 한국어·일본어·중국어 간체·중국어 번체·베트남어·영어 전환은 UI 메뉴와 안내 문구만 바꾸며 원문 글자를 절대 변환하지 않습니다."}},{"@type":"Question","name":"내 폴더에 넣은 .docx나 .pdf 파일이 읽히지 않는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"내 컴퓨터의 텍스트 폴더는 UTF-8 일반 텍스트(.txt, .md)와 CPE 자료 가져오기로 저장한 .texts.jsonl 파일만 직접 읽습니다. 현토(懸吐)를 단 한문 원문 .docx 파일은 데스크톱 앱의 검색 소스에서 워드 문서 가져오기를 사용하면 원본 .docx를 바꾸지 않고 .texts.jsonl로 변환할 수 있습니다. 그 밖의 워드 문서, 한글(HWP), PDF 파일은 해당 프로그램에서 UTF-8 .txt로 저장한 뒤 불러오세요."}},{"@type":"Question","name":"검색 결과와 연구 메모를 파일로 내보낼 수 있나요?","acceptedAnswer":{"@type":"Answer","text":"네. 데스크톱 앱의 내보내기를 누르면 화면에 표시된 결과를 CSV나 JSONL로 저장하고, 출처를 기록한 .meta.json 파일을 함께 만듭니다. 저장해 둔 메모와 검토 상태까지 담으려면 후보 검토함에서 후보를 고르고 선택 항목을 JSONL로 내보내기를 누르세요. 명령줄 도구 cpe match는 직접 찾은 결과를 CSV와 JSONL로 저장하고 실행 기록을 .run.json 파일에 남깁니다. 검토함의 메모는 읽지 않습니다."}},{"@type":"Question","name":"한 자리에 여러 글자나 표현을 함께 찾으려면 어떻게 하나요?","acceptedAnswer":{"@type":"Answer","text":"문형을 직접 구성하는 도구(패턴 DSL)에서 한 칸에 들어갈 여러 대안은 | 기호로 구분합니다. 살펴볼 구절에 맞게 사이 글자 수와 검색 범위를 설정한 뒤, 원문에서 실제로 일치한 형태를 확인하세요."}},{"@type":"Question","name":"한 구절에서 후보가 여러 개 나오는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"고정 글자가 놓인 위치 조합이 여러 가지일 수 있기 때문입니다. 위 《禮記》의 〈中庸〉 예문에서 첫 번째 不와 뒤에 나오는 不를 비교해 보세요. 앞뒤 문맥을 읽고 남길 후보를 고르면 됩니다."}},{"@type":"Question","name":"@sentence 대신 @clause를 언제 쓰고, ‘분류 검토 필요’ 아래의 classification_unreviewed는 무슨 뜻인가요?","acceptedAnswer":{"@type":"Answer","text":"병렬 구문에서 절을 넘나드는 교차 일치를 줄이고 한 절(구두점 사이) 안에서만 찾으려면 @clause를 쓰고, 절 경계를 넘는 구문까지 한 문장 안에서 함께 살피려면 @sentence를 사용하세요. ‘분류 검토 필요’ 아래의 classification_unreviewed는 대안(|), 비포착 간격({..N}), 제외 조건, 3요소 이상 등 단순 2요소 형식이 아닌 패턴에 대해 자동 분류 기준이 아직 검토되지 않았음을 표시할 뿐, 후보의 가능성이 낮다는 판정이 아닙니다."}}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"온라인 자료원 검색에서 결과가 0건이거나 공백을 입력할 수 없는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"조선왕조실록(NIKH), 동북아역사넷, NRICH, ITH, SAT, AKS, THDL, CSID, CanD, 규장각, SHIPS, 연희식 등 다수의 공개 검색창은 공백·따옴표·연산자가 없는 연속된 단일 어구만 허용합니다. 또한 일본 국립국회도서관(NDL)은 2자 이상 입력해야 합니다. 결과가 없더라도 전체 문헌에 해당 용례가 없다는 뜻은 아닙니다."}},{"@type":"Question","name":"‘가능성 높음/낮음’ 분류가 문법적 정답을 판정해 주나요?","acceptedAnswer":{"@type":"Answer","text":"아닙니다. 복합 검색의 높음/낮음(문형 검색의 ‘일치 결과’/‘분류 검토 필요’)은 더 가까운 둘째 요소를 건너뛰었는지, 절 경계 구두점을 넘는지 같은 구조적 단서만 표시합니다. 실제 문법 해석과 인용 여부는 반드시 원문 링크를 열어 연구자가 직접 판단해야 합니다."}},{"@type":"Question","name":"화면 언어를 바꾸면 한문 원문의 번체자·간체자·이체자가 바뀌나요?","acceptedAnswer":{"@type":"Answer","text":"바뀌지 않습니다. 한국어·일본어·중국어 간체·중국어 번체·베트남어·영어 전환은 UI 메뉴와 안내 문구만 바꾸며 원문 글자를 절대 변환하지 않습니다."}},{"@type":"Question","name":"내 폴더에 넣은 .docx나 .pdf 파일이 읽히지 않는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"내 컴퓨터의 텍스트 폴더는 UTF-8 일반 텍스트(.txt, .md)와 CPE 자료 가져오기로 저장한 .texts.jsonl 파일만 직접 읽습니다. 현토(懸吐)를 단 한문 원문 .docx 파일은 데스크톱 앱의 검색 소스에서 워드 문서 가져오기를 사용하면 원본 .docx를 바꾸지 않고 .texts.jsonl로 변환할 수 있습니다. 그 밖의 워드 문서, 한글(HWP), PDF 파일은 해당 프로그램에서 UTF-8 .txt로 저장한 뒤 불러오세요."}},{"@type":"Question","name":"검색 결과와 연구 메모를 파일로 내보낼 수 있나요?","acceptedAnswer":{"@type":"Answer","text":"네. 데스크톱 앱의 내보내기를 누르면 화면에 표시된 결과를 CSV나 JSONL로 저장하고, 출처를 기록한 .meta.json 파일을 함께 만듭니다. 저장해 둔 메모와 검토 상태까지 담으려면 후보 검토함에서 후보를 선택하고 선택 항목을 JSONL로 내보내기를 누르세요. 명령줄 도구 cpe match는 직접 찾은 결과를 CSV와 JSONL로 저장하고 실행 기록을 .run.json 파일에 남깁니다. 검토함의 메모는 읽지 않습니다."}},{"@type":"Question","name":"한 자리에 여러 글자나 표현을 함께 찾으려면 어떻게 하나요?","acceptedAnswer":{"@type":"Answer","text":"문형을 직접 구성하는 도구(패턴 DSL)에서 한 칸에 들어갈 여러 대안은 | 기호로 구분합니다. 살펴볼 구절에 맞게 사이 글자 수와 검색 범위를 설정한 뒤, 원문에서 실제로 일치한 형태를 확인하세요."}},{"@type":"Question","name":"한 구절에서 후보가 여러 개 나오는 이유는 무엇인가요?","acceptedAnswer":{"@type":"Answer","text":"고정 글자가 놓인 위치 조합이 여러 가지일 수 있기 때문입니다. 위 《禮記》의 〈中庸〉 예문에서 첫 번째 不와 뒤에 나오는 不를 비교해 보세요. 앞뒤 문맥을 읽고 남길 후보를 선택하면 됩니다."}},{"@type":"Question","name":"@sentence 대신 @clause를 언제 쓰고, ‘분류 검토 필요’ 아래의 classification_unreviewed는 무슨 뜻인가요?","acceptedAnswer":{"@type":"Answer","text":"병렬 구문에서 절을 넘나드는 교차 일치를 줄이고 한 절(구두점 사이) 안에서만 찾으려면 @clause를 쓰고, 절 경계를 넘는 구문까지 한 문장 안에서 함께 살피려면 @sentence를 사용하세요. ‘분류 검토 필요’ 아래의 classification_unreviewed는 대안(|), 비포착 간격({..N}), 제외 조건, 3요소 이상 등 단순 2요소 형식이 아닌 패턴에 대해 자동 분류 기준이 아직 검토되지 않았음을 표시할 뿐, 후보의 가능성이 낮다는 판정이 아닙니다."}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
@@ -93,7 +93,7 @@
         </article>
         <article class="step-item">
           <h3>3. 패턴 DSL (내 컴퓨터 전용)</h3>
-          <p>문형을 직접 구성하는 도구입니다. 한 칸에 여러 대안(<code class="syntax">|</code>), 사이 글자 수 범위, 제외할 글자, <span class="nb">문장·</span>절 경계를 화면에서 고르거나 <code>.toml</code> 패턴 파일로 불러와 복잡한 문형을 세밀하게 찾을 수 있습니다.</p>
+          <p>문형을 직접 구성하는 도구입니다. 한 칸에 여러 대안(<code class="syntax">|</code>), 사이 글자 수 범위, 제외할 글자, <span class="nb">문장·</span>절 경계를 화면에서 선택하거나 <code>.toml</code> 패턴 파일로 불러와 복잡한 문형을 세밀하게 찾을 수 있습니다.</p>
         </article>
       </div>
     </section>
@@ -149,7 +149,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
       <div class="method-grid">
         <article class="method-item">
           <h3>후보 검토함과 판본 대조(교감)</h3>
-          <p>검색 결과에서 ‘후보 저장<span class="nb">’을</span> 누르세요. ‘후보 검토함<span class="nb">’에서</span> 2~4건의 판본 대조(교감<span class="nb">)를</span> 진행하거나 ‘붙여 넣은 원문 비교<span class="nb">’로</span> 원문을 직접 대조하고, 대조 결과를 Markdown <span class="nb">표·</span><span class="nb">CSV·</span>JSONL로 내보낼 수 있습니다. 온라인 검색 결과는 원문 발췌 대신 출처 정보만 저장됩니다. 자세한 절차는 <a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">이본 대조·교감 안내 (영문)</a>&#8288;를 참고하세요.</p>
+          <p>검색 결과에서 ‘후보 저장<span class="nb">’을</span> 누르세요. ‘후보 검토함<span class="nb">’에서</span> 2~4건의 판본 대조(교감<span class="nb">)를</span> 진행하거나 ‘글자 비교<span class="nb">’로</span> 검색 결과나 붙여 넣은 원문을 바로 대조하고, 대조 결과를 Markdown <span class="nb">표·</span><span class="nb">CSV·</span>JSONL로 내보낼 수 있습니다. 온라인 검색 결과는 원문 발췌 대신 출처 정보만 저장됩니다. 자세한 절차는 <a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">이본 대조·교감 안내 (영문)</a>&#8288;를 참고하세요.</p>
         </article>
         <article class="method-item">
           <h3>발췌 경계 표시(…)</h3>
@@ -160,18 +160,18 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
     <section class="compare-card" aria-labelledby="compare">
       <div class="compare-copy">
         <h2 id="compare">판본의 글자 차이 비교하기</h2>
-        <p><strong>붙여 넣은 원문 비교</strong>에 같은 구절의 원문을 2~4개 붙여 넣으세요. 첫 번째 원문을 기준으로 나머지를 한 글자씩 비교해 다른 글자를 표시하고, 차이를 표로 정리합니다.</p>
+        <p>같은 구절이 있는 검색 결과 2~4건에서 <strong>글자 비교에 담기</strong>를 누르세요. 서로 다른 자료원의 결과도 함께 담을 수 있습니다. 첫 번째 원문을 기준으로 나머지를 한 글자씩 비교해 다른 글자를 표시하고, 차이를 표로 정리합니다.</p>
         <ol>
-          <li><strong>붙여 넣은 원문 비교</strong>를 열고 기준으로 삼을 원문을 1번 칸에 붙여 넣으세요.</li>
-          <li>나머지 칸에 비교할 원문을 붙여 넣고 <strong>비교</strong>를 누르세요. 문장 부호와 띄어쓰기를 빼고 비교하려면 <strong><span class="nb">부호·</span>공백 무시</strong>를 선택하세요.</li>
+          <li>비교할 검색 결과마다 <strong>글자 비교에 담기</strong>를 누르세요. 다른 자료원이나 앞서 검색한 결과도 함께 담을 수 있습니다.</li>
+          <li>화면 아래에 나타나는 <strong>글자 비교</strong>를 누르세요. 첫 번째 원문이 기준입니다. 원문을 붙여 넣거나 다듬으려면 <strong>비교할 원문</strong>을 펼치세요. 문장 부호와 띄어쓰기를 빼고 비교하려면 <strong><span class="nb">부호·</span>공백 무시</strong>를 선택하세요.</li>
           <li>표시된 글자와 이문 대조표를 확인한 뒤 <strong>Markdown 내보내기</strong>나 <strong>CSV 내보내기</strong>로 저장하세요.</li>
         </ol>
-        <p>비교 결과는 Markdown이나 CSV로 내보낼 수 있습니다. 붙여 넣은 원문은 저장하지 않습니다.</p>
+        <p>원문을 직접 붙여 넣어도 됩니다. 원문은 저장하지 않으며, 비교 결과는 Markdown이나 CSV로 내보낼 수 있습니다.</p>
       </div>
       <figure class="shot">
           <picture>
-            <source media="(max-width: 640px)" srcset="../../assets/compare-ko-narrow.png" width="646" height="1252">
-            <img src="../../assets/compare-ko.png" srcset="../../assets/compare-ko.png 940w, ../../assets/compare-ko-2x.png 1880w" sizes="(min-width: 1000px) calc(95vw - 30rem), 90vw" alt="Classic Pattern Explorer에서 《老子》 2장의 두 판본을 비교한 화면. 서로 다른 글자가 원문마다 강조되어 있습니다." width="940" height="632" loading="lazy" decoding="async">
+            <source media="(max-width: 640px)" srcset="../../assets/compare-ko-narrow.png" width="666" height="1220">
+            <img src="../../assets/compare-ko.png" srcset="../../assets/compare-ko.png 940w, ../../assets/compare-ko-2x.png 1880w" sizes="(min-width: 1000px) calc(95vw - 30rem), 90vw" alt="Classic Pattern Explorer에서 《老子》 2장의 두 판본을 비교한 화면. 서로 다른 글자가 원문마다 강조되어 있습니다." width="940" height="624" loading="lazy" decoding="async">
           </picture>
           <figcaption><span lang="lzh">《老子》</span> 2장의 왕필본(1번, 기준본<span class="nb">)과</span> 부혁본(2번<span class="nb">)을</span> 비교한 화면입니다. 붉은색은 1번에만 있는 <span lang="lzh">較</span>, 초록색은 2번에만 있는 글자입니다. 원문과 구두점 출처: 위키문헌 <a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93_(%E7%8E%8B%E5%BC%BC%E6%9C%AC)&amp;oldid=14096719">왕필본</a>, <a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93%E5%8F%A4%E6%9C%AC%E7%AF%87&amp;oldid=11135762">부혁본</a>.</figcaption>
         </figure>
@@ -230,7 +230,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
       <div class="faq-list">
         <article class="faq-item">
           <h3>온라인 자료원 검색에서 결과가 0건이거나 공백을 입력할 수 없는 이유는 무엇인가요?</h3>
-          <p>조선왕조실록(NIKH), 한국사DB, 동북아역사넷, NRICH, ITH, SAT, AKS, THDL, CSID, CanD, 규장각, SHIPS, 연희식 등 다수의 공개 검색창은 <span class="nb">공백·</span><span class="nb">따옴표·</span>연산자가 없는 연속된 단일 어구만 허용합니다. 또한 일본 국립국회도서관(NDL<span class="nb">)은</span> 2자 이상 입력해야 합니다. 결과가 없더라도 전체 문헌에 해당 용례가 없다는 뜻은 아닙니다.</p>
+          <p>조선왕조실록(NIKH), 동북아역사넷, NRICH, ITH, SAT, AKS, THDL, CSID, CanD, 규장각, SHIPS, 연희식 등 다수의 공개 검색창은 <span class="nb">공백·</span><span class="nb">따옴표·</span>연산자가 없는 연속된 단일 어구만 허용합니다. 또한 일본 국립국회도서관(NDL<span class="nb">)은</span> 2자 이상 입력해야 합니다. 결과가 없더라도 전체 문헌에 해당 용례가 없다는 뜻은 아닙니다.</p>
         </article>
         <article class="faq-item">
           <h3>‘가능성 높음/낮음’ 분류가 문법적 정답을 판정해 주나요?</h3>
@@ -246,7 +246,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
         </article>
         <article class="faq-item">
           <h3>검색 결과와 연구 메모를 파일로 내보낼 수 있나요?</h3>
-          <p>네. 데스크톱 앱의 <strong>내보내기</strong>를 누르면 화면에 표시된 결과를 CSV나 JSONL로 저장하고, 출처를 기록한 <code>.meta.json</code> 파일을 함께 만듭니다. 저장해 둔 메모와 검토 상태까지 담으려면 <strong>후보 검토함</strong>에서 후보를 고르고 <strong>선택 항목을 JSONL로 내보내기</strong>를 누르세요. 명령줄 도구 <code>cpe match</code>는 직접 찾은 결과를 CSV와 JSONL로 저장하고 실행 기록을 <code>.run.json</code> 파일에 남깁니다. 검토함의 메모는 읽지 않습니다.</p>
+          <p>네. 데스크톱 앱의 <strong>내보내기</strong>를 누르면 화면에 표시된 결과를 CSV나 JSONL로 저장하고, 출처를 기록한 <code>.meta.json</code> 파일을 함께 만듭니다. 저장해 둔 메모와 검토 상태까지 담으려면 <strong>후보 검토함</strong>에서 후보를 선택하고 <strong>선택 항목을 JSONL로 내보내기</strong>를 누르세요. 명령줄 도구 <code>cpe match</code>는 직접 찾은 결과를 CSV와 JSONL로 저장하고 실행 기록을 <code>.run.json</code> 파일에 남깁니다. 검토함의 메모는 읽지 않습니다.</p>
         </article>
         <article class="faq-item">
           <h3>한 자리에 여러 글자나 표현을 함께 <span class="nb">찾으려면 어떻게</span> 하나요?</h3>
@@ -254,7 +254,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
         </article>
         <article class="faq-item">
           <h3>한 구절에서 후보가 여러 개 나오는 이유는 무엇인가요?</h3>
-          <p>고정 글자가 놓인 위치 조합이 여러 가지일 수 있기 때문입니다. 위 《禮記<span class="nb">》의</span> 〈中庸〉 예문에서 첫 번째 <span lang="lzh">不</span>와 뒤에 나오는 <span lang="lzh">不</span>를 비교해 보세요. 앞뒤 문맥을 읽고 남길 후보를 고르면 됩니다.</p>
+          <p>고정 글자가 놓인 위치 조합이 여러 가지일 수 있기 때문입니다. 위 《禮記<span class="nb">》의</span> 〈中庸〉 예문에서 첫 번째 <span lang="lzh">不</span>와 뒤에 나오는 <span lang="lzh">不</span>를 비교해 보세요. 앞뒤 문맥을 읽고 남길 후보를 선택하면 됩니다.</p>
         </article>
         <article class="faq-item">
           <h3>@sentence 대신 @clause를 언제 쓰고, ‘분류 검토 필요’ 아래의 classification_unreviewed는 무슨 뜻인가요?</h3>
@@ -265,7 +265,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
     <aside class="cta-band">
       <div>
         <h2>실제 검색에 적용해 보세요</h2>
-        <p>지원하는 26개 온라인 DB의 검색 제한을 확인하거나, AI 앱에 CPE를 연결해 대화하며 검색할 수 있습니다.</p>
+        <p>지원하는 35개 온라인 DB의 검색 제한을 확인하거나, AI 앱에 CPE를 연결해 대화하며 검색할 수 있습니다.</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../ko/">다운로드·개요</a>
@@ -275,7 +275,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
     </aside>
   </main>
   <footer class="site-foot">
-    <p>버전 5.0(태그 v5.0). MIT 라이선스. 연결하는 기관이나 데이터베이스와 관계없는 개인 프로젝트입니다. 데이터베이스의 원문 묶음, 현대 번역, API 원본 응답은 들어 있지 않습니다.</p>
+    <p>버전 5.1(태그 v5.1). MIT 라이선스. 연결하는 기관이나 데이터베이스와 관계없는 개인 프로젝트입니다. 데이터베이스의 원문 묶음, 현대 번역, API 원본 응답은 들어 있지 않습니다.</p>
     <p>GitHub의 소스와 릴리스&nbsp;· <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">의견과 요청 보내기 (Google Forms)</a></p>
   </footer>

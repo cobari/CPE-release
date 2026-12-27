@@ -37,7 +37,7 @@
   <meta name="twitter:image:alt" content="Classic Pattern Explorerの検索画面（日本語インターフェース）。">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"漢文の文型検索手順とよくある質問","description":"以…爲・雖…而・非…不などの文型検索、パターンDSL、2〜4件の候補対照・校勘とMarkdown出力、出典付き用例とFAQを案内します。","url":"https://cobari.github.io/CPE-release/ja/patterns/","inLanguage":"ja","author":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"about":{"@type":"SoftwareApplication","name":"Classic Pattern Explorer","url":"https://cobari.github.io/CPE-release/"},"image":"https://cobari.github.io/CPE-release/assets/og-image-ja.png","datePublished":"2026-11-28","dateModified":"2026-12-26","publisher":{"@type":"Person","name":"cobari","url":"https://github.com/cobari"},"mainEntityOfPage":{"@type":"WebPage","@id":"https://cobari.github.io/CPE-release/ja/patterns/"}}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"概要","item":"https://cobari.github.io/CPE-release/ja/"},{"@type":"ListItem","position":2,"name":"文型検索・FAQ","item":"https://cobari.github.io/CPE-release/ja/patterns/"}]}</script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"オンライン資料源で結果が0件になる、または空白を入力できないのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"実録・韓国史DB・NAHF・NRICH・ITH・SAT・AKS・THDL・CSID・CanD・奎章閣・SHIPS・デジタル延喜式など多くの公開検索画面は、空白・引用符・演算子を含まない連続した1語句のみを受け付けます。また NDL は2文字以上が必要です。0件であってもコーパス全体に存在しないことを意味しません。"}},{"@type":"Question","name":"「可能性が高い／低い」という分類は文法的な正解を意味しますか？","acceptedAnswer":{"@type":"Answer","text":"いいえ。複合検索の分類（パターンDSLの「一致結果」／「分類要確認」）は、より近い第2要素を飛び越えているか、句読点をまたいでいるかなどの構造的な手がかりを示すだけで、文法判断を確定しません。必ず出典リンクから原文全体を確認してください。"}},{"@type":"Question","name":"表示言語を切り替えると漢文原文の文字（旧字体・簡体字など）は変換されますか？","acceptedAnswer":{"@type":"Answer","text":"変換されません。日本語・韓国語・簡体字中国語・繁体字中国語・ベトナム語・英語の切り替えはUI表示のみを対象とし、原文の文字や句読点を変更しません。"}},{"@type":"Question","name":"フォルダーに入れた .docx や .pdf ファイルが読み込まれません。","acceptedAnswer":{"@type":"Answer","text":"ローカル検索が直接読み込むのは UTF-8 プレーンテキスト（.txt, .md）と変換済み .texts.jsonl のみです。懸吐（ハント）付きの漢文原文を入力した .docx ファイルは、デスクトップアプリの「検索ソース」にある Word 文書の取り込みで、元の .docx を変更せずに .texts.jsonl へ変換できます。その他の Word 文書や HWP・PDF は UTF-8 の .txt 形式で保存してから追加してください。"}},{"@type":"Question","name":"検索結果やメモを引用・分析用に書き出せますか？","acceptedAnswer":{"@type":"Answer","text":"はい。デスクトップアプリのエクスポートで、表示中の結果をCSVまたはJSONLに保存し、出典を記録した .meta.json ファイルも作成します。保存したメモと確認状況も含めるには、候補ノートで候補を選び、選択項目をJSONL形式でエクスポートを押してください。コマンドの cpe match は、自身の検索結果をCSVとJSONLに書き出し、実行記録を .run.json に残します。候補ノートのメモは読み込みません。"}},{"@type":"Question","name":"一つの要素で複数の形を検索するには？","acceptedAnswer":{"@type":"Answer","text":"ローカルのパターン DSL ビルダーでは、一つの要素に指定する候補を | で区切ります。調べたい箇所に合わせてスロットの文字数と検索範囲を設定し、原文で実際に一致した形を確認してください。"}},{"@type":"Question","name":"一つの抜粋から候補が複数見つかるのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"固定文字の位置の組み合わせが複数見つかる場合があります。上の〈中庸〉の例では、最初の不と後に続く不を比べてください。前後の文脈を読み、残す候補を判断してください。"}},{"@type":"Question","name":"@sentence と @clause の使い分けと、「分類要確認」に表示される classification_unreviewed の意味は？","acceptedAnswer":{"@type":"Answer","text":"並列句での交差一致を抑え、読点などの節境界をまたがない範囲に絞りたい場合は @clause を、節境界をまたぐ構文も含めて一文全体から探したい場合は @sentence を使います。「分類要確認」に表示される classification_unreviewed は、選択（|）・非取得間隔（{..N}）・除外指定・3要素以上など単純な2要素対以外のパターンについて自動分類基準が未点検であることを示す表示であり、候補の妥当性が低いという判定ではありません。"}}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"オンライン資料源で結果が0件になる、または空白を入力できないのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"実録・NAHF・NRICH・ITH・SAT・AKS・THDL・CSID・CanD・奎章閣・SHIPS・デジタル延喜式など多くの公開検索画面は、空白・引用符・演算子を含まない連続した1語句のみを受け付けます。また NDL は2文字以上が必要です。0件であってもコーパス全体に存在しないことを意味しません。"}},{"@type":"Question","name":"「可能性が高い／低い」という分類は文法的な正解を意味しますか？","acceptedAnswer":{"@type":"Answer","text":"いいえ。複合検索の分類（パターンDSLの「一致結果」／「分類要確認」）は、より近い第2要素を飛び越えているか、句読点をまたいでいるかなどの構造的な手がかりを示すだけで、文法判断を確定しません。必ず出典リンクから原文全体を確認してください。"}},{"@type":"Question","name":"表示言語を切り替えると漢文原文の文字（旧字体・簡体字など）は変換されますか？","acceptedAnswer":{"@type":"Answer","text":"変換されません。日本語・韓国語・簡体字中国語・繁体字中国語・ベトナム語・英語の切り替えはUI表示のみを対象とし、原文の文字や句読点を変更しません。"}},{"@type":"Question","name":"フォルダーに入れた .docx や .pdf ファイルが読み込まれません。","acceptedAnswer":{"@type":"Answer","text":"ローカル検索が直接読み込むのは UTF-8 プレーンテキスト（.txt, .md）と変換済み .texts.jsonl のみです。懸吐（ハント）付きの漢文原文を入力した .docx ファイルは、デスクトップアプリの「検索ソース」にある Word 文書の取り込みで、元の .docx を変更せずに .texts.jsonl へ変換できます。その他の Word 文書や HWP・PDF は UTF-8 の .txt 形式で保存してから追加してください。"}},{"@type":"Question","name":"検索結果やメモを引用・分析用に書き出せますか？","acceptedAnswer":{"@type":"Answer","text":"はい。デスクトップアプリのエクスポートで、表示中の結果をCSVまたはJSONLに保存し、出典を記録した .meta.json ファイルも作成します。保存したメモと確認状況も含めるには、候補ノートで候補を選び、選択項目をJSONL形式でエクスポートを押してください。コマンドの cpe match は、自身の検索結果をCSVとJSONLに書き出し、実行記録を .run.json に残します。候補ノートのメモは読み込みません。"}},{"@type":"Question","name":"一つの要素で複数の形を検索するには？","acceptedAnswer":{"@type":"Answer","text":"ローカルのパターン DSL ビルダーでは、一つの要素に指定する候補を | で区切ります。調べたい箇所に合わせてスロットの文字数と検索範囲を設定し、原文で実際に一致した形を確認してください。"}},{"@type":"Question","name":"一つの抜粋から候補が複数見つかるのはなぜですか？","acceptedAnswer":{"@type":"Answer","text":"固定文字の位置の組み合わせが複数見つかる場合があります。上の〈中庸〉の例では、最初の不と後に続く不を比べてください。前後の文脈を読み、残す候補を判断してください。"}},{"@type":"Question","name":"@sentence と @clause の使い分けと、「分類要確認」に表示される classification_unreviewed の意味は？","acceptedAnswer":{"@type":"Answer","text":"並列句での交差一致を抑え、読点などの節境界をまたがない範囲に絞りたい場合は @clause を、節境界をまたぐ構文も含めて一文全体から探したい場合は @sentence を使います。「分類要確認」に表示される classification_unreviewed は、選択（|）・非取得間隔（{..N}）・除外指定・3要素以上など単純な2要素対以外のパターンについて自動分類基準が未点検であることを示す表示であり、候補の妥当性が低いという判定ではありません。"}}]}</script>
   <link rel="icon" type="image/png" sizes="32x32" href="../../assets/icon-32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png">
@@ -93,7 +93,7 @@
         </article>
         <article class="step-item">
           <h3>3. パターンDSL（ローカル専用）</h3>
-          <p>v5.0 では選択語（<code class="syntax">|</code>）、文字間隔の上下限、除外文字、文／節／文字窓の境界を画面上で組み立てるほか、<span class="nb">UTF-8</span> の <code>.toml</code> パターン定義を読み込めます。</p>
+          <p>v5.1 では選択語（<code class="syntax">|</code>）、文字間隔の上下限、除外文字、文／節／文字窓の境界を画面上で組み立てるほか、<span class="nb">UTF-8</span> の <code>.toml</code> パターン定義を読み込めます。</p>
         </article>
       </div>
     </section>
@@ -149,7 +149,7 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
       <div class="method-grid">
         <article class="method-item">
           <h3>候補ノートと校勘（異文対照）</h3>
-          <p>結果カードを「候補ノート」へ保存し、2〜4件の異文対照・校勘を行えます。「貼り付けた本文を比較」から直接対照することもでき、対照表を Markdown・CSV・JSONL で書き出せます（オンライン検索結果は出典情報のみ保存されます）。詳細は<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異本対照・校勘手順（英語）</a>を参照してください。</p>
+          <p>結果カードを「候補ノート」へ保存し、2〜4件の異文対照・校勘を行えます。「文字を比較」で検索結果や貼り付けた本文を直接対照することもでき、対照表を Markdown・CSV・JSONL で書き出せます（オンライン検索結果は出典情報のみ保存されます）。詳細は<a href="https://github.com/cobari/CPE-release/blob/main/docs/variant-comparison-workflow.md">異本対照・校勘手順（英語）</a>を参照してください。</p>
         </article>
         <article class="method-item">
           <h3>切り詰め境界の省略記号（…）</h3>
@@ -160,18 +160,18 @@ expr = &quot;雖 {A:1..20} 而 {B:1..20} @window:40&quot;
     <section class="compare-card" aria-labelledby="compare">
       <div class="compare-copy">
         <h2 id="compare">異本の文字の違いを比較する</h2>
-        <p><strong>貼り付けた本文を比較</strong>に、同じ箇所の本文を2〜4件貼り付けます。1件目を基準に残りを1文字ずつ比較し、異なる文字に印を付けて、相違を一覧表にまとめます。</p>
+        <p>同じ箇所を含む検索結果2〜4件で<strong>文字比較に追加</strong>を押します。異なる資料源の結果も一緒に追加できます。1件目を基準に残りを1文字ずつ比較し、異なる文字に印を付けて、相違を一覧表にまとめます。</p>
         <ol>
-          <li><strong>貼り付けた本文を比較</strong>を開き、基準にする本文を1件目の欄に貼り付けます。</li>
-          <li>残りの欄に比較する本文を貼り付け、<strong>比較</strong>を押します。句読点と空白を除いて比較する場合は、<strong>句読点・空白を無視</strong>を選びます。</li>
+          <li>比較する検索結果ごとに<strong>文字比較に追加</strong>を押します。別の資料源や以前の検索の結果も追加できます。</li>
+          <li>画面下に表示される<strong>文字を比較</strong>を押します。1件目が基準です。本文を貼り付けたり整えたりするには<strong>比較する本文</strong>を開きます。句読点と空白を除いて比較する場合は、<strong>句読点・空白を無視</strong>を選びます。</li>
           <li>印の付いた文字と相違一覧を確認し、<strong>Markdown 書き出し</strong>または<strong>CSV 書き出し</strong>で保存します。</li>
         </ol>
-        <p>比較結果は Markdown または CSV で書き出せます。貼り付けた本文は保存されません。</p>
+        <p>本文を直接貼り付けることもできます。本文は保存されません。比較結果は Markdown または CSV で書き出せます。</p>
       </div>
       <figure class="shot">
           <picture>
-            <source media="(max-width: 640px)" srcset="../../assets/compare-ja-narrow.png" width="646" height="1294">
-            <img src="../../assets/compare-ja.png" srcset="../../assets/compare-ja.png 940w, ../../assets/compare-ja-2x.png 1880w" sizes="(min-width: 1000px) calc(95vw - 30rem), 90vw" alt="Classic Pattern Explorerで『老子』第2章の二つの本文を比較した画面。異なる文字が強調表示されています。" width="940" height="637" loading="lazy" decoding="async">
+            <source media="(max-width: 640px)" srcset="../../assets/compare-ja-narrow.png" width="666" height="1262">
+            <img src="../../assets/compare-ja.png" srcset="../../assets/compare-ja.png 940w, ../../assets/compare-ja-2x.png 1880w" sizes="(min-width: 1000px) calc(95vw - 30rem), 90vw" alt="Classic Pattern Explorerで『老子』第2章の二つの本文を比較した画面。異なる文字が強調表示されています。" width="940" height="629" loading="lazy" decoding="async">
           </picture>
           <figcaption><span lang="lzh">《老子》</span>第2章の王弼本（1件目、基準本）と傅奕本（2件目）を比較した画面です。赤は1件目だけにある<span lang="lzh">較</span>、緑は2件目だけにある文字を示します。本文と句読点の出典：ウィキソース <a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93_(%E7%8E%8B%E5%BC%BC%E6%9C%AC)&amp;oldid=14096719">王弼本</a>、<a href="https://zh.wikisource.org/w/index.php?title=%E9%81%93%E5%BE%B7%E7%B6%93%E5%8F%A4%E6%9C%AC%E7%AF%87&amp;oldid=11135762">傅奕本</a>。</figcaption>
         </figure>
@@ -230,7 +230,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
       <div class="faq-list">
         <article class="faq-item">
           <h3>オンライン資料源で結果が0件になる、または空白を入力できないのはなぜですか？</h3>
-          <p>実録・韓国史DB・NAHF・NRICH・ITH・SAT・AKS・THDL・CSID・CanD・奎章閣・SHIPS・デジタル延喜式など多くの公開検索画面は、空白・引用符・演算子を含まない連続した1語句のみを受け付けます。また NDL は2文字以上が必要です。0件であってもコーパス全体に存在しないことを意味しません。</p>
+          <p>実録・NAHF・NRICH・ITH・SAT・AKS・THDL・CSID・CanD・奎章閣・SHIPS・デジタル延喜式など多くの公開検索画面は、空白・引用符・演算子を含まない連続した1語句のみを受け付けます。また NDL は2文字以上が必要です。0件であってもコーパス全体に存在しないことを意味しません。</p>
         </article>
         <article class="faq-item">
           <h3>「可能性が高い／低い」という分類は文法的な正解を意味しますか？</h3>
@@ -265,7 +265,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
     <aside class="cta-band">
       <div>
         <h2>実際の資料源で試す</h2>
-        <p>26の連携データベースの制約一覧や、ローカル MCP サーバーの設定手順もあわせてご確認ください。</p>
+        <p>35の連携データベースの制約一覧や、ローカル MCP サーバーの設定手順もあわせてご確認ください。</p>
       </div>
       <div class="cta-links">
         <a class="primary" href="../../ja/">ダウンロード・概要</a>
@@ -275,7 +275,7 @@ expr = &quot;豈 {A:1..20} 哉 @clause&quot;
     </aside>
   </main>
   <footer class="site-foot">
-    <p>バージョン 5.0（タグ v5.0）。MIT ライセンス。連携先の機関やデータベースとは関係のない個人の独立プロジェクトです。データベースの本文コーパス、現代語訳、API の生の応答は含まれていません。</p>
+    <p>バージョン 5.1（タグ v5.1）。MIT ライセンス。連携先の機関やデータベースとは関係のない個人の独立プロジェクトです。データベースの本文コーパス、現代語訳、API の生の応答は含まれていません。</p>
     <p>GitHub のソースとリリース&nbsp;· <a href="https://github.com/cobari/CPE-release">cobari/CPE-release</a></p>
     <p><a href="https://docs.google.com/forms/d/e/1FAIpQLSfcg9NjJil-pxO_e833Xjzo-sVar1YDY8hRIkunBhEZmtPn2A/viewform">ご意見・ご要望を送る（Google フォーム）</a></p>
   </footer>

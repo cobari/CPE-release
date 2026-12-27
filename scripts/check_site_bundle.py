@@ -72,6 +72,15 @@ DB_SOURCE_IDS: tuple[str, ...] = (
     "db-uigwe",
     "db-nrich_epigraphy",
     "db-jicheng",
+    "db-diary",
+    "db-regional",
+    "db-jozen",
+    "db-jurin",
+    "db-shinshu",
+    "db-sinoryukyu",
+    "db-huidian",
+    "db-sinicacorp",
+    "db-waks",
 )
 
 
@@ -704,6 +713,10 @@ def _check_inline_lang(page: Page, page_lang: str, label: str) -> None:
             )
 
 
+# These providers serve no HTTPS site; every other card must link over HTTPS.
+_HTTP_ONLY_PROVIDERS = frozenset({"db-sinoryukyu", "db-huidian"})
+
+
 def _check_database_cards(source: str, label: str) -> None:
     """Verify every database source card carries scope metadata and an official link."""
     for card_id in DB_SOURCE_IDS:
@@ -718,11 +731,14 @@ def _check_database_cards(source: str, label: str) -> None:
         if 'class="source-meta"' not in body:
             raise ValueError(f"Missing .source-meta on {card_id}: {label}")
         link_match = re.search(
-            r'<p\s+class="source-provider-link"[^>]*>\s*<a\s+[^>]*href="(https://[^"]+)"',
+            r'<p\s+class="source-provider-link"[^>]*>\s*<a\s+[^>]*href="(https?://[^"]+)"',
             body,
             re.S,
         )
-        if link_match is None:
+        if link_match is None or (
+            link_match.group(1).startswith("http://")
+            and card_id not in _HTTP_ONLY_PROVIDERS
+        ):
             raise ValueError(f"Missing official provider link on {card_id}: {label}")
 
 

@@ -79,6 +79,9 @@ function measure({ language, section, enlarged }) {
       }
     }
   }
+  for (const summary of all(".disclosure > summary")) {
+    if (box(summary).height < 44) errors.push("small summary " + summary.textContent);
+  }
   if (section !== "databases") return errors;
   if (!enlarged && box(document.querySelector(".guide-download a")).bottom > innerHeight) {
     errors.push("download below initial viewport");
@@ -221,6 +224,60 @@ async function checkFilter(page) {
   }
 }
 
+// Long notes start closed. A search, a link to a card and a link into its notes
+// must each still show them, and nothing needed before a click may be hidden.
+async function checkSourceNotes(page) {
+  const fail = message => { throw new Error(message + " at " + page.url()); };
+  const url = page.url().split("#")[0];
+  const cards = await page.locator(".source-card").evaluateAll(items => items.map(card => {
+    const notes = card.querySelector(":scope > details");
+    const link = card.querySelector(".source-provider-link a");
+    const outside = node => Boolean(node) && !node.closest("details");
+    const shown = card.textContent.replace(notes?.textContent ?? "", "").toLowerCase();
+    const words = (notes?.querySelector("p")?.textContent ?? "").toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+    return {
+      id: card.id,
+      word: words.find(word => !shown.includes(word) && !card.id.includes(word)),
+      open: notes?.open,
+      complete: Boolean(notes?.querySelector("summary")?.textContent.trim()) &&
+        outside(link) && outside(card.querySelector(".source-meta")),
+      unwarned: link?.protocol === "http:" &&
+        !(outside(card.querySelector(".source-caution")) &&
+          card.querySelector(".source-caution").textContent.includes("HTTP")),
+    };
+  }));
+  for (const card of cards) {
+    if (!card.complete || card.open) fail("Card details missing, open or hiding its link " + card.id);
+    if (card.unwarned) fail("Hidden unencrypted HTTP warning " + card.id);
+    if (!card.word) fail("No searchable word in the notes of " + card.id);
+  }
+  const query = page.locator(".source-filter input");
+  const isOpen = id => page.locator(`#${id} > details`).evaluate(node => node.open);
+  for (const { id, word } of cards) {
+    await query.fill(word);
+    if (!await page.locator("#" + id).isVisible() || !await isOpen(id)) {
+      fail(`Search for ${word} does not show the notes of ${id}`);
+    }
+  }
+  await query.fill("");
+  if (await page.locator(".source-card > details[open]").count()) fail("Notes stay open after a search");
+
+  const last = cards.at(-1).id;
+  for (const target of [last, last + "-notes"]) {
+    await page.goto("about:blank");
+    await page.goto(url + "#" + target);
+    if (!await isOpen(last)) fail("Link does not open notes #" + target);
+  }
+  const { id } = cards[0];
+  const permalink = page.locator(`#${id} .source-anchor`);
+  for (let visit = 0; visit < 2; visit++) {
+    await permalink.click();
+    if (!await isOpen(id)) fail("Permalink does not open notes of " + id);
+    await page.locator(`#${id} summary`).click();
+    if (await isOpen(id)) fail("Notes do not close for " + id);
+  }
+}
+
 async function main() {
   const browser = await chromium.launch({ channel: process.env.CPE_BROWSER_CHANNEL });
   const errors = [];
@@ -248,6 +305,7 @@ async function main() {
         if (section === "databases") {
           await checkSourceLinks(page, language);
           await checkFilter(page);
+          await checkSourceNotes(page);
         }
       }
     }
@@ -255,7 +313,7 @@ async function main() {
     await browser.close();
   }
   if (errors.length) throw new Error(errors.join("\n"));
-  console.log("Site layout passed for " + checks + " configurations and all six filters.");
+  console.log("Site layout passed for " + checks + " configurations, all six filters and source notes.");
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });
