@@ -34,12 +34,8 @@
   --heading-gap: 12px;
   --subheading-space: 36px;
   --shadow-preview: none;
-  /* Long prose keeps a readable line length on ultra-wide screens while filling
-     the available card/column width on standard desktops. */
-  --measure: max(62rem, 70%);
   color-scheme: light;
 }
-:lang(en), :lang(vi) { --measure: max(58rem, 68%); }
 
 * { box-sizing: border-box; }
 /* File and command names read as part of the sentence, not as inline code. */
@@ -568,7 +564,6 @@ main > .compare-card {
 
 /* A sentence that closes a section: plain text under the cards, not a card. */
 .section-note {
-  max-width: var(--measure);
   margin: 18px 0 0;
   font-size: 17px;
   line-height: 1.7;
@@ -1007,7 +1002,6 @@ h1 .pattern {
   display: inline-block;
 }
 .sub-hero .lead {
-  max-width: var(--measure);
   margin: 0;
   font-size: 18px;
   line-height: 1.75;
@@ -1031,7 +1025,6 @@ h1 .pattern {
 }
 .meta-note {
   margin: 14px 0 0;
-  max-width: var(--measure);
   font-size: 14.5px;
   line-height: 1.65;
   color: var(--muted);
@@ -1052,7 +1045,6 @@ h1 .pattern {
   padding-inline-start: 10px;
 }
 .source-group > p {
-  max-width: var(--measure);
   color: var(--muted);
   margin: 0 0 18px;
 }
