@@ -1143,11 +1143,6 @@ h1 .pattern {
   padding: 24px 26px;
   margin-top: var(--card-gap);
 }
-.prose-card > :is(p, ul, ol),
-.advanced-panel-body > p,
-.guidance-copy > p {
-  max-width: var(--measure);
-}
 .prose-card h3 {
   margin: var(--subheading-space) 0 var(--heading-gap);
 }
