@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 
+from cpe.diagnostics import log_failure
 from cpe.gui import online
 from cpe.gui.sort_scope import SORTS, date_coverage, era_year
 from cpe.itkc import adapter
@@ -229,6 +230,7 @@ class ItkcSearchSession:
         except InterruptedError:
             return self._cancel_metadata_locked()
         except Exception:
+            log_failure("_step_locked")
             return self._fail_metadata_locked("source_internal")
         if "error" in answer:
             return self._fail_metadata_locked(str(answer["error"]))
@@ -253,6 +255,7 @@ class ItkcSearchSession:
                 batch_less_bytes = 0
                 batch_source_bytes = 0
         except Exception:
+            log_failure("_step_locked")
             return self._fail_metadata_locked("source_internal")
         with self._snapshot_lock:
             # Cancellation and publishing share this boundary so prepared rows

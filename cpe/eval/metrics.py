@@ -37,15 +37,13 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def load_entries(paths: Iterable[Path]) -> list[dict[str, Any]]:
+def parse_entries(snapshots: Iterable[tuple[Path, bytes]]) -> list[dict[str, Any]]:
     """Gold entries with strict validation: a typo must fail loudly instead of
     silently changing the metrics (a "false" string counts as confirmed, an
-    unknown label drops out of recall, a repeated id counts twice)."""
-    return parse_entries((path, path.read_bytes()) for path in paths)
+    unknown label drops out of recall, a repeated id counts twice).
 
-
-def parse_entries(snapshots: Iterable[tuple[Path, bytes]]) -> list[dict[str, Any]]:
-    """Validate captured JSONL bytes; paths identify errors without being reread."""
+    The captured bytes are validated; paths identify errors without being reread.
+    """
     return [entry for _, _, entry in iter_entries(snapshots)]
 
 

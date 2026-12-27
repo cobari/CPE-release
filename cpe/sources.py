@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import importlib
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from cpe.diagnostics import log_failure
 
 if TYPE_CHECKING:
     from cpe.match.engine import Settings
@@ -61,14 +63,28 @@ _ROUTES = (
         ("cpe.docusky.adapter", "DocuskyClient"),
         supports_records=True,
     ),
-    OnlineRoute("historydb", "korea", 6, ("cpe.historydb.search", "HistoryDbClient")),
+    OnlineRoute(
+        "historydb",
+        "korea",
+        6,
+        module_name="cpe.gui.external",
+        uses_settings=False,
+        external_only=True,
+    ),
     OnlineRoute("sillok", "korea", 7, ("cpe.nikh.search", "SillokClient")),
     OnlineRoute("nrich", "korea", 10, ("cpe.nrich.adapter", "NrichClient")),
     OnlineRoute("ith", "taiwan", 8, ("cpe.ith.search", "IthClient")),
     OnlineRoute("nahf", "korea", 9, ("cpe.nahf.search", "NahfClient")),
     OnlineRoute("vietdien", "vietnam", 11, ("cpe.vietdien.adapter", "VietDienClient")),
     OnlineRoute("sat", "japan", 12, ("cpe.sat.search", "SatClient")),
-    OnlineRoute("aksarchive", "korea", 13, ("cpe.aks.archive", "AksArchiveClient")),
+    OnlineRoute(
+        "aksarchive",
+        "korea",
+        13,
+        module_name="cpe.gui.external",
+        uses_settings=False,
+        external_only=True,
+    ),
     OnlineRoute(
         "ships",
         "japan",
@@ -172,6 +188,78 @@ _ROUTES = (
         module_name="cpe.gui.external",
         uses_settings=False,
         external_only=True,
+    ),
+    OnlineRoute(
+        "diary",
+        "korea",
+        27,
+        ("cpe.diary.search", "DiaryClient"),
+        module_name="cpe.gui.diary",
+        uses_settings=False,
+    ),
+    OnlineRoute(
+        "regional",
+        "korea",
+        28,
+        ("cpe.regional.search", "RegionalClient"),
+        module_name="cpe.gui.regional",
+        uses_settings=False,
+    ),
+    OnlineRoute(
+        "jozen",
+        "japan",
+        29,
+        ("cpe.jozen.search", "JozenClient"),
+        module_name="cpe.gui.jozen",
+        uses_settings=False,
+    ),
+    OnlineRoute(
+        "jurin",
+        "japan",
+        30,
+        ("cpe.jurin.search", "JurinClient"),
+        module_name="cpe.gui.jurin",
+        uses_settings=False,
+    ),
+    OnlineRoute(
+        "shinshu",
+        "japan",
+        31,
+        ("cpe.shinshu.search", "ShinshuClient"),
+        module_name="cpe.gui.shinshu",
+        uses_settings=False,
+    ),
+    OnlineRoute(
+        "sinoryukyu",
+        "taiwan",
+        32,
+        ("cpe.sinoryukyu.search", "SinoryukyuClient"),
+        module_name="cpe.gui.sinoryukyu",
+        uses_settings=False,
+    ),
+    OnlineRoute(
+        "huidian",
+        "taiwan",
+        33,
+        ("cpe.huidian.search", "HuidianClient"),
+        module_name="cpe.gui.huidian",
+        uses_settings=False,
+    ),
+    OnlineRoute(
+        "sinicacorp",
+        "taiwan",
+        34,
+        ("cpe.sinicacorp.search", "SinicacorpClient"),
+        module_name="cpe.gui.sinicacorp",
+        uses_settings=False,
+    ),
+    OnlineRoute(
+        "waks",
+        "korea",
+        35,
+        ("cpe.waks.search", "WaksClient"),
+        module_name="cpe.gui.waks",
+        uses_settings=False,
     ),
 )
 ONLINE_ROUTES = {route.source_id: route for route in _ROUTES}
@@ -280,22 +368,56 @@ def dispatch_online_search(
     except InterruptedError:
         return {"error": "search_cancelled"}
     except Exception:
+        log_failure("dispatch_online_search")
         # A failed adapter cannot supply evidence for an empty search.
         return {"error": "source_internal"}
+
+
+def _static_collection_catalog(
+    source_id: str,
+    collections: Iterable[str],
+    default: str,
+    labels: dict[str, str],
+) -> dict[str, Any]:
+    """Build a static selector catalog from catalog label keys."""
+    return {
+        "option": f"{source_id}_collection",
+        "default": default,
+        "items": [
+            {"id": code, "label": labels[f"source.{source_id}.collection.{code}"]}
+            for code in collections
+        ],
+    }
 
 
 def kyudb_catalog(labels: dict[str, str]) -> dict[str, Any]:
     """Return verified collection codes without contacting Kyujanggak."""
     from cpe.kyudb.search import COLLECTIONS
 
-    return {
-        "option": "kyudb_collection",
-        "default": "GMS",
-        "items": [
-            {"id": code, "label": labels[f"source.kyudb.collection.{code}"]}
-            for code in COLLECTIONS
-        ],
-    }
+    return _static_collection_catalog("kyudb", COLLECTIONS, "GMS", labels)
+
+
+def sinoryukyu_catalog(labels: dict[str, str]) -> dict[str, Any]:
+    """List the two verified scopes without sending a query over HTTP."""
+    from cpe.sinoryukyu.search import COLLECTIONS
+
+    return _static_collection_catalog("sinoryukyu", COLLECTIONS, "all", labels)
+
+
+def ryuoki_catalog(labels: dict[str, str]) -> dict[str, Any]:
+    """Return verified Ryukyu archive collections without contacting the archive."""
+    from cpe.ryuoki.search import COLLECTIONS, DEFAULT_COLLECTION
+
+    return _static_collection_catalog("ryuoki", COLLECTIONS, DEFAULT_COLLECTION, labels)
+
+
+def sinicacorp_catalog(labels: dict[str, str]) -> dict[str, Any]:
+    """Return verified Academia Sinica tagged corpora without network access."""
+    from cpe.sinicacorp.search import COLLECTIONS, DEFAULT_COLLECTION
+
+    return _static_collection_catalog(
+        "sinicacorp", COLLECTIONS, DEFAULT_COLLECTION, labels
+    )
 
 
 def nahf_catalog() -> dict[str, Any]:
@@ -312,26 +434,20 @@ def docusky_catalog(client: Any) -> dict[str, Any]:
     try:
         return online.docusky_catalog(client)
     except Exception:
+        log_failure("docusky_catalog")
         return {"error": "source_internal"}
 
 
-def historydb_catalog(client: Any, site: Any) -> dict[str, Any]:
-    """Return the HistoryDB era item selector list for ``site``."""
-    from cpe.historydb.search import HistoryDbCapReached, HistoryDbError
+def historydb_catalog(labels: dict[str, str]) -> dict[str, Any]:
+    """Return static HistoryDB era portal choices without network access."""
+    from cpe.gui.external import HISTORYDB_DEFAULT_SITE, HISTORYDB_SITES
 
-    if not isinstance(site, str):
-        return {"error": "historydb_site"}
-    try:
-        entries = client.catalog(site)
-    except HistoryDbCapReached:
-        return {"error": "source_cap"}
-    except HistoryDbError as error:
-        if str(error) == "search_site":
-            return {"error": "historydb_site"}
-        return {"error": "source_failed"}
-    except Exception:
-        return {"error": "source_internal"}
     return {
-        "site": site,
-        "items": [{"id": entry.item_id, "label": entry.label} for entry in entries],
+        "navigation_only": True,
+        "option": "historydb_site",
+        "default": HISTORYDB_DEFAULT_SITE,
+        "items": [
+            {"id": site, "label": labels[f"source.historydb.site.{site}"]}
+            for site in HISTORYDB_SITES
+        ],
     }

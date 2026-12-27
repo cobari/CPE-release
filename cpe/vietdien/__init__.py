@@ -1,1 +1,1 @@
-"""Việt Điện Hán-Nôm OCR search source."""
+"""Việt Điển Hán-Nôm OCR search source."""

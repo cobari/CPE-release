@@ -23,6 +23,17 @@ SHIPS_DATABASES: dict[str, tuple[str, str | None, str]] = {
 }
 ENGISHIKI_SEARCH = "https://khirin-t.rekihaku.ac.jp/engishiki/search"
 JICHENG_SEARCH = "https://jicheng.tw/tcm/book/search.html"
+AKS_ARCHIVE_SEARCH = "https://archive.aks.ac.kr/search/list.do"
+HISTORYDB_BASE = "https://db.history.go.kr"
+HISTORYDB_SITES: tuple[str, ...] = (
+    "diachronic",
+    "ancient",
+    "goryeo",
+    "joseon",
+    "modern",
+    "contemp",
+)
+HISTORYDB_DEFAULT_SITE = "joseon"
 
 
 def _literal_keyword(
@@ -146,4 +157,60 @@ def search_jicheng(request: dict[str, Any]) -> dict[str, Any]:
         "less": [],
         "source": {"name": "jicheng", "phrase": query, "external_only": True},
         "external_search_url": JICHENG_SEARCH + "#?" + fragment,
+    }
+
+
+def search_aksarchive(request: dict[str, Any]) -> dict[str, Any]:
+    """Prepare one literal keyword link for the AKS manuscript archive search.
+
+    archive.aks.ac.kr/robots.txt added Disallow: /search/ and Crawl-delay: 5 on
+    2026-12-16, so CPE opens the official search page in the user's browser
+    without sending programmatic HTTP requests or claiming provider results.
+    """
+    query, error = _literal_keyword(request, "aksarchive_query")
+    if error:
+        return {"error": error}
+    assert query is not None
+    if "†" in query or "$" in query:
+        return {"error": "aksarchive_query"}
+    params = urllib.parse.urlencode(
+        {"q": f"query†{query}", "secId": "anciTXT", "pageUnit": "20"}
+    )
+    return {
+        "mode": "words",
+        "likely": [],
+        "less": [],
+        "source": {"name": "aksarchive", "phrase": query, "external_only": True},
+        "external_search_url": f"{AKS_ARCHIVE_SEARCH}?{params}",
+    }
+
+
+def search_historydb(request: dict[str, Any]) -> dict[str, Any]:
+    """Open the official NIKH Korean History DB era portal in the browser.
+
+    db.history.go.kr/robots.txt (Last-Modified: Wed, 19 Feb 2025 04:09:14 GMT,
+    checked 2026-12-24 UTC) sets User-agent: * and Disallow: /, so CPE stops
+    all programmatic HTTP requests and opens the selected era portal page
+    without appending unverified query parameters or claiming provider results.
+    """
+    query, error = _literal_keyword(request, "historydb_query")
+    if error:
+        return {"error": error}
+    assert query is not None
+    site = request.get("site", HISTORYDB_DEFAULT_SITE)
+    if site == "":
+        site = HISTORYDB_DEFAULT_SITE
+    if not isinstance(site, str) or site not in HISTORYDB_SITES:
+        return {"error": "historydb_site"}
+    return {
+        "mode": "words",
+        "likely": [],
+        "less": [],
+        "source": {
+            "name": "historydb",
+            "phrase": query,
+            "site": site,
+            "external_only": True,
+        },
+        "external_search_url": f"{HISTORYDB_BASE}/{site}/",
     }

@@ -38,11 +38,11 @@ Use this workflow when checking overlapping Korean classical collections (such a
 
 ### Source Scope Reminders
 - **ITKC (`itkc`)**: Queries `GO_AA` (고전원문), `MO_AA` (한국문집총간) and `KP_AA` (한국고전총간). `IT_AA` is a Korean translation layer and is excluded. It does **not** query ITKC's separate *Seungjeongwon Ilgi* collection, and API results do not establish website-wide coverage.
-- **DocuSky (`docusky` / `docusky:DATABASE`)**: Queries one public database per request. Twenty-nine profiles are reviewed, including `承政院日記` for *Seungjeongwon Ilgi* and `朝鮮王朝實錄` for *Joseon Wangjo Sillok*. Use the catalogue's exact `source` value for search and source-text grants; internal profile codes such as `chengzheng` are not database identifiers. Bare `docusky` selects the default temple-stories database. The desktop GUI supports manual continuation up to 5 pages for reviewed profiles; MCP currently fetches page 1 only. MCP result cursors page already collected candidates, not later provider pages. Unreviewed catalogue databases remain locked to page 1 and carry `"unreviewed body layers"` labels.
+- **DocuSky (`docusky` / `docusky:DATABASE`)**: Queries one public database per request. Thirty profiles are reviewed, including `承政院日記` for *Seungjeongwon Ilgi* and `朝鮮王朝實錄` for *Joseon Wangjo Sillok*. Use the catalogue's exact `source` value for search and source-text grants; internal profile codes such as `chengzheng` are not database identifiers. Bare `docusky` selects the default temple-stories database. A search fetches page 1. For reviewed profiles, `continue_docusky_search(search_id)` requests one more page per call, up to 5 pages in total, as the desktop GUI does. MCP result cursors page already collected candidates, not later provider pages. Unreviewed catalogue databases remain locked to page 1 and carry `"unreviewed body layers"` labels.
 
 ### Step-by-Step Tool Sequence
 1. **Inspect available DocuSky profiles**:
-   - Call `get_source_catalog(source_id="docusky")` to inspect exact `source` values and reviewed vs unreviewed status. Select a returned source with `configure_workspace(sources=["docusky:承政院日記"])`. Omit `source_options` to keep saved HistoryDB, NAHF, Kyujanggak and SHIPS filters (`historydb_site`, `historydb_item`, `nahf_item`, `kyudb_collection`, `ships_database`).
+   - Call `get_source_catalog(source_id="docusky")` to inspect exact `source` values and reviewed vs unreviewed status. Select a returned source with `configure_workspace(sources=["docusky:承政院日記"])`. Omit `source_options` to keep saved HistoryDB, NAHF, Kyujanggak, Sino-Ryukyu, Ryukyu archive, Academia Sinica and SHIPS filters (`historydb_site`, `nahf_item`, `kyudb_collection`, `sinoryukyu_collection`, `ryuoki_collection`, `sinicacorp_collection`, `ships_database`).
 2. **Run stepped ITKC retrieval** (returns a stepped session ID `itkc_...`):
    - Call `itkc_search(action="start", mode="words", query="甲乙")` (or `mode="pair"`, `first="甲"`, `second="乙"`).
    - Advance one collection at a time (`itkc_search(action="advance", job_id="itkc_...")`) and page results using the returned `revision` (`itkc_search(action="page", job_id="itkc_...", revision=..., group="likely", start=0, page_size=20)`).
@@ -52,7 +52,7 @@ Use this workflow when checking overlapping Korean classical collections (such a
    - Keep track of DocuSky `source` coverage counts (`records`, `accepted`, `excluded`) to note records dropped for unknown XML layers.
 4. **Compare citations & snapshot export**:
    - Record per-row provenance: `id`, `title`, `link`, `era`, `matched_field`, `evidence_scope`, and `disclosure.rights_review`.
-   - Export retained rows from a `search_...` ID (returned by `search_pattern`, `search_sources`, `search_dsl`, or `reorder_search` — never an `itkc_...` session ID) without re-querying providers via `export_search_snapshot(search_id="search_...", output_prefix=...)`. Export each successful panel separately with a distinct output prefix (`cpe.mcp.snapshot-row/1` JSONL preserves full nested metadata; CSV serializes structured fields as JSON).
+   - Export retained rows from a `search_...` ID (returned by `search_pattern`, `search_sources`, `search_dsl`, `continue_docusky_search`, or `reorder_search` — never an `itkc_...` session ID) without re-querying providers via `export_search_snapshot(search_id="search_...", output_prefix=...)`. Export each successful panel separately with a distinct output prefix (`cpe.mcp.snapshot-row/1` JSONL preserves full nested metadata; CSV serializes structured fields as JSON).
 
 ---
 
@@ -81,6 +81,39 @@ Use this workflow when comparing Buddhist canon excerpts against Taishō line re
    - If you also imported local CBETA P5 XML (`preview_import(provider="cbeta", ...)`), record the import exclusion report (`manage_import(action="report", ...)`), since excluded editorial structures are omitted from local search.
 
 ---
+
+### Desktop: compare the characters of two results
+
+The desktop compares results without copying them. Search the sources, choose
+**Add to character comparison** on two to four result cards, and open the
+comparison from the bar at the bottom right. Results of an earlier search stay
+in the bar, so the texts can come from separate searches. The first text is the
+base; any other can be promoted to #1.
+
+A result supplies the passage it shows, which may be an excerpt cut by the
+provider. Trim the texts to the same passage under **Texts to compare** before
+reading a difference as a variant. CPE keeps these texts in memory only. The
+notebook still saves a reference, not the text, for an online candidate.
+
+### MCP: compare the characters of two results
+
+Take the `search_id` and the row `id` of each result, from any retained searches,
+and call `compare_texts`. The first text is the base:
+
+```json
+{
+  "witnesses": [
+    {"search_id": "search_FIRST", "row_id": "r000001"},
+    {"search_id": "search_SECOND", "row_id": "r000004"}
+  ],
+  "ignore_punctuation": true
+}
+```
+
+Each source needs its `--allow-source-text` grant. If the two passages do not
+cover the same text, read more of a local one with `read_local_context` and pass
+the matching part as `{"text": ...}`. `export_comparison` writes the same table to
+a file under a write root.
 
 ## 4. Citation & Research-Note Checklist (Mandatory Safeguards)
 

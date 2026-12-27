@@ -16,12 +16,15 @@ _WIRE_SUFFIX_TRUE_BYTES = len(b',"isError":true}')
 _WIRE_SUFFIX_FALSE_BYTES = len(b',"isError":false}')
 
 
+_JSON_ENCODER = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
+
+
 def _payload_json(payload: dict[str, Any]) -> str:
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return _JSON_ENCODER.encode(payload)
 
 
 def _wire_size_from_text(payload: dict[str, Any], text: str) -> int:
-    escaped = json.dumps(text, ensure_ascii=False, separators=(",", ":"))
+    escaped = _JSON_ENCODER.encode(text)
     suffix = (
         _WIRE_SUFFIX_TRUE_BYTES if payload.get("error") else _WIRE_SUFFIX_FALSE_BYTES
     )
@@ -44,12 +47,6 @@ def result_payload(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _serialized_wire_size(envelope: dict[str, Any]) -> int:
-    return PROTOCOL_RESERVE + len(
-        json.dumps(envelope, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    )
-
-
 def wire_size(payload: dict[str, Any]) -> int:
     """Reserve framing space in addition to both serialized result copies.
 
@@ -66,8 +63,8 @@ def wire_fragment_size(value: Any) -> int:
     carries its JSON-escaped form once. Separators and surrounding field length
     changes are accounted for by the caller.
     """
-    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-    escaped = json.dumps(text, ensure_ascii=False, separators=(",", ":"))
+    text = _JSON_ENCODER.encode(value)
+    escaped = _JSON_ENCODER.encode(text)
     return len(text.encode("utf-8")) + len(escaped.encode("utf-8")) - 2
 
 

@@ -13,12 +13,13 @@ from typing import Any
 from cpe.gui import compare_worker
 from cpe.gui.compare_worker import ComparisonCancelled
 from cpe.normalize.options import LINE_BREAKS, WHITESPACE, VariantTable, is_selector
+from cpe.sources import LOCAL_SOURCE_IDS
 
 # The longest text on either side of a comparison. A first comparison of long,
 # different, low-variety texts grows roughly with the square of this limit per
 # witness (up to a minute each at this value). The bridge methods
 # (Api.compare_review_candidates, Api.compare_pasted_texts) pass a cancel event,
-# and _alignment then runs every alignment of at least WORKER_MIN_CELLS in
+# and _align_many then runs every alignment of at least WORKER_MIN_CELLS in
 # compare_worker, which Api.cancel_comparison ends by terminating the worker;
 # review.js calls it when the dialog showing the comparison closes. Until then
 # review.js run() keeps this one review call in flight, so raising the limit
@@ -53,6 +54,26 @@ def plain_source_text(marked_text: str) -> str:
             out.append(char)
         index += 1
     return "".join(out)
+
+
+def displayed_passage(row: Mapping[str, Any]) -> str | None:
+    """The source text a result card shows, without display marks or cut signs.
+
+    This is the text the desktop puts into a character comparison
+    (static/review.js compareEntry, static/app.js displayParts). An ellipsis is
+    dropped only where the row says it marks a cut, since it can be source text.
+    """
+    segment = row.get("segment")
+    if not isinstance(segment, str):
+        return None
+    edges = row.get("edges")
+    if isinstance(edges, Mapping):
+        if edges.get("segment_start_mark") is True:
+            segment = segment.removeprefix(_ELLIPSIS)
+        if edges.get("segment_end_mark") is True:
+            segment = segment.removesuffix(_ELLIPSIS)
+    text = plain_source_text(segment).replace("\r\n", "\n").replace("\r", "\n")
+    return text if text.strip() else None
 
 
 @lru_cache(maxsize=8192)
@@ -142,44 +163,6 @@ def _cache_store(items: Sequence[tuple[tuple[object, object], _Opcodes]]) -> Non
             _opcode_cache.move_to_end(cache_key)
         while len(_opcode_cache) > _OPCODE_CACHE_SIZE:
             _opcode_cache.popitem(last=False)
-
-
-def _alignment(
-    base_keys: list[str],
-    witness_keys: list[str],
-    cancel: threading.Event | None = None,
-) -> _Opcodes:
-    """difflib opcodes for two key lists, shared across in-process and worker paths.
-
-    SequenceMatcher(autojunk=False) is quadratic in the worst case, when a few
-    characters dominate both texts. Long inputs (both lengths >=
-    compare_worker.ANCHOR_MIN_LEN) use unique k-gram anchor segmentation inside
-    compare_worker.sequence_opcodes before running SequenceMatcher on each gap;
-    short or anchorless inputs run SequenceMatcher directly. Equal key lists
-    align as one equal block (or nothing when empty), and results are kept per
-    key-list pair so toggling a review option back or comparing the same pair
-    again reuses the alignment. With a cancel event an alignment of
-    WORKER_MIN_CELLS or more runs in compare_worker so setting the event stops
-    it (ComparisonCancelled). The worker runs the same
-    compare_worker.sequence_opcodes, so where it runs never changes the opcodes.
-    """
-    if cancel is not None and cancel.is_set():
-        raise ComparisonCancelled
-    if base_keys == witness_keys:
-        size = len(base_keys)
-        return (("equal", 0, size, 0, size),) if size else ()
-    cache_key = (_keys_identity(base_keys), _keys_identity(witness_keys))
-    with _opcode_cache_lock:
-        cached = _opcode_cache.get(cache_key)
-        if cached is not None:
-            _opcode_cache.move_to_end(cache_key)
-            return cached
-    if cancel is not None and len(base_keys) * len(witness_keys) >= WORKER_MIN_CELLS:
-        opcodes = compare_worker.opcodes(base_keys, witness_keys, cancel)
-    else:
-        opcodes = compare_worker.sequence_opcodes(base_keys, witness_keys)
-    _cache_store(((cache_key, opcodes),))
-    return opcodes
 
 
 def _align_many(
@@ -418,97 +401,6 @@ def _extract_witness_reading_from(
     return {"status": "equal", "text": text}
 
 
-def compare_texts(
-    left_text: str,
-    right_text: str,
-    *,
-    ignore_punctuation: bool = False,
-    variants: VariantTable | None = None,
-    group_variants: bool = False,
-) -> dict[str, Any]:
-    """Compare two source strings character by character, preserving verbatim text."""
-    if len(left_text) > MAX_COMPARE_CHARS or len(right_text) > MAX_COMPARE_CHARS:
-        return {
-            "available": False,
-            "error": "compare_too_long",
-            "max_chars": MAX_COMPARE_CHARS,
-        }
-    use_variants = bool(group_variants and variants is not None)
-    left_tokens, left_keys = _tokenize_and_keys(
-        left_text,
-        ignore_punctuation=ignore_punctuation,
-        variants=variants,
-        use_variants=use_variants,
-    )
-    right_tokens, right_keys = _tokenize_and_keys(
-        right_text,
-        ignore_punctuation=ignore_punctuation,
-        variants=variants,
-        use_variants=use_variants,
-    )
-
-    default_kind = "ignored" if ignore_punctuation else "equal"
-    left_kinds = [default_kind] * len(left_text)
-    right_kinds = [default_kind] * len(right_text)
-
-    equal_count = 0
-    variant_count = 0
-    left_only = 0
-    right_only = 0
-
-    for tag, i1, i2, j1, j2 in _alignment(left_keys, right_keys):
-        if tag == "equal":
-            for (li, lch), (ri, rch) in zip(
-                left_tokens[i1:i2], right_tokens[j1:j2], strict=True
-            ):
-                if use_variants and lch != rch:
-                    left_kinds[li] = "variant"
-                    right_kinds[ri] = "variant"
-                    variant_count += 1
-                else:
-                    left_kinds[li] = "equal"
-                    right_kinds[ri] = "equal"
-                    equal_count += 1
-        elif tag == "delete":
-            for li, _ in left_tokens[i1:i2]:
-                left_kinds[li] = "delete"
-                left_only += 1
-        elif tag == "insert":
-            for ri, _ in right_tokens[j1:j2]:
-                right_kinds[ri] = "insert"
-                right_only += 1
-        elif tag == "replace":
-            for li, _ in left_tokens[i1:i2]:
-                left_kinds[li] = "delete"
-                left_only += 1
-            for ri, _ in right_tokens[j1:j2]:
-                right_kinds[ri] = "insert"
-                right_only += 1
-
-    return {
-        "available": True,
-        "left_spans": _coalesce_spans(left_text, left_kinds),
-        "right_spans": _coalesce_spans(right_text, right_kinds),
-        "counts": {
-            "equal": equal_count,
-            "variant": variant_count,
-            "left_only": left_only,
-            "right_only": right_only,
-            "ignored_left": len(left_text) - len(left_tokens),
-            "ignored_right": len(right_text) - len(right_tokens),
-        },
-        "identical": left_only == 0 and right_only == 0 and variant_count == 0,
-        "substantively_identical": left_only == 0 and right_only == 0,
-        "ignore_punctuation": bool(ignore_punctuation),
-        "group_variants": use_variants,
-        "variant_table": (
-            {"id": variants.id, "version": variants.version}
-            if variants is not None
-            else None
-        ),
-    }
-
-
 def compare_texts_against_base(
     base_text: str,
     witness_texts: Sequence[str | None],
@@ -520,7 +412,7 @@ def compare_texts_against_base(
 ) -> dict[str, Any]:
     """Compare 1..3 witness strings against base_text, preserving verbatim text.
 
-    Setting cancel stops the comparison with ComparisonCancelled (_alignment).
+    Setting cancel stops the comparison with ComparisonCancelled (_align_many).
     """
     use_variants = bool(group_variants and variants is not None)
     variant_meta = (
@@ -821,53 +713,16 @@ def _comparison_text(candidate: Mapping[str, Any], segment: str) -> str:
     return text
 
 
-def compare_candidates(
-    left: Mapping[str, Any],
-    right: Mapping[str, Any],
-    *,
-    ignore_punctuation: bool = False,
-    variants: VariantTable | None = None,
-    group_variants: bool = False,
-) -> dict[str, Any]:
-    """Compare two saved review candidates when both carry saved local source text."""
-    left_result = left.get("result")
-    right_result = right.get("result")
-    left_segment = (
-        left_result.get("segment") if isinstance(left_result, Mapping) else None
-    )
-    right_segment = (
-        right_result.get("segment") if isinstance(right_result, Mapping) else None
-    )
-    if (
-        left.get("reference_only")
-        or right.get("reference_only")
-        or not isinstance(left_segment, str)
-        or not left_segment
-        or not isinstance(right_segment, str)
-        or not right_segment
-    ):
-        return {
-            "available": False,
-            "reason": "missing_source_text",
-            "ignore_punctuation": bool(ignore_punctuation),
-            "group_variants": bool(group_variants and variants is not None),
-            "variant_table": (
-                {"id": variants.id, "version": variants.version}
-                if variants is not None
-                else None
-            ),
-        }
-    return compare_texts(
-        _comparison_text(left, left_segment),
-        _comparison_text(right, right_segment),
-        ignore_punctuation=ignore_punctuation,
-        variants=variants,
-        group_variants=group_variants,
-    )
+def _is_reference_only(candidate: Mapping[str, Any]) -> bool:
+    flag = candidate.get("reference_only")
+    if isinstance(flag, bool):
+        return flag
+    source = candidate.get("source_id")
+    return isinstance(source, str) and bool(source) and source not in LOCAL_SOURCE_IDS
 
 
 def _saved_plain_segment(candidate: Mapping[str, Any]) -> str | None:
-    if candidate.get("reference_only"):
+    if _is_reference_only(candidate):
         return None
     result = candidate.get("result")
     segment = result.get("segment") if isinstance(result, Mapping) else None

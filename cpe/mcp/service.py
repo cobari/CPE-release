@@ -21,8 +21,13 @@ from pathlib import Path
 from typing import Any
 
 from cpe.application.library_service import LibrarySlot
+from cpe.diagnostics import log_failure
 from cpe.docusky.adapter import valid_database_name
-from cpe.gui.online import SOURCE_OPTION_KEYS, SOURCE_OPTION_MAX_LENGTH
+from cpe.gui.online import (
+    SOURCE_OPTION_KEYS,
+    SOURCE_OPTION_MAX_LENGTH,
+    merge_docusky_page,
+)
 from cpe.gui.service import Library
 from cpe.gui.service import search_pair as _gui_search_pair
 from cpe.gui.service import search_words as _gui_search_words
@@ -36,6 +41,7 @@ from cpe.mcp.snapshots import (
     DEFAULT_RETENTION_BYTES,
     SnapshotBatch,
     SnapshotStore,
+    public_continuation,
     valid_page_size,
 )
 from cpe.mcp.sources import (
@@ -50,14 +56,12 @@ from cpe.sources import EXTERNAL_ONLY_SOURCES, RECORD_SOURCES, base_source
 ADVERTISED_SOURCES = (*LOCAL_SOURCE_IDS, *SOURCE_IDS)
 _WORDS_ONLY_SOURCES = frozenset(
     {
-        "historydb",
         "sillok",
         "nrich",
         "ith",
         "nahf",
         "vietdien",
         "sat",
-        "aksarchive",
         *EXTERNAL_ONLY_SOURCES,
         "thdl",
         "csid",
@@ -69,6 +73,15 @@ _WORDS_ONLY_SOURCES = frozenset(
         "uigwe",
         "fosizhi",
         "nrich_epigraphy",
+        "sinoryukyu",
+        "huidian",
+        "jozen",
+        "jurin",
+        "shinshu",
+        "diary",
+        "regional",
+        "sinicacorp",
+        "waks",
     }
 )
 _MAX_SEARCH_WORKERS = 4
@@ -251,7 +264,7 @@ class SearchService:
                 {"id": code, "label": catalog[f"source.itkc.{code}"]}
                 for code in COLLECTIONS
             ]
-        elif source_id == "kyudb":
+        elif source_id in ("kyudb", "sinoryukyu", "ryuoki", "sinicacorp"):
             choices = self.registry.catalog(source_id)
             details.update(
                 option=choices["option"],
@@ -396,15 +409,117 @@ class SearchService:
                 _publish_ready.wait()
             check()
             return self.publish_results(
-                operation, source_id, request_query, page_size, answer
+                operation,
+                source_id,
+                request_query,
+                page_size,
+                answer,
+                owned_rows=source_id in LOCAL_SOURCE_IDS,
+                library=local_library,
             )
         except InterruptedError:
             return {"error": "search_cancelled"}
         except Exception:
+            log_failure("search_pattern")
             return {"error": "source_internal"}
         finally:
             if _operation is None:
                 self.finish_operation(operation)
+
+    def continue_docusky_search(
+        self,
+        search_id: str,
+        page_size: int = DEFAULT_PAGE_SIZE,
+        *,
+        checkpoint: Callable[[], None] | None = None,
+    ) -> dict[str, Any]:
+        """Request one more DocuSky page and publish the search with its rows added.
+
+        One call sends one provider request, as one click does on the desktop. The
+        earlier snapshot keeps its rows. Asking it again returns the search ID of
+        the continued snapshot instead of requesting the same page twice.
+        """
+        if not valid_page_size(page_size):
+            return {"error": "bad_page_size"}
+        check = checkpoint or _noop
+        state = self._snapshots.continuation(search_id)
+        if "error" in state:
+            return state
+        source_id = state["source_id"]
+        if state["continuation"] is None or base_source(source_id) != "docusky":
+            return {"error": "continuation_unsupported"}
+        if not self.registry.enabled(source_id):
+            return {"error": "source_disabled"}
+        operation = self.begin_operation(check, source_id, state["mode"])
+        if operation is None:
+            return {"error": "search_busy"}
+        try:
+            check = operation.check
+            check()
+            from cpe.export.run_file import normalization_section
+
+            # Another call may have continued this search before the operation began.
+            state = self._snapshots.continuation(search_id)
+            if "error" in state:
+                return state
+            if state["continued_as"]:
+                return {
+                    "error": "already_continued",
+                    "continued_search_id": state["continued_as"],
+                }
+            query, continuation = state["query"], state["continuation"]
+            if not continuation["has_more"]:
+                return {
+                    "error": "no_more_pages",
+                    "continuation": public_continuation(continuation),
+                }
+            settings = operation.online_settings
+            if normalization_section(settings.normalization) != query["normalization"]:
+                # Rows matched under different rules would share one result list.
+                return {"error": "normalization_changed"}
+            answer = self.registry.search(
+                {
+                    "source": source_id,
+                    "mode": state["mode"],
+                    "page": continuation["page"] + 1,
+                    **{
+                        key: query[key]
+                        for key in ("first", "second", "query")
+                        if key in query
+                    },
+                },
+                check,
+                include_records=not self.withheld_matcher_scope(
+                    source_id, state["mode"]
+                ),
+                settings=settings,
+            )
+            check()
+            if "error" in answer:
+                return {"error": str(answer["error"])}
+            existing = self._snapshots.snapshot(
+                search_id, source_order=True, copy_rows=True, defer_records=True
+            )
+            if "error" in existing:
+                return existing
+            try:
+                merged = merge_docusky_page(
+                    {**existing, "continuation": continuation}, answer
+                )
+            except ValueError:
+                self._snapshots.end_continuation(search_id)
+                return {"error": "page_repeated"}
+            page = self.publish_results(operation, source_id, query, page_size, merged)
+            if "search_id" in page:
+                self._snapshots.mark_continued(search_id, page["search_id"])
+            return page
+        except InterruptedError:
+            return {"error": "search_cancelled"}
+        except Exception:
+            log_failure("continue_docusky_search")
+            return {"error": "source_internal"}
+        finally:
+            self.finish_operation(operation)
 
     def search_sources(
         self,
@@ -561,6 +676,9 @@ class SearchService:
         query: dict[str, Any],
         page_size: int,
         answer: dict[str, Any],
+        *,
+        owned_rows: bool = False,
+        library: Library | None = None,
     ) -> dict[str, Any]:
         """Publish one verified search answer under its foreground operation."""
         return self._snapshots.publish(
@@ -574,11 +692,17 @@ class SearchService:
             source_metadata=self._source_metadata,
             matcher_scope=self.withheld_matcher_scope(source_id, operation.mode),
             batch=operation.batch if operation.workers > 1 else None,
+            owned_rows=owned_rows,
+            library=library,
         )
 
     def get_search_results(self, search_id: str, cursor: str) -> dict[str, Any]:
         """Read one page from a stored snapshot without rerunning the search."""
         return self._snapshots.get_search_results(search_id, cursor)
+
+    def select_row(self, search_id: str, row_id: str) -> dict[str, Any]:
+        """One row of a retained snapshot, for reading or comparing its text."""
+        return self._snapshots.select_row(search_id, row_id)
 
     def snapshot(self, search_id: str, *, source_order: bool = False) -> dict[str, Any]:
         """A complete retained snapshot with detached row copies, not a wire page.
@@ -596,19 +720,21 @@ class SearchService:
         *,
         source_order: bool = False,
         defer_records: bool = False,
+        lazy_rows: bool = False,
     ) -> dict[str, Any]:
         """A read-only snapshot view sharing retained immutable row dicts.
 
         Callers must never mutate rows or nested row values returned here (safe
         for ``DisclosurePolicy.search(..., owned_rows=True)`` and read-only
         ``cpe.export.snapshot.write``, never for ``DisclosurePolicy.present``).
-        Pass ``defer_records`` only for the streaming export writer.
+        Pass ``defer_records`` and ``lazy_rows`` only for streaming export.
         """
         return self._snapshots.snapshot(
             search_id,
             source_order=source_order,
             copy_rows=False,
             defer_records=defer_records,
+            lazy_rows=lazy_rows,
         )
 
     def reorder(
@@ -708,14 +834,19 @@ class SearchService:
         if requested_order is not None:
             request["sort"] = requested_order
         if source_id == "historydb":
-            request["site"] = options.get("historydb_site", "")
-            request["item"] = options.get("historydb_item", "")
+            request["site"] = options.get("historydb_site") or "joseon"
         elif source_id == "nahf":
             request["item"] = options.get("nahf_item", "")
         elif source_id == "ships":
             request["database"] = options.get("ships_database", "diaries")
         elif source_id == "kyudb":
             request["collection"] = options.get("kyudb_collection", "GMS")
+        elif source_id == "sinoryukyu":
+            request["collection"] = options.get("sinoryukyu_collection", "all")
+        elif source_id == "ryuoki":
+            request["collection"] = options.get("ryuoki_collection", "01")
+        elif source_id == "sinicacorp":
+            request["collection"] = options.get("sinicacorp_collection", "akiwi")
         if mode == "pair":
             request.update(first=first, second=second)
         else:

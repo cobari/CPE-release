@@ -207,6 +207,16 @@ def fetch_file(
     revision: str = "",
     control: DownloadControl | None = None,
 ) -> Download:
+    if not isinstance(address, str) or not address:
+        raise ExternalError("external_offline_format")
+    if "\x00" in address:
+        raise ExternalError(
+            "external_offline_unreadable"
+            if address.lower().endswith(".xml")
+            else "external_offline_format"
+        )
+    if not isinstance(revision, str):
+        raise ExternalError("external_offline_format")
     path = Path(address)
     if path.suffix.lower() != ".xml":
         raise ExternalError("external_offline_format")
@@ -230,6 +240,14 @@ def fetch_file(
     try:
         if provider == "dunhuang":
             return witness(raw, id_, path.name, control)
+        if provider == "dmct":
+            from cpe.local.dmct import witness as dmct_witness
+
+            return dmct_witness(raw, id_, path.name, control)
+        if provider == "shijing-net":
+            from cpe.local.shijing import parse_tei
+
+            return parse_tei(raw, id_, path.name, control)
         if provider == "cbeta":
             return _cbeta(raw, id_, revision.strip(), path.name, control)
         if provider != "nikh-partial":

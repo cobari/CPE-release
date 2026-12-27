@@ -4,6 +4,7 @@
 
 use pyo3::prelude::*;
 
+mod bmp;
 mod ends;
 mod index;
 mod normalize;

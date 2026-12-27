@@ -6,6 +6,8 @@ use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use std::collections::HashSet;
 
+use crate::bmp::BmpSet;
+
 mod exclusions;
 mod representatives;
 use exclusions::{Cursor, Literal};
@@ -66,6 +68,20 @@ impl Gap {
     }
 }
 
+struct Fixed {
+    options: Vec<Vec<char>>,
+    // First characters of the options. One or two options compare directly.
+    firsts: Option<BmpSet>,
+}
+
+impl Fixed {
+    fn new(options: Vec<String>) -> Self {
+        let options: Vec<Vec<char>> = options.iter().map(|s| s.chars().collect()).collect();
+        let firsts = (options.len() > 2).then(|| BmpSet::from_chars(options.iter().map(|s| s[0])));
+        Self { options, firsts }
+    }
+}
+
 struct Branch {
     gaps: Vec<Gap>,
     require_tail: bool,
@@ -73,7 +89,7 @@ struct Branch {
 
 #[pyclass(frozen, module = "cpe._native")]
 pub struct PlacementPlan {
-    fixed: Vec<Vec<Vec<char>>>,
+    fixed: Vec<Fixed>,
     branches: Vec<Branch>,
     tail: Option<Gap>,
     anchored: bool,
@@ -103,10 +119,7 @@ impl PlacementPlan {
             return Err(PyValueError::new_err("inconsistent placement plan"));
         }
         Ok(Self {
-            fixed: fixed
-                .into_iter()
-                .map(|options| options.into_iter().map(|s| s.chars().collect()).collect())
-                .collect(),
+            fixed: fixed.into_iter().map(Fixed::new).collect(),
             branches: branches
                 .into_iter()
                 .map(|(gaps, require_tail)| {
@@ -140,8 +153,8 @@ impl PlacementPlan {
                 .chars()
                 .collect();
             let base = segments.first().map_or(0, |s| s.0);
-            let mut delimiters: Vec<_> = clauses.chars().collect();
-            delimiters.sort_unstable();
+            let clauses_set = (self.rules.is_some() && !clauses.is_empty())
+                .then(|| BmpSet::from_chars(clauses.chars()));
             if !barriers.is_sorted() {
                 return Err(PyValueError::new_err("unordered barriers"));
             }
@@ -163,7 +176,10 @@ impl PlacementPlan {
                 };
                 // A budget interruption invalidates every branch in the segment.
                 output.push(
-                    match search.run().and_then(|()| search.select_ends(&delimiters)) {
+                    match search
+                        .run()
+                        .and_then(|()| search.select_ends(clauses_set.as_ref()))
+                    {
                         Ok(()) => (None, search.found),
                         Err(Stop::States) => (Some("state_budget"), Vec::new()),
                         Err(Stop::Results) => (Some("result_budget"), Vec::new()),
@@ -201,14 +217,15 @@ mod tests;
 #[derive(Default)]
 struct Frame {
     choices: Vec<Hit>,
-    scanned: Option<(usize, usize)>,
+    cache: Vec<Hit>,
+    cached: Option<(usize, usize)>,
     next: usize,
     previous_end: usize,
     exclusions: Vec<Cursor>,
 }
 
 impl Search<'_> {
-    fn select_ends(&mut self, clauses: &[char]) -> Result<(), Stop> {
+    fn select_ends(&mut self, clauses: Option<&BmpSet>) -> Result<(), Stop> {
         let (Some(rules), Some(slot)) = (&self.plan.rules, &self.plan.tail) else {
             return Ok(());
         };
@@ -226,7 +243,7 @@ impl Search<'_> {
                 continue;
             }
             let (pos, alt) = hits[last];
-            let b = pos - self.start + self.plan.fixed[last][alt].len();
+            let b = pos - self.start + self.plan.fixed[last].options[alt].len();
             if !multiple || seen.insert(b) {
                 self.found[i].5 = Some(rules.select(
                     self.text,
@@ -260,6 +277,35 @@ impl Search<'_> {
         Ok(())
     }
 
+    fn scan_range(
+        &self,
+        depth: usize,
+        start: usize,
+        end: usize,
+        out: &mut Vec<Hit>,
+        budget: usize,
+    ) -> Result<bool, Stop> {
+        let Fixed { options, firsts } = &self.plan.fixed[depth];
+        for pos in start..=end {
+            if pos > start && (pos - start) % 16384 == 0 {
+                self.check()?;
+            }
+            let first = self.text[pos];
+            if firsts.as_ref().is_some_and(|set| !set.contains(first)) {
+                continue;
+            }
+            for (alt, literal) in options.iter().enumerate() {
+                if literal[0] == first && self.text[pos..].starts_with(literal) {
+                    out.push((pos, alt));
+                    if out.len() >= budget {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+
     fn collect(
         &self,
         depth: usize,
@@ -268,39 +314,82 @@ impl Search<'_> {
         frame: &mut Frame,
     ) -> Result<(), Stop> {
         let out = &mut frame.choices;
+        out.clear();
         let high = high.min(self.text.len() - 1);
-        // Overlapping slots often slide one character at a time. Only the
-        // unseen suffix needs scanning, but the entire list counts each time.
-        let from = match frame.scanned {
-            Some((left, right)) if left <= low && low <= right => {
-                out.retain(|&(pos, _)| pos >= low && pos <= high);
-                right + 1
-            }
-            _ => {
-                out.clear();
-                low
-            }
-        };
-        frame.scanned = Some((low, high));
-        let options = &self.plan.fixed[depth];
-        for pos in from..=high {
-            if pos > from && (pos - from) % 16384 == 0 {
-                self.check()?;
-            }
-            for (alt, literal) in options.iter().enumerate() {
-                if self.text[pos..].starts_with(literal) {
-                    out.push((pos, alt));
-                    if out.len() > self.limits.0 - self.used {
+        if low > high {
+            return Ok(());
+        }
+        let budget = (self.limits.0 - self.used).saturating_add(1);
+        let cache_cap = self.limits.0.saturating_mul(2).max(256);
+        // Reuse any cached interval across sliding windows and diagnostic
+        // branches, while still pushing and charging the full candidate list.
+        if let Some((c_low, c_high)) = frame.cached {
+            if c_low <= high && low <= c_high {
+                let mut prefix_len = 0;
+                if low < c_low {
+                    if !self.scan_range(depth, low, c_low - 1, out, budget)? {
                         return Ok(());
                     }
+                    prefix_len = out.len();
                 }
+                let start_idx = frame.cache.partition_point(|&(pos, _)| pos < low);
+                let end_idx = frame.cache.partition_point(|&(pos, _)| pos <= high);
+                let mut cache_done = true;
+                for &hit in &frame.cache[start_idx..end_idx] {
+                    out.push(hit);
+                    if out.len() >= budget {
+                        cache_done = false;
+                        break;
+                    }
+                }
+                if !cache_done {
+                    return Ok(());
+                }
+                let mut suffix_start = out.len();
+                let mut suffix_ok = false;
+                if high > c_high {
+                    suffix_start = out.len();
+                    suffix_ok = self.scan_range(depth, c_high + 1, high, out, budget)?;
+                }
+                let add_prefix = low < c_low;
+                let add_suffix = high > c_high && suffix_ok;
+                let added = (if add_prefix { prefix_len } else { 0 })
+                    + (if add_suffix {
+                        out.len() - suffix_start
+                    } else {
+                        0
+                    });
+                if (add_prefix || add_suffix) && frame.cache.len() + added <= cache_cap {
+                    if add_prefix && prefix_len > 0 {
+                        frame.cache.splice(0..0, out[..prefix_len].iter().copied());
+                    }
+                    if add_suffix && suffix_start < out.len() {
+                        frame.cache.extend_from_slice(&out[suffix_start..]);
+                    }
+                    frame.cached = Some((
+                        if add_prefix { low } else { c_low },
+                        if add_suffix { high } else { c_high },
+                    ));
+                }
+                return Ok(());
+            }
+        }
+        let completed = self.scan_range(depth, low, high, out, budget)?;
+        if completed && out.len() <= cache_cap {
+            let replace = frame
+                .cached
+                .is_none_or(|(c_low, c_high)| high - low >= c_high - c_low);
+            if replace {
+                frame.cache.clear();
+                frame.cache.extend_from_slice(out);
+                frame.cached = Some((low, high));
             }
         }
         Ok(())
     }
 
     fn end(&self, depth: usize, (pos, alt): Hit) -> usize {
-        pos + self.plan.fixed[depth][alt].len()
+        pos + self.plan.fixed[depth].options[alt].len()
     }
 
     fn crosses(&self, anchor: usize, end: usize) -> bool {
@@ -358,6 +447,10 @@ impl Search<'_> {
                         )?
                         .is_some()
                 {
+                    // Candidates ascend and share previous_end. A slot that
+                    // holds a complete literal keeps it for every later one.
+                    // The whole list is already charged to the budget.
+                    frame.next = frame.choices.len();
                     continue;
                 }
                 placed[depth] = hit;

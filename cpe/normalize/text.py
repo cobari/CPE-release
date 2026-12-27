@@ -318,13 +318,23 @@ class RunSpanCursor:
             return p1 + self._offset + 1
         return self._start_fallback
 
-    def src_span(self, start: int, end: int) -> SourceSpan:
+    def single_run_offset(self, start: int, end: int) -> int | None:
+        """Return `src - norm` offset if `[start, end)` lies within one run."""
+        if not 0 <= start < end <= self._length:
+            return None
+        self._locate(start)
+        return self._offset if end <= self._run_end else None
+
+    def src_span_tuple(
+        self, start: int, end: int
+    ) -> tuple[int, int, tuple[tuple[int, int], ...]]:
+        """Allocation-free `src_span` returning `(start, end, deleted)`."""
         if not 0 <= start < end <= self._length:
             raise ValueError(f"not a non-empty normalized span: [{start}, {end})")
         start_run = self._locate(start)
         src_start = start + self._offset
         if end <= self._run_end:
-            return SourceSpan(src_start, src_start + (end - start), ())
+            return src_start, src_start + (end - start), ()
         norm_starts = self._norm_starts
         src_starts = self._src_starts
         next_run = start_run + 1
@@ -336,7 +346,11 @@ class RunSpanCursor:
             next_start = src_starts[run]
             if next_start > prev_end:
                 run_deleted.append((prev_end, next_start))
-        return SourceSpan(src_start, src_end, tuple(run_deleted))
+        return src_start, src_end, tuple(run_deleted)
+
+    def src_span(self, start: int, end: int) -> SourceSpan:
+        src_start, src_end, deleted = self.src_span_tuple(start, end)
+        return SourceSpan(src_start, src_end, deleted)
 
 
 @dataclass(frozen=True)

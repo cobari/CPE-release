@@ -18,7 +18,7 @@ from cpe.local.txt import InputError, parse_bundle_entries
 
 BOOK_NAME = (
     r"(?:(?:gutenberg|ndl)-[1-9][0-9]{0,11}"
-    r"|(?:cbeta|dunhuang|nikh-partial|rise)-[a-f0-9]{24})"
+    r"|(?:cbeta|dunhuang|dmct|nikh-partial|rise|shijing-net)-[a-f0-9]{24})"
 )
 
 
@@ -27,7 +27,8 @@ def _text_id(provider: str, book_id: str, unit_id: str) -> str:
     # records distinct while their original XML locators remain in the receipt.
     namespace = (
         f"{provider}:{book_id}:"
-        if provider in {"cbeta", "dunhuang", "nikh-partial", "rise"}
+        if provider
+        in {"cbeta", "dunhuang", "dmct", "nikh-partial", "rise", "shijing-net"}
         else f"{provider}:"
     )
     return namespace + unit_id
@@ -227,7 +228,7 @@ def history(folder: Path) -> list[dict[str, Any]]:
             title = first["title"]
             # Fragment titles include their locator. History names the witness
             # even when the first selected fragment came from its last line.
-            if receipts[0]["provider"] == "dunhuang":
+            if receipts[0]["provider"] in {"dunhuang", "dmct", "shijing-net"}:
                 details = receipts[0].get("details")
                 if not isinstance(details, dict) or not isinstance(
                     details.get("source_title"), str
@@ -371,12 +372,12 @@ def _save_locked(
                     "note_open",
                     "note_close",
                     "halfwidth_punctuation",
+                    "layer",
                 }
             },
-            # A witness fragment needs a locator on its result row. Other
-            # providers keep the book title, never an arbitrary unit heading.
+            # A witness fragment or commentary unit needs a locator on its row.
             "title": f"{title} · {unit.id}"
-            if download.provider == "dunhuang"
+            if download.provider in {"dunhuang", "dmct", "shijing-net"}
             else title,
         }
         for unit in download.units

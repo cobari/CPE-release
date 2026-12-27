@@ -17,6 +17,13 @@ _VOID = frozenset(
     "area base br col embed hr img input link meta param source track wbr".split()
 )
 
+# Only these leave the characters around them side by side. Text on either side
+# of any other element needs a space between: joined, it would let a term match
+# characters that are not contiguous in the source.
+INLINE_TAGS = frozenset("a b em font i mark small span strong sub sup u wbr".split())
+_ANY_TAG = re.compile(r"<[^>]+>")
+_TAG_NAME = re.compile(r"</?([A-Za-z][^\s/>]*)")
+
 
 class Node:
     __slots__ = ("attrs", "parent", "parts", "tag")
@@ -71,7 +78,12 @@ class Node:
         line_break: str = "\n",
         image: str = "",
         hidden_boundary: str | None = None,
+        separate: bool = False,
     ) -> str:
+        """Concatenated text; ``separate`` leaves a space at breaking elements.
+
+        Without it, text on both sides of a skipped or block element is joined.
+        """
         pending: list[str | Node] = [self]
         output: list[str] = []
         while pending:
@@ -83,13 +95,57 @@ class Node:
             elif part.tag == "br":
                 output.append(line_break)
             elif part.tag == "img":
-                output.append(image)
+                output.append(image or (" " if separate else ""))
+            elif separate and part.tag not in INLINE_TAGS:
+                output.append(" ")
+                if part.tag not in skip:
+                    pending.append(" ")
+                    pending.extend(reversed(part.parts))
             elif part.tag not in skip:
                 pending.extend(reversed(part.parts))
         return "".join(output)
 
     def text(self) -> str:
         return self.raw_text().strip()
+
+
+class FieldMarkup:
+    """Tell a streaming parser where the text of a field stops being contiguous.
+
+    Call ``start`` and ``end`` for every tag before any other handling, and put
+    whitespace into the open field whenever they return true. Drop data while
+    ``hidden`` is set, and ``reset`` when the field closes: a hidden element left
+    open would otherwise swallow the next field.
+    """
+
+    def __init__(self) -> None:
+        self._tag = ""
+        self._depth = 0
+
+    @property
+    def hidden(self) -> bool:
+        return self._depth > 0
+
+    def reset(self) -> None:
+        self._depth = 0
+
+    def start(
+        self, tag: str, attrs: list[tuple[str, str | None]], *, in_field: bool
+    ) -> bool:
+        if self._depth:
+            self._depth += tag == self._tag
+        # Only inside a field: a collapsed results group can hold valid rows.
+        elif in_field and tag not in _VOID:
+            node = Node(tag, {key: value or "" for key, value in attrs})
+            if tag in ("script", "style") or node.explicitly_hidden():
+                self._tag = tag
+                self._depth = 1
+        return self.hidden or tag not in INLINE_TAGS
+
+    def end(self, tag: str) -> bool:
+        if self._depth:
+            self._depth -= tag == self._tag
+        return tag not in INLINE_TAGS
 
 
 class HtmlTree(HTMLParser):
@@ -149,6 +205,19 @@ def strip_html_tags(text: str) -> str:
     if cursor < len(text):
         parts.append(text[cursor:])
     return "".join(parts)
+
+
+def separate_html_tags(text: str) -> str:
+    """Remove tags like ``strip_html_tags``, but leave a space for breaking ones."""
+    # Past the last ">" no tag can close. Scanning there would restart at every
+    # "<" and make a crafted response quadratic.
+    end = text.rfind(">") + 1
+
+    def replacement(tag: re.Match[str]) -> str:
+        name = _TAG_NAME.match(tag[0])
+        return "" if name and name[1].lower() in INLINE_TAGS else " "
+
+    return _ANY_TAG.sub(replacement, text[:end]) + text[end:]
 
 
 def replace_html_tag(

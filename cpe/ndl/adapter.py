@@ -22,14 +22,17 @@ from pathlib import Path
 from typing import Any
 
 from cpe.cancellation import Checkpoint
+from cpe.excerpt_page import check_start, parse_excerpt_page
 from cpe.html_tree import strip_html_tag
 from cpe.http import (
     DEFAULT_USER_AGENT,
     RequestBudget,
     RequestBudgetMixin,
+    SourceError,
     fetch_bounded_get,
     has_unsafe_query_chars,
     load_json_response,
+    received_error_code,
 )
 from cpe.local.txt import LocalText
 
@@ -45,7 +48,7 @@ class NdlCapReached(RuntimeError):
     """The session reached its request cap; nothing more is sent."""
 
 
-class NdlError(RuntimeError):
+class NdlError(SourceError):
     pass
 
 
@@ -58,7 +61,7 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
         max_bytes=MAX_RESPONSE_BYTES,
         require_https=True,
         headers={"User-Agent": AGENT},
-        on_overflow=lambda _: NdlError("response exceeds 32 MB"),
+        on_overflow=lambda _: NdlError("response exceeds 32 MB", code="source_large"),
         on_http_error=lambda error: NdlError(str(error)),
         on_value_error=lambda error: NdlError(str(error)),
     )
@@ -113,16 +116,15 @@ class NdlClient(RequestBudgetMixin):
         except InterruptedError:
             raise
         except (OSError, http.client.HTTPException) as error:
-            raise NdlError(str(error)) from None
+            raise NdlError(str(error), code=received_error_code(error)) from None
         if len(data) > MAX_RESPONSE_BYTES:
-            raise NdlError("response exceeds 32 MB")
+            raise NdlError("response exceeds 32 MB", code="source_large")
         return data
 
     def search(
         self, phrase: str, start: int = 0, checkpoint: Checkpoint = None
     ) -> dict[str, Any]:
-        if isinstance(start, bool) or not isinstance(start, int) or start < 0:
-            raise NdlError("invalid start")
+        check_start(start, NdlError)
         if (
             not isinstance(phrase, str)
             or not phrase.strip()
@@ -142,9 +144,9 @@ class NdlClient(RequestBudgetMixin):
         except InterruptedError:
             raise
         except (OSError, ValueError) as error:
-            raise NdlError(str(error)) from None
+            raise NdlError(str(error), code=received_error_code(error)) from None
         if not isinstance(data, dict):
-            raise NdlError("unexpected response")
+            raise NdlError("unexpected response", code="source_layout")
         return data
 
 
@@ -164,12 +166,12 @@ def book_link(book: dict[str, Any]) -> str:
 def _book_id(book: dict[str, Any]) -> str:
     raw = book.get("id")
     if isinstance(raw, bool):
-        raise NdlError("book id is required")
+        raise NdlError("book id is required", code="source_layout")
     if isinstance(raw, int):
         return str(raw)
     if isinstance(raw, str) and raw.strip():
         return raw.strip()
-    raise NdlError("book id is required")
+    raise NdlError("book id is required", code="source_layout")
 
 
 def book_texts(book: dict[str, Any]) -> list[LocalText]:
@@ -185,7 +187,9 @@ def book_texts(book: dict[str, Any]) -> list[LocalText]:
     if not isinstance(highlights, list) or any(
         not isinstance(item, str) for item in highlights
     ):
-        raise NdlError("highlights must be a list of source strings")
+        raise NdlError(
+            "highlights must be a list of source strings", code="source_layout"
+        )
     excerpts = [
         (index, text)
         for index, highlight in enumerate(highlights, start=1)
@@ -243,43 +247,20 @@ def book_era(book: dict[str, Any]) -> dict[str, Any] | None:
 def fetch(
     phrase: str, client: NdlClient, start: int = 0, checkpoint: Checkpoint = None
 ) -> Fetched:
-    if isinstance(start, bool) or not isinstance(start, int) or start < 0:
-        raise NdlError("invalid start")
+    check_start(start, NdlError)
     data = (
         client.search(phrase, start, checkpoint=checkpoint)
         if checkpoint
         else client.search(phrase, start)
     )
-    books = data.get("list")
-    if not isinstance(books, list) or any(not isinstance(book, dict) for book in books):
-        raise NdlError("books must be a list of objects")
-    total = data.get("hit")
-    if (
-        isinstance(total, bool)
-        or not isinstance(total, int)
-        or total < len(books)
-        or (books and start + len(books) > total)
-        or len(books) > PAGE_SIZE
-        or (start < total and not books)
-    ):
-        raise NdlError("invalid result counts")
-    texts: list[LocalText] = []
-    eras: dict[str, dict[str, Any]] = {}
-    seen_books: set[str] = set()
-    seen_ids: set[str] = set()
-    for book in books:
-        era = book_era(book)
-        found = book_texts(book)
-        if not found:
-            continue
-        book_key = found[0].text_id.rsplit("#", 1)[0]
-        ids = {text.text_id for text in found}
-        if book_key in seen_books or ids & seen_ids:
-            raise NdlError("duplicate book identity")
-        seen_books.add(book_key)
-        seen_ids.update(ids)
-        for text in found:
-            texts.append(text)
-            if era is not None:
-                eras[text.text_id] = era
-    return Fetched(total, len(books), texts, eras)
+    page = parse_excerpt_page(
+        data.get("list"),
+        data.get("hit"),
+        start=start,
+        limit=PAGE_SIZE,
+        unit="book",
+        error=NdlError,
+        texts_for=book_texts,
+        era_for=book_era,
+    )
+    return Fetched(page.total, page.count, page.texts, page.eras)

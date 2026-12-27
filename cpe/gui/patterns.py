@@ -13,11 +13,15 @@ from cpe.export import csv_out, jsonl
 from cpe.export.deferred import DeferredResultRecord
 from cpe.gui.service import (
     Library,
+    RowBudget,
     Text,
+    crosses_break,
     edge_flags,
+    matched_span,
     pattern_reasons,
     pattern_references,
 )
+from cpe.local.search import _source_mappers
 from cpe.match.dsl import DslError, Pattern, Slot
 from cpe.match.engine import (
     Settings,
@@ -49,6 +53,7 @@ def search(
     include_records: bool = True,
     defer_records: bool = False,
     references_only: bool = False,
+    budget: RowBudget | None = None,
 ) -> dict[str, Any]:
     """Search local texts using an inline DSL expression or TOML pattern content.
 
@@ -123,6 +128,7 @@ def search(
                     likely,
                     less,
                     defer_records=defer_records,
+                    budget=budget,
                 )
             del results
     except NormalizationError:
@@ -154,6 +160,7 @@ def _render_batch(
     less: list[dict[str, Any]],
     *,
     defer_records: bool = False,
+    budget: RowBudget | None = None,
 ) -> None:
     # Pre-collect fixed hits per (pattern_id, text_id, segment.start, segment.end)
     # to keep 【】 highlight markers uniform across placements in the same segment.
@@ -176,11 +183,19 @@ def _render_batch(
     marks = clause_delimiters(
         settings, text.local.punctuation, text.local.halfwidth_punctuation
     )
+    view: csv_out.TextView | None = None
+    no_escape = False
+    src_start_fn = None
+    src_end_fn = None
+    first_names: dict[str, str | None] = {}
     for result in results:
         if checkpoint:
             checkpoint()
 
-        view = text.view
+        if view is None:
+            view = text.view
+            no_escape = csv_out.has_no_escape_chars(view.reference)
+            _, src_start_fn, src_end_fn = _source_mappers(view.normalized)
         key = (
             result.pattern_id,
             result.text_id,
@@ -195,6 +210,9 @@ def _render_batch(
                 result.segment.end,
                 result.segment_src.start,
                 result.segment_src.end,
+                no_escape=no_escape,
+                src_start_fn=src_start_fn,
+                src_end_fn=src_end_fn,
             )
             rendered[key] = (
                 before,
@@ -204,6 +222,7 @@ def _render_batch(
                     frozenset(paired[key]),
                     view.hidden,
                     paired_includes_fixed=True,
+                    no_escape=no_escape,
                 ),
                 after,
                 edges,
@@ -214,40 +233,42 @@ def _render_batch(
             result, text, spec_seconds.get(result.pattern_id), marks
         )
 
-        # Slot A: first internal slot of the pattern (canonical csv_out logic)
-        first_name = csv_out.first_internal_slot(result.pattern)
-        first_slot = (
-            next((hit for hit in result.slots if hit.name == first_name), None)
-            if first_name is not None
-            else None
-        )
-        a_shown = (
-            csv_out.shown(
-                view.reference, first_slot.src.start, first_slot.src.end, view.hidden
+        # Slot A: first internal slot of the pattern (canonical csv_out logic),
+        # reused from the single pass that formats result.slots.
+        first_name = first_names.get(result.pattern)
+        if result.pattern not in first_names:
+            first_name = csv_out.first_internal_slot(result.pattern)
+            first_names[result.pattern] = first_name
+        a_shown = ""
+        slots_shown: list[dict[str, str]] = []
+        matched_first = False
+        for hit in result.slots:
+            value = csv_out.shown(
+                view.reference,
+                hit.src.start,
+                hit.src.end,
+                view.hidden,
+                no_linebreaks=no_escape,
             )
-            if first_slot is not None
-            else ""
-        )
+            if not matched_first and first_name is not None and hit.name == first_name:
+                a_shown = value
+                matched_first = True
+            slots_shown.append({"name": hit.name, "value": value})
 
         # Slot B: open slot representative candidates
         b_shown: list[str] = []
         if result.open_slot is not None:
             b_start = result.open_slot.b_start.src
             b_shown = [
-                csv_out.shown(view.reference, b_start, rep.end.src, view.hidden)
+                csv_out.shown(
+                    view.reference,
+                    b_start,
+                    rep.end.src,
+                    view.hidden,
+                    no_linebreaks=no_escape,
+                )
                 for rep in result.open_slot.representatives
             ]
-
-        slots_shown = [
-            {
-                "name": hit.name,
-                "value": csv_out.shown(
-                    view.reference, hit.src.start, hit.src.end, view.hidden
-                ),
-            }
-            for hit in result.slots
-        ]
-        if result.open_slot is not None:
             slots_shown.append(
                 {
                     "name": result.open_slot.name,
@@ -271,6 +292,7 @@ def _render_batch(
                 edges,
                 result.segment.boundary_start,
                 result.segment.boundary_end,
+                crosses=crosses_break(view.reference, matched_span(result)),
             ),
             "a": a_shown,
             "b": b_shown,
@@ -284,6 +306,8 @@ def _render_batch(
                 else jsonl.to_record(result)
             )
 
+        if budget:
+            budget.add(row)
         if reasons:
             less.append(row)
         else:

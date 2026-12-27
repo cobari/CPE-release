@@ -28,15 +28,18 @@ from pathlib import Path
 from typing import Any
 
 from cpe.cancellation import Checkpoint
+from cpe.excerpt_page import check_start, parse_excerpt_page
 from cpe.html_tree import strip_html_tag
 from cpe.http import (
     DEFAULT_USER_AGENT,
     PUBLIC_REPOSITORY_URL,
     RequestBudget,
     RequestBudgetMixin,
+    SourceError,
     fetch_bounded_get,
     has_unsafe_query_chars,
     load_json_response,
+    received_error_code,
     relaxed_tls_context,
 )
 from cpe.local.txt import LocalText
@@ -64,7 +67,7 @@ class CbetaCapReached(RuntimeError):
     """The session reached its request cap; nothing more is sent."""
 
 
-class CbetaError(RuntimeError):
+class CbetaError(SourceError):
     pass
 
 
@@ -83,7 +86,7 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
         # CBData asks callers to send a Referer so it can see who uses the API.
         headers={"User-Agent": AGENT, "Referer": PROJECT_URL},
         context=_context(),
-        on_overflow=lambda _: ValueError("response too large"),
+        on_overflow=lambda _: OverflowError("response too large"),
     )
 
 
@@ -121,8 +124,7 @@ class CbetaClient(RequestBudgetMixin):
     ) -> dict[str, Any]:
         if sort not in SORT_ORDERS:
             raise CbetaError("invalid sort")
-        if isinstance(start, bool) or not isinstance(start, int) or start < 0:
-            raise CbetaError("invalid start")
+        check_start(start, CbetaError)
         if (
             not isinstance(phrase, str)
             or not phrase.strip()
@@ -146,7 +148,7 @@ class CbetaClient(RequestBudgetMixin):
         try:
             raw = self.transport(API_URL, params, self.timeout)
             if len(raw) > MAX_RESPONSE_BYTES:
-                raise ValueError("response too large")
+                raise OverflowError("response too large")
             data = load_json_response(raw)
         except InterruptedError:
             raise
@@ -156,11 +158,11 @@ class CbetaClient(RequestBudgetMixin):
             ValueError,
             OverflowError,
         ) as error:
-            raise CbetaError(str(error)) from None
+            raise CbetaError(str(error), code=received_error_code(error)) from None
         if checkpoint:
             checkpoint()
         if not isinstance(data, dict):
-            raise CbetaError("unexpected response")
+            raise CbetaError("unexpected response", code="source_layout")
         return data
 
 
@@ -183,13 +185,13 @@ def _result_key(result: dict[str, Any], valid_juan: bool) -> tuple[str, str]:
     if "file" in result:
         raw = result.get("file")
         if not isinstance(raw, str) or not raw.strip():
-            raise CbetaError("result file is required")
+            raise CbetaError("result file is required", code="source_layout")
         file_id = raw.strip()
         return file_id, file_id
     work = result.get("work")
     if isinstance(work, str) and work.strip() and valid_juan:
         return work.strip(), ""
-    raise CbetaError("result identifier is required")
+    raise CbetaError("result identifier is required", code="source_layout")
 
 
 def result_texts(result: dict[str, Any]) -> list[LocalText]:
@@ -204,16 +206,16 @@ def result_texts(result: dict[str, Any]) -> list[LocalText]:
     if container is None:
         return []
     if not isinstance(container, dict):
-        raise CbetaError("kwics must be an object")
+        raise CbetaError("kwics must be an object", code="source_layout")
     kwics = container.get("results")
     if kwics is None:
         return []
     if not isinstance(kwics, list):
-        raise CbetaError("kwic results must be a list")
+        raise CbetaError("kwic results must be a list", code="source_layout")
     excerpts: list[tuple[int, str, Any]] = []
     for index, item in enumerate(kwics, start=1):
         if not isinstance(item, dict) or not isinstance(item.get("kwic", ""), str):
-            raise CbetaError("kwic must contain source text")
+            raise CbetaError("kwic must contain source text", code="source_layout")
         text = excerpt_text(item.get("kwic", ""))
         if text:
             excerpts.append((index, text, item.get("lb", "")))
@@ -283,8 +285,7 @@ def fetch(
 ) -> Fetched:
     if sort not in SORT_ORDERS:
         raise CbetaError("invalid sort")
-    if isinstance(start, bool) or not isinstance(start, int) or start < 0:
-        raise CbetaError("invalid start")
+    check_start(start, CbetaError)
     if sort == "source":
         data = (
             client.search(phrase, start, checkpoint=checkpoint)
@@ -295,38 +296,14 @@ def fetch(
         data = client.search(phrase, start, checkpoint=checkpoint, sort=sort)
     else:
         data = client.search(phrase, start, sort=sort)
-    results = data.get("results")
-    if not isinstance(results, list) or any(
-        not isinstance(item, dict) for item in results
-    ):
-        raise CbetaError("results must be a list of objects")
-    total = data.get("num_found")
-    if (
-        isinstance(total, bool)
-        or not isinstance(total, int)
-        or total < len(results)
-        or (results and start + len(results) > total)
-        or len(results) > ROWS
-        or (start < total and not results)
-    ):
-        raise CbetaError("invalid result counts")
-    texts: list[LocalText] = []
-    eras: dict[str, dict[str, Any]] = {}
-    seen_results: set[str] = set()
-    seen_ids: set[str] = set()
-    for item in results:
-        era = result_era(item)
-        found = result_texts(item)
-        if not found:
-            continue
-        result_key = found[0].text_id.rsplit("#", 1)[0]
-        ids = {text.text_id for text in found}
-        if result_key in seen_results or ids & seen_ids:
-            raise CbetaError("duplicate result identity")
-        seen_results.add(result_key)
-        seen_ids.update(ids)
-        for text in found:
-            texts.append(text)
-            if era is not None:
-                eras[text.text_id] = era
-    return Fetched(total, len(results), texts, eras)
+    page = parse_excerpt_page(
+        data.get("results"),
+        data.get("num_found"),
+        start=start,
+        limit=ROWS,
+        unit="result",
+        error=CbetaError,
+        texts_for=result_texts,
+        era_for=result_era,
+    )
+    return Fetched(page.total, page.count, page.texts, page.eras)

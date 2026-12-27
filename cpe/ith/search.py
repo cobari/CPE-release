@@ -11,7 +11,6 @@ from __future__ import annotations
 import http.cookiejar
 import re
 import ssl
-import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator
@@ -21,11 +20,12 @@ from html.parser import HTMLParser
 from cpe.html_tree import HtmlTree
 from cpe.html_tree import Node as _Node
 from cpe.http import (
-    RateLimitedSearchClient,
+    PositionalSearchClient,
     build_safe_opener,
     has_unsafe_query_chars,
     relaxed_tls_context,
 )
+from cpe.http import Transport as Transport
 
 BASE = "https://taicool.ith.sinica.edu.tw/"
 QUERY_URL = BASE + "query-1.html"
@@ -35,7 +35,6 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_SNIPPET = 600
 AGENT = "classic-pattern-explorer (research tool; personal non-commercial use)"
 
-Transport = Callable[[urllib.request.Request, float], bytes]
 _REDIRECT = re.compile(r"window\.location\.href='([^']+)'")
 # The provider's no-hit result page has no resultcontent block; it states the
 # count instead ("查詢結果共 0 筆資料，請重新查詢", observed live, see
@@ -230,7 +229,7 @@ def parse(raw: bytes | str) -> Fetched:
                     or id(content_node) in desc_fulltext
                 ):
                     continue
-                value = _clean(content_node.raw_text(skip=(), line_break=""))
+                value = _clean(content_node.raw_text(skip=(), separate=True))
                 if value and value not in seen_titles:
                     seen_titles.add(value)
                     titles.append(value)
@@ -245,7 +244,7 @@ def parse(raw: bytes | str) -> Fetched:
                 if not link:
                     link = _article_url(href)
             if child.tag == "span" and child.has_class("content"):
-                value = _clean(child.raw_text(skip=(), line_break=""))
+                value = _clean(child.raw_text(skip=(), separate=True))
                 if value:
                     snippets.append(value)
                     if child.has_class("fulltext"):
@@ -283,7 +282,7 @@ def _opener() -> urllib.request.OpenerDirector:
     )
 
 
-class IthClient(RateLimitedSearchClient):
+class IthClient(PositionalSearchClient):
     """One-query client with the project's request spacing and caps."""
 
     _user_agent = AGENT
@@ -295,24 +294,6 @@ class IthClient(RateLimitedSearchClient):
 
     def _build_opener(self) -> urllib.request.OpenerDirector:
         return _opener()
-
-    def __init__(
-        self,
-        transport: Transport | None = None,
-        min_interval: float = 1.0,
-        max_calls: int = 30,
-        timeout: float = 30.0,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self._init_session(
-            transport,
-            min_interval=min_interval,
-            max_calls=max_calls,
-            timeout=timeout,
-            clock=clock,
-            sleep=sleep,
-        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None

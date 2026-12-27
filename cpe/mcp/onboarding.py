@@ -25,13 +25,14 @@ from importlib import metadata
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TextIO
 
+from cpe.version import cpe_version
+
 if TYPE_CHECKING:
     from cpe.gui.service import Library
     from cpe.match.engine import Settings
     from cpe.mcp.disclosure import DisclosurePolicy
 
 DEFAULT_CTP_KEY_ENV = "CPE_CTP_API_KEY"
-_FALLBACK_VERSION = "5.0"
 # Top-level modules of the optional [mcp] extra.  A missing module outside this
 # set is a packaging bug and must surface as a traceback, not as advice to
 # install the extra.
@@ -170,10 +171,6 @@ def version_text() -> str:
     from cpe.mcp.build_info import embedded_build_info
 
     try:
-        cpe_version = metadata.version("classic-pattern-explorer")
-    except metadata.PackageNotFoundError:
-        cpe_version = _FALLBACK_VERSION
-    try:
         importlib.import_module("mcp")
         importlib.import_module("anyio")
     except ModuleNotFoundError as error:
@@ -190,8 +187,8 @@ def version_text() -> str:
     build = embedded_build_info()
     tracked_changes = " (tracked working tree changes)" if build["dirty"] else ""
     return (
-        f"cpe-mcp {cpe_version} "
-        f"(classic-pattern-explorer {cpe_version}, {mcp_status})\n"
+        f"cpe-mcp {cpe_version()} "
+        f"(classic-pattern-explorer {cpe_version()}, {mcp_status})\n"
         f"Build commit {build['commit'] or 'unavailable'}{tracked_changes}\n"
     )
 

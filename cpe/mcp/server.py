@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import partial
-from importlib.metadata import PackageNotFoundError, version
 from threading import Event
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeVar
 
@@ -16,7 +15,6 @@ from pydantic import Field
 from cpe.gui.sort_scope import SortOrder
 from cpe.mcp.disclosure import DisclosurePolicy, compact_evidence
 from cpe.mcp.evidence import RESEARCH_CONTEXT
-from cpe.mcp.onboarding import _FALLBACK_VERSION
 from cpe.mcp.response import (
     RESPONSE_LIMIT,
     bounded_result_payload,
@@ -24,6 +22,7 @@ from cpe.mcp.response import (
     result_payload,
 )
 from cpe.mcp.service import SearchService
+from cpe.version import cpe_version
 
 if TYPE_CHECKING:
     from cpe.mcp.workspace import Workspace
@@ -92,13 +91,13 @@ def create_server(
         # Includes staged ITKC pages whose nested data can still have owners.
         return _result(compact_evidence(policy.present(payload)))
 
-    try:
-        cpe_version = version("classic-pattern-explorer")
-    except PackageNotFoundError:
-        cpe_version = _FALLBACK_VERSION
+    def present_compact_page(payload: dict[str, Any]) -> CallToolResult:
+        # Only for SnapshotStore-backed page calls whose rows are already detached.
+        return _result(compact_evidence(policy.present(payload, owned_rows=True)))
+
     server: MCPServer[Any] = MCPServer(
         "Classic Pattern Explorer",
-        version=cpe_version,
+        version=cpe_version(),
         instructions=(
             "Search Literary Sinitic source text using CPE's shared GUI engine. "
             "Call list_sources and get_source_details before choosing a source. "
@@ -190,6 +189,10 @@ def create_server(
     ) -> CallToolResult:
         """Search one enabled source and retain a bounded, immutable result snapshot.
 
+        Use only public keywords for itkc, csid, sinoryukyu and huidian. Their
+        HTTP requests and responses are unencrypted. Check the selected sources
+        before sending.
+
         pair uses the GUI's FIRST {A} SECOND {B} two-box search, not a free-form
         pattern DSL. words uses the GUI's single-box query. Use first/second for
         pair, query for words. page_size is 1..100. Online sources require host
@@ -212,7 +215,7 @@ def create_server(
             effective_options = options
             effective_sort = sort or "source"
         return await anyio.to_thread.run_sync(
-            present_compact if compact else present_page,
+            present_compact_page if compact else present_page,
             await _search(
                 service,
                 source_id=source_id,
@@ -238,7 +241,7 @@ def create_server(
         compact=true shares repeated evidence descriptions in row_defaults.
         """
         return await anyio.to_thread.run_sync(
-            lambda: (present_compact if compact else present_page)(
+            lambda: (present_compact_page if compact else present_page)(
                 service.get_search_results(search_id, cursor)
             )
         )
@@ -253,5 +256,6 @@ def create_server(
             present=present,
             present_page=present_page,
             present_compact=present_compact,
+            present_compact_page=present_compact_page,
         )
     return server

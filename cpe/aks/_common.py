@@ -21,6 +21,9 @@ from cpe.http import has_xml_dtd_or_entity
 from cpe.local.releases import (
     ReleaseDocument,
     ReleaseError,
+    ValidatedBundle,
+    ValidatedBundleWriter,
+    bundle_name,
     parse_xml_bounded,
     save_streamed_bundles,
     unpack_document,
@@ -178,9 +181,9 @@ def _escaped_item(article: ET.Element, id_: str) -> ET.Element:
     return item
 
 
-def _article_line(item: ET.Element, profile: ReleaseSpec, id_: str) -> str:
+def _article_record(item: ET.Element, profile: ReleaseSpec, id_: str) -> dict[str, Any]:
     title, body = profile.parse_item(item)
-    record = build_record(
+    return build_record(
         prefix=profile.prefix,
         item_id=id_,
         book=profile.book,
@@ -189,7 +192,6 @@ def _article_line(item: ET.Element, profile: ReleaseSpec, id_: str) -> str:
         edition=profile.edition,
         body=body,
     )
-    return json.dumps(record, ensure_ascii=False) + "\n"
 
 
 def import_articles(
@@ -220,7 +222,7 @@ def import_articles(
 
 def _write_articles(
     found: Iterable[ReleaseDocument], profile: ReleaseSpec, spool: Path
-) -> tuple[Path, int, int, str]:
+) -> tuple[ValidatedBundle, int, int, str]:
     volume = spool / "articles.texts.jsonl"
     seen: set[str] = set()
     duplicates: set[str] = set()
@@ -228,7 +230,9 @@ def _write_articles(
     inputs: list[str] = []
     outside = 0
     direct = profile.direct
-    with volume.open("w", encoding="utf-8", newline="") as stream:
+    with ValidatedBundleWriter(
+        volume, bundle_name("articles"), profile.prefix
+    ) as writer:
         for document in found:
             raw, root = unpack_document(document)
             if root.tag != profile.root_tag:
@@ -251,13 +255,14 @@ def _write_articles(
                 seen.add(id_)
                 try:
                     item = article if direct else _escaped_item(article, id_)
-                    line = _article_line(item, profile, id_)
+                    record = _article_record(item, profile, id_)
                 except Excluded as error:
                     outcomes.append((id_, error.reason))
                 else:
-                    stream.write(line)
+                    writer.write_record(record)
                     outcomes.append((id_, None))
             del root, document, raw
+        bundle = writer.close()
 
     # A later file can disqualify an earlier row. Keep report order and
     # rewrite the spool only if an already written row must be removed.
@@ -278,11 +283,22 @@ def _write_articles(
         raise ReleaseError("release_empty")
     if remove:
         filtered = spool / "filtered.texts.jsonl"
+        digest = hashlib.sha256()
+        total_size = 0
         with volume.open("rb") as source, filtered.open("wb") as output:
             for index, row in enumerate(source):
                 if index not in remove:
                     output.write(row)
-        volume = filtered
+                    digest.update(row)
+                    total_size += len(row)
+        filtered_ids = tuple(
+            text_id
+            for index, text_id in enumerate(bundle.ordered_ids)
+            if index not in remove
+        )
+        bundle = ValidatedBundle(
+            filtered, filtered_ids, digest.digest(), total_size, bundle.flat
+        )
 
     report_body: dict[str, Any] = {
         "schema": 1,
@@ -299,4 +315,4 @@ def _write_articles(
     report_body["scope"] = profile.scope
 
     report = json.dumps(report_body, ensure_ascii=False, indent=1) + "\n"
-    return volume, accepted, len(skipped), report
+    return bundle, accepted, len(skipped), report

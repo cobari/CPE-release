@@ -25,18 +25,20 @@ from cpe.http import (
     has_unsafe_query_chars,
     load_json_response,
 )
+from cpe.http import Transport as Transport
 
 BASE = "https://ryuoki-archive.jp/"
 FORM_URL = BASE + "wp-json/api/post_ryu_data"
 LIST_URL = BASE + "wp-json/api/ryu_get_page"
 ALLOWED_HOSTS = ("ryuoki-archive.jp",)
 PROVIDER = "沖縄県教育委員会"
-EDITION = "01"
+COLLECTIONS = ("01", "05")
+DEFAULT_COLLECTION = "01"
+EDITION = DEFAULT_COLLECTION
 MAX_CHARS = 50
 FORBIDDEN = '|{}()@?*"'
 MAX_BYTES = 2 * 1024 * 1024
 PAGE_ITEMS = 10
-Transport = Callable[[urllib.request.Request, float], bytes]
 
 
 class RyuokiError(RuntimeError):
@@ -63,6 +65,7 @@ class RyuokiItem:
 class RyuokiResult:
     items: tuple[RyuokiItem, ...]
     total: int
+    collection: str = DEFAULT_COLLECTION
 
 
 def _field(row: dict[str, Any], key: str) -> str:
@@ -77,8 +80,8 @@ def _field(row: dict[str, Any], key: str) -> str:
     return value
 
 
-def _item(row: Any) -> RyuokiItem:
-    if not isinstance(row, dict) or row.get("f4") != EDITION:
+def _item(row: Any, *, collection: str = DEFAULT_COLLECTION) -> RyuokiItem:
+    if not isinstance(row, dict) or row.get("f4") != collection:
         raise RyuokiError("search_layout")
     record_id = row.get("f1")
     if not isinstance(record_id, str) or not re.fullmatch(
@@ -111,17 +114,19 @@ def _item(row: Any) -> RyuokiItem:
     )
 
 
-def _first_page(page: dict[str, Any]) -> RyuokiResult:
+def _first_page(
+    page: dict[str, Any], *, collection: str = DEFAULT_COLLECTION
+) -> RyuokiResult:
     count, rows = page.get("cnt"), page.get("list")
     if not isinstance(count, str) or not re.fullmatch(r"[0-9]{1,9}", count):
         raise RyuokiError("search_layout")
     total = int(count)
     if not isinstance(rows, list) or len(rows) != min(total, PAGE_ITEMS):
         raise RyuokiError("search_layout")
-    items = tuple(_item(row) for row in rows)
+    items = tuple(_item(row, collection=collection) for row in rows)
     if len({item.record_id for item in items}) != len(items):
         raise RyuokiError("search_layout")
-    return RyuokiResult(items, total)
+    return RyuokiResult(items, total, collection=collection)
 
 
 class _ArchiveCookies(urllib.request.HTTPCookieProcessor):
@@ -170,7 +175,7 @@ class RyuokiClient(RateLimitedSearchClient):
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._cookies = http.cookiejar.CookieJar()
-        self._init_session(
+        super().__init__(
             transport,
             min_interval=min_interval,
             max_calls=max_calls,
@@ -207,8 +212,14 @@ class RyuokiClient(RateLimitedSearchClient):
         return payload
 
     def search(
-        self, term: str, checkpoint: Callable[[], None] | None = None
+        self,
+        term: str,
+        checkpoint: Callable[[], None] | None = None,
+        *,
+        collection: str = DEFAULT_COLLECTION,
     ) -> RyuokiResult:
+        if not isinstance(collection, str) or collection not in COLLECTIONS:
+            raise RyuokiError("search_collection")
         if (
             not term
             or len(term) > MAX_CHARS
@@ -217,7 +228,7 @@ class RyuokiClient(RateLimitedSearchClient):
         ):
             raise RyuokiError("search_query")
         fields = {
-            "shiryoShubetsu": EDITION,
+            "shiryoShubetsu": collection,
             "shiryoText": term,
             "shiryoTextMatchPattern": "bubun",
             "shiryoTextAndOr": "or",
@@ -246,4 +257,4 @@ class RyuokiClient(RateLimitedSearchClient):
                 )
             finally:
                 self._cookies.clear()
-        return _first_page(page)
+        return _first_page(page, collection=collection)

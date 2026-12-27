@@ -1,7 +1,7 @@
 # MCP data policy and source-text delivery
 
 **Current agreement.** The local MCP server always exposes the
-same 20 tools. The host's startup grant decides whether those tools may return
+same 25 tools. The host's startup grant decides whether those tools may return
 display text, provider excerpts and canonical records. The default is
 **references and metadata only**.
 
@@ -81,9 +81,9 @@ a withheld page's shared text views still say `withheld`.
 | Kind | Valid values |
 | --- | --- |
 | Local slots | `local`, `local2`, `local3`, `local4` |
-| Online sources | `itkc`, `ndl`, `cbeta`, `cyberseodang`, `docusky`, `historydb`, `sillok`, `nrich`, `ith`, `nahf`, `vietdien`, `sat`, `aksarchive`, `ships`, `engishiki`, `thdl`, `csid`, `cand`, `kyudb`, `woodslip`, `mokkanko`, `ryuoki`, `fosizhi`, `uigwe`, `nrich_epigraphy`, `jicheng` |
+| Online sources | `itkc`, `ndl`, `cbeta`, `cyberseodang`, `docusky`, `historydb`, `sillok`, `nrich`, `ith`, `nahf`, `vietdien`, `sat`, `aksarchive`, `ships`, `engishiki`, `thdl`, `csid`, `cand`, `kyudb`, `woodslip`, `mokkanko`, `ryuoki`, `fosizhi`, `uigwe`, `nrich_epigraphy`, `jicheng`, `diary`, `regional`, `jozen`, `jurin`, `shinshu`, `sinoryukyu`, `huidian`, `sinicacorp`, `waks` |
 | DocuSky database | `docusky:DATABASE` (the catalogue's exact `source` value); `docusky` covers every catalogue database. Internal profile codes are not database identifiers. |
-| Import text | `import:gutenberg`, `import:ndl`, `import:rise`, `import:cbeta`, `import:nikh-partial`, `import:dunhuang` |
+| Import text | `import:gutenberg`, `import:ndl`, `import:rise`, `import:cbeta`, `import:nikh-partial`, `import:dunhuang`, `import:dmct`, `import:shijing-net` |
 
 There is no `all` value and no wildcard. Repeat the flag for each source:
 
@@ -122,7 +122,7 @@ preview/history metadata does not implicitly grant source-text delivery.
 
 ## 3. Source rights are not one category
 
-The development inventory contains 26 online routes. The original lead review
+The development inventory contains 35 online routes. The original lead review
 covered 19 online routes. That review grants no licence or cloud approval
 and does not automatically cover later additions. Public-domain originals,
 provider-created transcriptions/OCR, annotations, database rights, access
@@ -139,12 +139,12 @@ collection, edition and host workflow before using a grant.
 | `cbeta` | [CBETA copyright](https://cbeta.org/copyright) | Default CC BY-NC-SA 4.0 with per-work exceptions; non-profit, version and reuse notices matter. No vendor-specific cloud or training permission established. |
 | `cyberseodang` | [Copyright](https://db.cyberseodang.or.kr/front/about/AboutCopyright.do), [terms](https://db.cyberseodang.or.kr/front/about/AboutPolicy.do), [API](https://db.cyberseodang.or.kr/front/openapi/OpenApiMain.do) | CC BY-NC-ND 2.0 KR and attribution conditions are material; an API interface is not a content licence. No explicit cloud permission found. |
 | `docusky` and `docusky:DATABASE` | [DocuSky service rules](https://hackmd.io/@DocuSky/rJqemuiFQ) | Personal non-commercial use under applicable rights; uploader and linked-provider rights remain. A public catalogue database is not a corpus-reuse or cloud licence. Resolve the actual database. |
-| `historydb` | [NIKH copyright policy](https://www.history.go.kr/contents/contentsPage.do?groupId=000000000571&menuId=000000000572&pageId=000000000213), [database](https://db.history.go.kr/) | Personal academic/research use with source attribution; third-party and jointly held material needs separate rights. No explicit cloud processing permission found. |
+| `historydb` | [NIKH copyright policy](https://www.history.go.kr/contents/contentsPage.do?groupId=000000000571&menuId=000000000572&pageId=000000000213), [database](https://db.history.go.kr/) | Official browser launcher only (no HTTP requests or excerpts; `db.history.go.kr/robots.txt` sets `Disallow: /`, checked 2026-12-24 UTC). Personal academic/research use with source attribution; third-party and jointly held material needs separate rights. |
 | `sillok` | [NIKH policy](https://www.history.go.kr/contents/contentsPage.do?groupId=000000000571&menuId=000000000572&pageId=000000000213), [service](https://sillok.history.go.kr/) | Same policy family; the service footer carries All Rights Reserved. Do not treat a separate downloadable dataset's licence as covering every search result. |
 | `nrich` | [Copyright](https://portal.nrich.go.kr/kor/page.do?menuIdx=138), [developer guide](https://portal.nrich.go.kr/kor/page.do?menuIdx=666) | Inspect the actual KOGL mark and conditions; the wooden-tablet dataset's record-level assignment was not established. No blanket cloud grant. |
 | `nahf` | [Source-library policy](https://contents.nahf.or.kr/info.do?type=copyright), [institutional policy](https://www.nahf.or.kr/web/portal/contents/AA990500) | Copyright/CCL/KOGL conditions apply per marked item; unmarked material needs consultation. A data.go.kr release grant is not a blanket online-search licence. |
-| `aksarchive` | [Archive](https://archive.aks.ac.kr/index.do), [CC BY-NC-ND 2.0 KR](https://creativecommons.org/licenses/by-nc-nd/2.0/kr/deed.en) | Footer records CC BY-NC-ND 2.0 KR and All Rights Reserved; coverage of contributed holdings was not established. No explicit cloud or processor permission found. |
-| `kyudb` | [Service](https://kyudb.snu.ac.kr/main.do), [help](https://kyudb.snu.ac.kr/brd/dbHelp.do) | Help describes viewing, copying, citation and URL copying; no content/cloud licence was located. **Unknown** for GMS, GDS, GAE and MGO (reviewed 2026-12-20). A single `kyudb` grant covers these choices. The default projection withholds inline excerpts and detailed citations. Collection and series identifiers remain in the source summary. |
+| `aksarchive` | [Archive](https://archive.aks.ac.kr/index.do), [CC BY-NC-ND 2.0 KR](https://creativecommons.org/licenses/by-nc-nd/2.0/kr/deed.en) | Browser-link-only route (automated `/search/list.do` retrieval retired 2026-12-23 after `robots.txt` added `Disallow: /search/` and `Crawl-delay: 5`). CPE returns only an official search URL and no fetched rows, counts or excerpts, even with a grant. Footer records CC BY-NC-ND 2.0 KR and All Rights Reserved. |
+| `kyudb` | [Service](https://kyudb.snu.ac.kr/main.do), [help](https://kyudb.snu.ac.kr/brd/dbHelp.do) | Help describes viewing, copying, citation and URL copying; no content/cloud licence was located. **Unknown** for GMS, GDS, GAE, MGO, ILS and NGK (reviewed 2026-12-20). A single `kyudb` grant covers these choices. The default projection withholds inline excerpts and detailed citations. Collection and series identifiers remain in the source summary. |
 | `vietdien` | [AI Suite](https://www.viet-dien.com/ai), [data reuse](https://www.viet-dien.com/data) | The AI page explicitly invites external AI assistants and MCP and specifies API limits; the data page offers OCR/catalogue research use with attribution. This is an explicit AI workflow, not unrestricted training or image redistribution permission. |
 | `sat` | [Actual terms](https://21dzk.l.u-tokyo.ac.jp/SAT/termsofuse.html) | Scholarly/non-profit use and permission for commercial use; redistribution is restricted subject to quotation and other stated exceptions. Cloud inference is **not established**. |
 | `ith` | [Taicool landing page](https://taicool.ith.sinica.edu.tw/) | Public navigation with an All Rights Reserved footer; no specific cloud, automation or reuse grant located. **Unknown**; do not invent a clause. |
@@ -152,7 +152,6 @@ collection, edition and host workflow before using a grant.
 | `csid` | [Catalogue](https://libdb.zju.edu.cn/s/lib/libtb/show/1516), [library rules](https://libweb.zju.edu.cn/2016/1014/c55987a2245977/page.htm), [university terms](https://www.zju.edu.cn/english/2018/0523/c20094a813073/page.htm) | Public access and linked-library rules address authorized users, personal research and bulk access; applicability to external users and cloud processing needs clarification. Metadata is not immunity. |
 | `cand` | [Published policy](https://tool.hankeidou.jp/privacy_policy/) | Unauthorized reposting of text/images is prohibited and links are generally permitted; no cloud-processing or automated metadata-reuse grant was established. |
 | `ships` | [Database guidance](https://www.hi.u-tokyo.ac.jp/db/) | Scholarly use; no fetched SHIPS record is returned by this route. The generated URL contains the query and the selected full-text database (diaries, Dai Nihon Shiryō, premodern, Nara, Heian, Kamakura or Nanbokuchō); a later browser visit is outside this connector. |
-| `jicheng` | [Book search guide](https://jicheng.tw/tcm/help/search.html), [copyright notice](https://jicheng.tw/tcm/copyright.html), [quality labels](https://jicheng.tw/tcm/help/quality.html) | Community-edited material for discovery only. The URL fragment holds the keyword. The reader chooses books and starts a full-book download in the browser. CPE receives no rows or books, even with a text grant. CC0 covers the site’s edits to public-domain texts, and CC BY 4.0 covers original guides. Check individual notices and media rights. |
 | `engishiki` | [Digital Engishiki](https://khirin-t.rekihaku.ac.jp/engishiki/), [terms](https://khirin-t.rekihaku.ac.jp/engishiki/) | Public search and text are CC BY 4.0 with attribution; the provider filters its published text in the browser. This route returns only a navigation URL and no fetched row or source text. |
 
 The primary links above are the published references for the route map. The
@@ -167,14 +166,35 @@ work, collection, provider conditions and host workflow.
 | `mokkanko` | [Mokkanko database](https://mokkanko.nabunken.go.jp/ja/), [terms of use](https://mokkanko.nabunken.go.jp/ja/?c=help) | Check the responsible institution for each item. Search results alone cannot establish processing rights. |
 | `fosizhi` | [DILA Buddhist Temple Gazetteers](https://buddhistinformatics.dila.edu.tw/fosizhi/), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | The project carries attribution and share-alike conditions. Check each edition, linked material and host workflow separately. |
 | `uigwe` | [Museum search](https://www.museum.go.kr/uigwe/), [copyright policy](https://www.museum.go.kr/MUSEUM/contents/M3304000000.do) | Reviewed 2026-12-20. The two inspected viewers carried KOGL Type 4. Check each item's notice, attribution, commercial-use and modification limits. Cloud disclosure is **unknown**. The default projection omits excerpts. No keyed API use. |
-| `ryuoki` | [Okinawa archive](https://ryuoki-archive.jp/ryu-search/), [terms and reuse](https://ryuoki-archive.jp/about/) | Cite the Okinawa Prefectural Board of Education and record ID. The archive requires attribution for detail text, sets separate PDF and image terms, and assigns responsibility for AI processing to the user. CPE returns critical-edition references only, even with a grant. |
+| `ryuoki` | [Okinawa archive](https://ryuoki-archive.jp/ryu-search/), [terms and reuse](https://ryuoki-archive.jp/about/) | Cite the Okinawa Prefectural Board of Education and record ID. The archive requires attribution for detail text, sets separate PDF and image terms, and assigns responsibility for AI processing to the user. CPE returns collection `01` or `05` references only, even with a grant (collection `07` remains deferred). |
+| `jicheng` | [Book search guide](https://jicheng.tw/tcm/help/search.html), [copyright notice](https://jicheng.tw/tcm/copyright.html), [quality labels](https://jicheng.tw/tcm/help/quality.html) (reviewed 2026-12-20) | Community-edited material for discovery only. The URL fragment holds the keyword. The reader chooses books and starts a full-book download in the browser. CPE receives no rows or books, even with a text grant. CC0 covers the site’s edits to public-domain texts, and CC BY 4.0 covers original guides. Check individual notices and media rights. |
+| `diary` | [Korean Studies Institute diary entries](https://diary.ugyo.net/) (reviewed 2026-12-20) | Check individual rights and attribution for the institute, title, ID and link. Do not extend a displayed KOGL mark to translations, images or host disclosure. Excerpts are withheld by default. |
+| `regional` | [Korean regional archives](https://record.or.kr/board/help) (reviewed 2026-12-20) | Check each contributing institution and item before sharing. Some record links use HTTP. A reference or [Honam notice](https://www.hiks.or.kr/DataUseGuide) alone does not establish a general grant. Excerpts are withheld by default. |
+| `jozen` | [Jōdo-shū Zensho](https://jodoshuzensho.jp/jozensearch_post/intro/) (reviewed 2026-12-20) | Metadata only even with a grant. Credit 浄土宗総合研究所, the database, edition, work, line and reader link. Check terms before reproducing text or images. |
+| `jurin` | [Nihon Jurin Sōsho](https://www2.sal.tohoku.ac.jp/jurin/about.html) (reviewed 2026-12-20) | Metadata only even with a grant. The provider prohibits unauthorized republication. Cite Jurin DB, 桐原健真, the work, page and reader link. |
+| `shinshu` | [Hongwanji original editions](https://j-soken.jp/cgi-bin/about.html) (reviewed 2026-12-20) | Metadata only even with a grant. The legacy search terms require prior written permission for online publication of results or commercial use, including processed results. Review the scope before any external disclosure. |
+| `sinoryukyu` | [NTU Sino-Ryukyu records](http://sino-ryukyu.digital.ntu.edu.tw/) (reviewed 2026-12-20) | Plain HTTP exposes search terms and responses. Use public keywords only. Credit 國立臺灣大學數位人文研究中心 and the collection, title, file ID and link. No general redistribution or cloud-processing permission was established. |
+| `huidian` | [NTU Qianlong Huidian and Zeli](http://cspis.digital.ntu.edu.tw/system.php) (reviewed 2026-12-20) | Use only public keywords over plain HTTP. Credit 國立臺灣大學數位人文研究中心, the edition, work, heading, entry ID and search link. Check rights before sharing. No blanket host grant is assumed. |
 | `nrich_epigraphy` | [NRICH epigraphy](https://portal.nrich.go.kr/kor/ksmUsrList.do?menuIdx=584), [copyright policy](https://www.nrich.go.kr/kor/copyright.do?menuIdx=888) | Check KOGL marks and any third-party conditions on the actual record. A listing or transcription indicator confers no reuse rights. A grant still returns only metadata and links. |
+| `sinicacorp` | [Old & Middle Chinese corpora](https://lingcorpus.iis.sinica.edu.tw/ancient/), [copyright notice](https://lingcorpus.iis.sinica.edu.tw/kiwi/akiwi/ancient_mandarin_chinese_c_copyright.html), [limit](https://lingcorpus.iis.sinica.edu.tw/kiwi/akiwi/ancient_mandarin_chinese_c_limit.html) | Reviewed 2026-12-22. Public research querying only (2,000-line external limit); restricts unauthorized extraction, modification or republication. Default projection omits KWIC excerpts and citations unless granted. |
+| `waks` | [AKS Promotion Portal](https://waks.aks.ac.kr/etc/guide.aspx) | Reviewed 2026-12-22. Non-commercial research and education only, citing both the performing institution (copyright holder) and the AKS Korean Studies Promotion Service project deliverable; no unauthorized commercial use, modification or redistribution. Default projection omits excerpts and citations unless granted. |
 
 The offline `import:dunhuang` scope covers direct preview text from a
 researcher-supplied manuscript XML. [Zenodo 1133490](https://zenodo.org/records/1133490)
 lists CC BY 4.0 in the record metadata. The archive README lists CC BY-SA 4.0.
 The preview, receipt and report retain both notices with the attribution.
 Resolve the discrepancy for the intended use before sharing text with a host.
+
+The offline `import:dmct` scope covers direct preview text from a
+researcher-supplied Database of Medieval Chinese Texts XML. Only files whose
+header declares CC BY-SA 4.0 are accepted. Credit Ghent University and the
+Dharma Drum Institute of Liberal Arts, and share adaptations under the same
+licence.
+
+The offline `import:shijing-net` scope covers direct preview text from a
+researcher-supplied CHI-KNOW-PO *Maoshi Zhengyi* XML under CC BY-SA 4.0. Credit
+CHI-KNOW-PO and the edition named in the receipt, and share adaptations under
+the same licence. The project covers 212 of 305 poems.
 
 ## 4. Host and model data flow
 
@@ -199,6 +219,15 @@ attribution or downstream publication conditions. Do not advertise zero-data-
 retention or local-model use as automatic compliance.
 
 ## 5. Exports and evidence
+
+`read_local_context` returns more of a local text than the result row does. It
+uses the same grant as the row (`local`, `local2`, `local3` or `local4`) and
+returns no part of the text without it. It never reads online sources.
+
+`compare_texts` and `export_comparison` need the grant of every search result
+they compare. A result without one is refused before the comparison, because a
+difference against a known text would spell out the withheld characters. Text the
+client supplies is not covered by a grant: the client already has it.
 
 `export_search_snapshot` writes the projected snapshot: without a grant, only
 references and metadata; with a grant, the same display and canonical fields
@@ -242,7 +271,7 @@ context, boundaries and evidence level.
 ## 6. Operational checklist
 
 1. Start references-only unless a specific researcher workflow needs text.
-2. Grant the narrowest local slot, online source, DocuSky profile or import
+2. Grant the narrowest local slot, online source, DocuSky database or import
    provider; never use a broad `all` value (none exists).
 3. Keep `--enable-online`/`--enable-import` separate from source-text grants.
 4. For local folders, grant the matching `local` slot as well as its read root.

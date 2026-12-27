@@ -10,13 +10,13 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
 import threading
 import time
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from cpe import atomic
 from cpe.local.file_lock import FileBusyError, exclusive
 
 APP = "classic-pattern-explorer"
@@ -140,24 +140,9 @@ class Preferences:
         data = self._read(strict=True)
         data.update(values)
         content = json.dumps(data, ensure_ascii=False, indent=1)
-        # Written to a temporary file and moved into place, so a crash mid-write
-        # leaves the old file instead of an empty one.
-        handle, temporary = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
-        try:
-            with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
-                stream.write(content)
-            for attempt in range(8):
-                try:
-                    os.replace(temporary, self.path)
-                    break
-                except PermissionError:
-                    if not _is_windows() or attempt == 7:
-                        raise
-                    time.sleep(min(0.05, 0.01 * (attempt + 1)))
-            # Writes always merge a fresh disk read under the cross-process
-            # lock. Cached snapshots may never overwrite another window's data.
-            with self._cache_lock:
-                self._cache_data = deepcopy(data)
-                self._cache_signature = self._signature()
-        finally:
-            Path(temporary).unlink(missing_ok=True)
+        atomic.write_text(self.path, content)
+        # Writes always merge a fresh disk read under the cross-process
+        # lock. Cached snapshots may never overwrite another window's data.
+        with self._cache_lock:
+            self._cache_data = deepcopy(data)
+            self._cache_signature = self._signature()

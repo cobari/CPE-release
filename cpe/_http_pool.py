@@ -13,11 +13,38 @@ import weakref
 from collections.abc import Callable
 from typing import Any, cast
 
-# Match cpe/http.py _OPENER_TRUST_REFRESH_SECONDS so idle sockets do not expire
-# before the cached stateless opener refreshes its TLS trust generation.
+# Keep the local upper bound aligned with cpe/http.py _OPENER_TRUST_REFRESH_SECONDS.
 _IDLE_SECONDS = 30.0
 _MAX_IDLE = 8
 _PoolKey = tuple[type[http.client.HTTPConnection], str, ssl.SSLContext | None, int]
+
+
+def _idle_seconds(keep_alive: str) -> float:
+    """A server hint can shorten the pool lifetime but cannot extend it."""
+    seconds = _IDLE_SECONDS
+    for field in keep_alive.split(","):
+        name, _, value = field.partition("=")
+        name = name.strip().lower()
+        if name not in {"timeout", "max"}:
+            continue
+        value = value.strip()
+        if len(value) > 9 or not value.isascii() or not value.isdecimal():
+            return 0.0
+        amount = int(value)
+        if amount <= 1:
+            return 0.0
+        if name == "timeout":
+            # Leave a second for transit and scheduling before the peer closes.
+            seconds = min(seconds, amount - 1.0)
+    return seconds
+
+
+def _discard(connection: http.client.HTTPConnection) -> None:
+    try:
+        connection.close()
+    except OSError:
+        # An already broken idle socket must not fail another caller's request.
+        pass
 
 
 def _close_items(
@@ -26,10 +53,7 @@ def _close_items(
     connections = list(items.values())
     items.clear()
     for _, connection in connections:
-        try:
-            connection.close()
-        except OSError:
-            pass
+        _discard(connection)
 
 
 class _IdleConnections:
@@ -43,45 +67,62 @@ class _IdleConnections:
             items = list(self._items.values())
             self._items.clear()
         for _, connection in items:
-            try:
-                connection.close()
-            except OSError:
-                pass
+            _discard(connection)
 
-    def take(self, key: _PoolKey) -> http.client.HTTPConnection | None:
+    def take(
+        self, key: _PoolKey, *, timeout: float | None = None
+    ) -> http.client.HTTPConnection | None:
         with self._lock:
             now = time.monotonic()
             for old_key, (expiry, connection) in tuple(self._items.items()):
                 if expiry <= now:
                     del self._items[old_key]
-                    connection.close()
+                    _discard(connection)
             item = self._items.pop(key, None)
         if item is None:
             return None
         connection = item[1]
         sock = connection.sock
-        if sock is not None:
-            try:
+        reusable = False
+        try:
+            if sock is not None:
+                sock.settimeout(timeout)
                 # Readable idle sockets can contain EOF, a TLS alert, or data
                 # outside the previous response's declared body.
-                if (
+                reusable = (
                     not (isinstance(sock, ssl.SSLSocket) and sock.pending())
-                    and not (select.select([sock], [], [], 0)[0])
-                ):
-                    return connection
-            except (OSError, ValueError):
-                pass
-        connection.close()
-        return None
+                    and not select.select([sock], [], [], 0)[0]
+                )
+        except InterruptedError:
+            raise
+        except (OSError, ValueError):
+            pass
+        finally:
+            if not reusable:
+                _discard(connection)
+        return connection if reusable else None
 
-    def put(self, key: _PoolKey, connection: http.client.HTTPConnection) -> None:
+    def put(
+        self,
+        key: _PoolKey,
+        connection: http.client.HTTPConnection,
+        *,
+        deadline: float | None = None,
+    ) -> None:
         with self._lock:
+            now = time.monotonic()
+            if deadline is not None and deadline <= now:
+                _discard(connection)
+                return
             previous = self._items.pop(key, None)
             if previous is None and len(self._items) >= _MAX_IDLE:
                 previous = self._items.pop(next(iter(self._items)))
-            self._items[key] = (time.monotonic() + _IDLE_SECONDS, connection)
+            expiry = now + _IDLE_SECONDS
+            if deadline is not None:
+                expiry = min(expiry, deadline)
+            self._items[key] = (expiry, connection)
         if previous is not None:
-            previous[1].close()
+            _discard(previous[1])
 
 
 _idle = _IdleConnections()
@@ -229,26 +270,30 @@ class PooledHttpHandler(urllib.request.HTTPHandler, urllib.request.HTTPSHandler)
             self._trust_generation if https else 0,
         )
         timeout = req.timeout
-        connection = pool.take(key)
+        connection = pool.take(key, timeout=timeout)
         if connection is None:
             connection_type = cast(type[http.client.HTTPConnection], http_class)
             connection = connection_type(host, timeout=timeout, **connection_options)
             connection.response_class = _PooledResponse
         try:
-            if connection.sock is not None:
-                connection.sock.settimeout(timeout)
             try:
+                # From this point the peer may have received the request.
+                # Replaying it here would bypass the caller's budget and pacing.
                 connection.request(method, req.selector, body=body, headers=headers)
             except OSError as error:
                 raise urllib.error.URLError(error) from error
             response = cast(_PooledResponse, connection.getresponse())
+            # A slow consumer may release a body well after the peer went idle.
+            deadline = time.monotonic() + _idle_seconds(
+                response.getheader("Keep-Alive", "")
+            )
         except BaseException:
-            connection.close()
+            _discard(connection)
             raise
 
         def release(reusable: bool) -> None:
             if reusable and connection.sock is not None:
-                pool.put(key, connection)
+                pool.put(key, connection, deadline=deadline)
             else:
                 connection.close()
 

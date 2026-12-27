@@ -9,19 +9,19 @@ the user to choose one collection and then sends one article query for the first
 from __future__ import annotations
 
 import html
-import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from cpe.html_tree import strip_html_tags
+from cpe.html_tree import separate_html_tags
 from cpe.http import (
-    RateLimitedSearchClient,
+    PositionalSearchClient,
     has_unsafe_query_chars,
     load_json_response,
 )
 from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
+from cpe.http import Transport as Transport
 from cpe.http import open_url as open_url
 
 BASE = "https://contents.nahf.or.kr/"
@@ -32,7 +32,8 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_SNIPPET = 600
 AGENT = "classic-pattern-explorer (research tool; personal non-commercial use)"
 
-# Collection ids from the public 사료라이브러리: classical books only.
+# Collection ids from the public 사료라이브러리: verified book, diplomatic-document,
+# and epigraphy collections.
 ITEMS = (
     ("gd", "감계사등록"),
     ("gt", "고구려통사"),
@@ -52,14 +53,14 @@ ITEMS = (
     ("ns", "일본서기"),
     ("jb", "조선시대북방사자료집"),
     ("jc", "조청국경회담자료집"),
+    ("gg", "중국소재 고구려관련 금석문"),
     ("jd", "중국정사동이전"),
     ("jo", "중국정사외국전"),
     ("cj", "청계중일한관계사료"),
+    ("gk", "한국근대외교문서"),
 )
 ITEM_IDS = frozenset(item_id for item_id, _ in ITEMS)
 _MAX_QUERY = 100
-
-Transport = Callable[[urllib.request.Request, float], bytes]
 
 
 class NahfError(RuntimeError):
@@ -104,7 +105,7 @@ class Fetched:
 
 
 def clean(value: str) -> str:
-    return " ".join(html.unescape(strip_html_tags(value)).split())
+    return " ".join(html.unescape(separate_html_tags(value)).split())
 
 
 def article_url(level_id: str) -> str:
@@ -185,7 +186,7 @@ def parse(raw: bytes, *, expected_item: str | None = None) -> Fetched:
     return Fetched(total, tuple(items))
 
 
-class NahfClient(RateLimitedSearchClient):
+class NahfClient(PositionalSearchClient):
     """One-item, one-page search client with request spacing and a cap."""
 
     _user_agent = AGENT
@@ -195,24 +196,6 @@ class NahfClient(RateLimitedSearchClient):
     _allowed_hosts = (_BASE_PARTS.netloc,)
     _require_https = True
     _redirect_handler = SafeRedirectHandler
-
-    def __init__(
-        self,
-        transport: Transport | None = None,
-        min_interval: float = 1.0,
-        max_calls: int = 30,
-        timeout: float = 30.0,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self._init_session(
-            transport,
-            min_interval=min_interval,
-            max_calls=max_calls,
-            timeout=timeout,
-            clock=clock,
-            sleep=sleep,
-        )
 
     def search(
         self,

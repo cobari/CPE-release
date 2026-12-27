@@ -8,10 +8,13 @@ content unit instead of being flattened or guessed.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import re
+import threading
 import time
 import urllib.request
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -38,6 +41,7 @@ TIMEOUT = 35.0
 MIN_INTERVAL = 1.0
 MAX_CALLS = 200
 MAX_JSON = 2 * 1024 * 1024
+_MAX_BOOK_CACHE = 16
 AGENT = "classic-pattern-explorer (research tool; selected import)"
 PB = "<pb />"
 UUID = r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"
@@ -91,6 +95,47 @@ class RiseClient(ControlledDownloadMixin):
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
     _budget: RequestBudget = field(init=False, repr=False)
+    _cache_lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False
+    )
+    _resource_cache: OrderedDict[str, tuple[dict[str, Any], bytes, str]] = field(
+        default_factory=OrderedDict, init=False, repr=False
+    )
+    _metadata_cache: OrderedDict[str, tuple[dict[str, Any], bytes, str]] = field(
+        default_factory=OrderedDict, init=False, repr=False
+    )
+
+    def _get_cached(
+        self,
+        cache: OrderedDict[str, tuple[dict[str, Any], bytes, str]],
+        key: str,
+        *,
+        deep: bool,
+    ) -> tuple[dict[str, Any], bytes, str] | None:
+        with self._cache_lock:
+            entry = cache.get(key)
+            if entry is None:
+                return None
+            cache.move_to_end(key)
+            data, raw, url = entry
+        return (copy.deepcopy(data) if deep else dict(data), raw, url)
+
+    def _put_cached(
+        self,
+        cache: OrderedDict[str, tuple[dict[str, Any], bytes, str]],
+        key: str,
+        data: dict[str, Any],
+        raw: bytes,
+        url: str,
+        *,
+        deep: bool,
+    ) -> None:
+        stored = copy.deepcopy(data) if deep else dict(data)
+        with self._cache_lock:
+            cache[key] = (stored, raw, url)
+            cache.move_to_end(key)
+            while len(cache) > _MAX_BOOK_CACHE:
+                cache.popitem(last=False)
 
     def get(self, url: str, control: DownloadControl | None = None) -> Response:
         if not url.startswith(ALLOWED):
@@ -240,6 +285,11 @@ def _flatten(
 def _resource(
     client: RiseClient, resource_uuid: str, control: DownloadControl | None
 ) -> tuple[dict[str, Any], bytes, str]:
+    cached = client._get_cached(client._resource_cache, resource_uuid, deep=True)
+    if cached is not None:
+        if control:
+            control.checkpoint()
+        return cached
     url = f"{BASE}/resources/{resource_uuid}"
     answer = client.get(url, control)
     data = _object(answer)
@@ -254,6 +304,9 @@ def _resource(
         or not uri.startswith("https://")
     ):
         raise ExternalError("external_selection")
+    client._put_cached(
+        client._resource_cache, resource_uuid, data, answer.body, url, deep=True
+    )
     return data, answer.body, url
 
 
@@ -285,6 +338,11 @@ def sections(
 def _metadata(
     client: RiseClient, resource_uuid: str, control: DownloadControl | None
 ) -> tuple[dict[str, Any], bytes, str]:
+    cached = client._get_cached(client._metadata_cache, resource_uuid, deep=False)
+    if cached is not None:
+        if control:
+            control.checkpoint()
+        return cached
     url = f"{BASE}/resources/{resource_uuid}/metadata"
     answer = client.get(url, control)
     data = _object(answer)
@@ -311,6 +369,9 @@ def _metadata(
             result[key] = value
         else:
             result[key] = ""
+    client._put_cached(
+        client._metadata_cache, resource_uuid, result, answer.body, url, deep=False
+    )
     return result, answer.body, url
 
 

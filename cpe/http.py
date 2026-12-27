@@ -41,6 +41,29 @@ class UnsafeRedirectError(urllib.error.URLError):
     """Raised when a URL or HTTP redirect violates host, scheme or syntax rules."""
 
 
+class SourceError(RuntimeError):
+    """An online source failure; ``code`` is the message suffix shown for it.
+
+    ``source_failed`` means that no usable answer arrived. A complete answer that
+    CPE cannot read is ``source_layout`` or ``source_large``: telling the user to
+    check the connection would hide that the source changed. ``source_busy`` means
+    that the source asked CPE to wait before the next request.
+    """
+
+    def __init__(self, message: str = "", *, code: str = "source_failed") -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def received_error_code(error: Exception) -> str:
+    """Classify a failure raised while sending a request or parsing its answer."""
+    if isinstance(error, OverflowError):
+        return "source_large"
+    if isinstance(error, ValueError) and not isinstance(error, OSError):
+        return "source_layout"
+    return "source_failed"
+
+
 @lru_cache(maxsize=2)
 def _cached_relaxed_tls_context(strict_flag: int) -> ssl.SSLContext:
     context = ssl.create_default_context()
@@ -198,40 +221,45 @@ class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
+# re.ASCII keeps the str rule identical to the bytes rule. Without it, Unicode
+# case folding also reads U+0130 and U+0131 as "i" in "entity".
+_XML_DECLARATION_BYTES = re.compile(rb"<!(?:doctype|entity)", re.IGNORECASE)
+_XML_DECLARATION_TEXT = re.compile(r"<!(?:doctype|entity)", re.IGNORECASE | re.ASCII)
+
+
 def has_xml_dtd_or_entity(data: bytes | str) -> bool:
     """Return whether raw XML input declares a DOCTYPE or ENTITY."""
     if isinstance(data, bytes):
-        lowered_bytes = data.lower()
-        return b"<!doctype" in lowered_bytes or b"<!entity" in lowered_bytes
-    lowered_text = data.lower()
-    return "<!doctype" in lowered_text or "<!entity" in lowered_text
+        return _XML_DECLARATION_BYTES.search(data) is not None
+    return _XML_DECLARATION_TEXT.search(data) is not None
 
 
 class XmlDepthError(ET.ParseError):
     """Raised when XML nesting exceeds the configured max_depth."""
 
 
-class _BoundedTreeBuilder(ET.TreeBuilder):
-    def __init__(
-        self,
-        max_depth: int,
-        *,
-        insert_comments: bool = False,
-        insert_pis: bool = False,
-    ) -> None:
-        super().__init__(insert_comments=insert_comments, insert_pis=insert_pis)
-        self._max_depth = max_depth
-        self._depth = 0
-
-    def start(self, tag: str, attrs: dict[str, str]) -> ET.Element:
-        self._depth += 1
-        if self._depth > self._max_depth:
+def _check_xml_depth(root: ET.Element, max_depth: int, *, check_tag: bool) -> None:
+    """Validate element nesting depth iteratively without recursion."""
+    if max_depth < 1:
+        raise XmlDepthError("XML nesting exceeds limit")
+    level: list[ET.Element] = [root]
+    depth = 1
+    while level:
+        next_level: list[ET.Element] = []
+        if check_tag:
+            for elem in level:
+                for child in elem:
+                    if isinstance(child.tag, str):
+                        next_level.append(child)
+        else:
+            for elem in level:
+                next_level.extend(elem)
+        if not next_level:
+            return
+        depth += 1
+        if depth > max_depth:
             raise XmlDepthError("XML nesting exceeds limit")
-        return super().start(tag, attrs)
-
-    def end(self, tag: str) -> ET.Element:
-        self._depth -= 1
-        return super().end(tag)
+        level = next_level
 
 
 def parse_xml_bounded(
@@ -248,12 +276,17 @@ def parse_xml_bounded(
     make expat honour a declared EUC-KR, Big5 or UTF-16 and reject text that
     ET.fromstring(str) accepts. Bytes keep the declared encoding.
     """
-    builder = _BoundedTreeBuilder(
-        max_depth,
-        insert_comments=insert_comments,
-        insert_pis=insert_pis,
-    )
-    return ET.fromstring(document, parser=ET.XMLParser(target=builder))
+    if insert_comments or insert_pis:
+        builder = ET.TreeBuilder(
+            insert_comments=insert_comments,
+            insert_pis=insert_pis,
+        )
+        root = ET.fromstring(document, parser=ET.XMLParser(target=builder))
+        _check_xml_depth(root, max_depth, check_tag=True)
+        return root
+    root = ET.fromstring(document)
+    _check_xml_depth(root, max_depth, check_tag=False)
+    return root
 
 
 def _default_tls_context(generation: int) -> ssl.SSLContext:
@@ -527,14 +560,20 @@ def fetch_bounded_get(
         raise
 
 
+Transport = Callable[[urllib.request.Request, float], bytes]
+SEARCH_MIN_INTERVAL = 1.0
+SEARCH_MAX_CALLS = 30
+SEARCH_TIMEOUT = 30.0
+
+
 class RequestBudget:
     """Thread-safe minimum interval, call cap, and cooperative pause budget."""
 
     def __init__(
         self,
         *,
-        min_interval: float = 1.0,
-        max_calls: int = 30,
+        min_interval: float = SEARCH_MIN_INTERVAL,
+        max_calls: int = SEARCH_MAX_CALLS,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         lock: Any = None,
@@ -662,10 +701,10 @@ class RateLimitedSession(RequestBudgetMixin):
         max_bytes: int,
         cap_error: type[BaseException],
         transport_error: Callable[[str], BaseException],
-        transport: Callable[[urllib.request.Request, float], bytes] | None = None,
-        min_interval: float = 1.0,
-        max_calls: int = 30,
-        timeout: float = 30.0,
+        transport: Transport | None = None,
+        min_interval: float = SEARCH_MIN_INTERVAL,
+        max_calls: int = SEARCH_MAX_CALLS,
+        timeout: float = SEARCH_TIMEOUT,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         lock: Any = None,
@@ -698,7 +737,7 @@ class RateLimitedSession(RequestBudgetMixin):
         open_response: Callable[[urllib.request.Request, float], Any],
         checkpoint: Callable[[], None] | None = None,
         lock: Any = None,
-        transport: Callable[[urllib.request.Request, float], bytes] | None = None,
+        transport: Transport | None = None,
     ) -> bytes:
         """Send one request under the session lock with interval and size bounds."""
         active_lock = self._budget.lock if lock is None else lock
@@ -741,15 +780,15 @@ class RateLimitedSearchClient:
     def _build_opener(self) -> urllib.request.OpenerDirector | None:
         return None
 
-    def _init_session(
+    def __init__(
         self,
-        transport: Callable[[urllib.request.Request, float], bytes] | None,
+        transport: Transport | None = None,
         *,
-        min_interval: float,
-        max_calls: int,
-        timeout: float,
-        clock: Callable[[], float],
-        sleep: Callable[[float], None],
+        min_interval: float = SEARCH_MIN_INTERVAL,
+        max_calls: int = SEARCH_MAX_CALLS,
+        timeout: float = SEARCH_TIMEOUT,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.transport = transport
         self._lock: Any = (
@@ -822,4 +861,26 @@ class RateLimitedSearchClient:
             checkpoint=checkpoint,
             lock=self._lock,
             transport=self.transport,
+        )
+
+
+class PositionalSearchClient(RateLimitedSearchClient):
+    """Preserve positional budget arguments on clients that already accept them."""
+
+    def __init__(
+        self,
+        transport: Transport | None = None,
+        min_interval: float = SEARCH_MIN_INTERVAL,
+        max_calls: int = SEARCH_MAX_CALLS,
+        timeout: float = SEARCH_TIMEOUT,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        super().__init__(
+            transport,
+            min_interval=min_interval,
+            max_calls=max_calls,
+            timeout=timeout,
+            clock=clock,
+            sleep=sleep,
         )

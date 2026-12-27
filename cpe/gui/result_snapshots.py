@@ -7,16 +7,22 @@ import json
 import secrets
 import threading
 from collections import OrderedDict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
+from pathlib import Path
 from typing import Any, NamedTuple
 
-from cpe.export.deferred import DEFERRED_RECORD_TYPES, DeferredRecord
+from cpe.export.deferred import (
+    DEFERRED_RECORD_TYPES,
+    DeferredRecord,
+    RawJsonRecord,
+)
 from cpe.export.evidence import restore_row_evidence, shallow_compact_row
 from cpe.export.record_size import snapshot_strings
 from cpe.gui.search_session import GROUPS, PAGE_ROWS
 from cpe.gui.sort_scope import SORTS, era_year
+from cpe.local.txt import manifest_path
 
 _JSON_ENCODER = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"))
 
@@ -44,6 +50,82 @@ def _sort_refs(refs: Sequence[_RowRef], order: str) -> list[_RowRef]:
         return 0, direction * ref.year, index
 
     return [ref for _, ref in sorted(enumerate(refs), key=key)]
+
+
+class _LazyExportRows:
+    """Sized, re-iterable row stream backed by retained snapshot buffers."""
+
+    def __init__(
+        self,
+        refs: tuple[_RowRef, ...],
+        display_buffer: bytes,
+        record_buffer: bytes,
+        deferred_records: tuple[DeferredRecord, ...],
+    ) -> None:
+        self._refs = refs
+        self._display_buffer = display_buffer
+        self._record_buffer = record_buffer
+        self._deferred_records = deferred_records
+
+    def __len__(self) -> int:
+        return len(self._refs)
+
+    def _decode_batch(
+        self, refs_slice: Sequence[_RowRef], *, raw_records: bool
+    ) -> list[dict[str, Any]]:
+        display_buffer = self._display_buffer
+        record_buffer = self._record_buffer
+        deferred_records = self._deferred_records
+        display_payload = (
+            b"["
+            + b",".join(
+                display_buffer[ref.display_start : ref.display_end]
+                for ref in refs_slice
+            )
+            + b"]"
+        )
+        decoded_display = json.loads(display_payload)
+        if raw_records:
+            for idx, ref in enumerate(refs_slice):
+                if ref.record_start >= 0:
+                    decoded_display[idx]["record"] = RawJsonRecord(
+                        record_buffer[ref.record_start : ref.record_end]
+                    )
+                elif ref.record_start == -2:
+                    decoded_display[idx]["record"] = deferred_records[
+                        ref.record_end
+                    ].materialize()
+        else:
+            rec_indices: list[int] = []
+            rec_slices: list[bytes] = []
+            for idx, ref in enumerate(refs_slice):
+                if ref.record_start >= 0:
+                    rec_indices.append(idx)
+                    rec_slices.append(record_buffer[ref.record_start : ref.record_end])
+                elif ref.record_start == -2:
+                    decoded_display[idx]["record"] = deferred_records[
+                        ref.record_end
+                    ].materialize()
+            if rec_slices:
+                decoded_records = json.loads(b"[" + b",".join(rec_slices) + b"]")
+                for idx, record in zip(rec_indices, decoded_records, strict=True):
+                    decoded_display[idx]["record"] = record
+        return [restore_row_evidence(row, deep_copy=False) for row in decoded_display]
+
+    def iter_export_rows(self) -> Iterator[dict[str, Any]]:
+        """Yield rows in batches with pre-encoded canonical records untouched."""
+        refs = self._refs
+        for start in range(0, len(refs), PAGE_ROWS):
+            yield from self._decode_batch(
+                refs[start : start + PAGE_ROWS], raw_records=True
+            )
+
+    def __iter__(self) -> Iterator[dict[str, Any]]:
+        refs = self._refs
+        for start in range(0, len(refs), PAGE_ROWS):
+            yield from self._decode_batch(
+                refs[start : start + PAGE_ROWS], raw_records=False
+            )
 
 
 class SnapshotError(ValueError):
@@ -90,6 +172,47 @@ class SharedInputs(tuple[FrozenDict, ...]):
 
     def __deepcopy__(self, memo: dict[int, Any]) -> SharedInputs:
         return self
+
+    @cached_property
+    def by_id(self) -> Mapping[str, tuple[FrozenDict, ...]]:
+        grouped: dict[str, list[FrozenDict]] = {}
+        for item in self:
+            text_id = item.get("text_id")
+            if isinstance(text_id, str):
+                grouped.setdefault(text_id, []).append(item)
+        return {key: tuple(items) for key, items in grouped.items()}
+
+    @cached_property
+    def unique_paths(self) -> tuple[Path, ...]:
+        paths: list[Path] = []
+        seen_raw_paths: set[str] = set()
+        seen_parents: set[Path] = set()
+        for entry in self:
+            raw_path = entry.get("path")
+            if (
+                isinstance(raw_path, str)
+                and raw_path
+                and raw_path not in seen_raw_paths
+            ):
+                seen_raw_paths.add(raw_path)
+                source_path = Path(raw_path)
+                paths.append(source_path)
+                paths.append(manifest_path(source_path))
+                parent = source_path.parent
+                if parent not in seen_parents:
+                    seen_parents.add(parent)
+                    paths.extend(
+                        (
+                            parent / "manifest.json",
+                            parent / "sources.toml",
+                            parent / "variants.toml",
+                        )
+                    )
+            for key in ("manifest", "manifest_path", "variants", "variants_path"):
+                extra = entry.get(key)
+                if isinstance(extra, str) and extra:
+                    paths.append(Path(extra))
+        return tuple(dict.fromkeys(paths))
 
 
 def _json_size(value: Any) -> int:
@@ -185,9 +308,12 @@ class _Entry:
         return index
 
     @cached_property
-    def inputs_by_id(self) -> dict[str, list[Mapping[str, Any]]]:
+    def inputs_by_id(self) -> Mapping[str, Sequence[Mapping[str, Any]]]:
+        inputs = self.snapshot.get("inputs")
+        if isinstance(inputs, SharedInputs):
+            return inputs.by_id
         index: dict[str, list[Mapping[str, Any]]] = {}
-        for item in self.snapshot.get("inputs") or ():
+        for item in inputs or ():
             if isinstance(item, Mapping) and isinstance(item.get("text_id"), str):
                 index.setdefault(item["text_id"], []).append(item)
         return index
@@ -211,6 +337,11 @@ class ResultSnapshotStore:
         self._entries: OrderedDict[str, _Entry] = OrderedDict()
         self._lock = threading.RLock()
 
+    @property
+    def max_bytes(self) -> int:
+        """The most serialized bytes that all retained snapshots may use."""
+        return self._max_bytes
+
     def prepare(
         self,
         source_id: str,
@@ -222,7 +353,8 @@ class ResultSnapshotStore:
     ) -> PreparedSnapshot:
         """Build one isolated snapshot and its serialized size without retaining it.
 
-        This reads no store state and must stay outside the store lock.
+        This reads no store state and must stay outside the store lock. Rows
+        over the byte budget stop the build; every commit refuses the result.
         """
         if not isinstance(source_id, str) or not source_id or "error" in answer:
             raise SnapshotError("bad_request")
@@ -330,6 +462,11 @@ class ResultSnapshotStore:
                 row_bytes += (10 if len(display_bytes) > 2 else 9) + record_size
             if index:
                 row_bytes += 1
+            if row_bytes > self._max_bytes:
+                # No commit can retain these rows. Return only their size, not
+                # an error: callers check for a stopped search or a replaced
+                # panel first, and commit then reports storage_limit.
+                return PreparedSnapshot("", {}, row_bytes)
         display_buffer = b"".join(display_parts)
         record_buffer = b"".join(record_parts)
         deferred_records = tuple(deferred_list)
@@ -462,25 +599,6 @@ class ResultSnapshotStore:
                 self.clear(snapshot_id)
             return new_id
 
-    def replace_generation(
-        self,
-        source_id: str,
-        answer: Mapping[str, Any],
-        *,
-        request: Mapping[str, Any] | None = None,
-        panel_id: str = "",
-        generation: int | None = None,
-        displayed: bool = True,
-    ) -> str:
-        prepared = self.prepare(
-            source_id,
-            answer,
-            request=request,
-            panel_id=panel_id,
-            generation=generation,
-        )
-        return self.commit_generation(prepared, displayed=displayed)
-
     def commit_generation(
         self, prepared: PreparedSnapshot, *, displayed: bool = True
     ) -> str:
@@ -506,14 +624,18 @@ class ResultSnapshotStore:
                     del self._entries[key]
             return self._retain(prepared, displayed=displayed)
 
-    def _view(
-        self,
-        snapshot_id: str,
-        sort: str = "source",
-        *,
-        include_records: bool = True,
-        deep_copy: bool = True,
-    ) -> dict[str, Any]:
+    def _acquire_view(
+        self, snapshot_id: str, sort: str
+    ) -> (
+        dict[str, str]
+        | tuple[
+            dict[str, Any],
+            bytes,
+            bytes,
+            tuple[DeferredRecord, ...],
+            tuple[_RowRef, ...],
+        ]
+    ):
         if sort not in SORTS:
             return {"error": "bad_sort"}
         with self._lock:
@@ -526,23 +648,42 @@ class ResultSnapshotStore:
             record_buffer = entry.record_buffer
             deferred_records = entry.deferred_records
             row_index = entry.row_index
-        # Replacement and eviction never mutate an acquired payload. Decoding
-        # and copying here keeps unrelated reads and retirement lock-free.
-        if deep_copy and include_records:
-            snapshot = copy.deepcopy(retained)
-        elif deep_copy:
-            snapshot = {
-                key: copy.deepcopy(value)
-                for key, value in retained.items()
-                if key != "rows"
-            }
-        else:
-            snapshot = {key: value for key, value in retained.items() if key != "rows"}
         ordered_refs: list[_RowRef] = []
         for group in ("likely", "less"):
             ordered_refs.extend(
                 _sort_refs([ref for ref in row_index if ref.group == group], sort)
             )
+        return (
+            retained,
+            display_buffer,
+            record_buffer,
+            deferred_records,
+            tuple(ordered_refs),
+        )
+
+    def _view(
+        self,
+        snapshot_id: str,
+        sort: str = "source",
+        *,
+        include_records: bool = True,
+    ) -> dict[str, Any]:
+        acquired = self._acquire_view(snapshot_id, sort)
+        if isinstance(acquired, dict):
+            return acquired
+        retained, display_buffer, record_buffer, deferred_records, ordered_refs = (
+            acquired
+        )
+        # Replacement and eviction never mutate an acquired payload. Decoding
+        # and copying here keeps unrelated reads and retirement lock-free.
+        if include_records:
+            snapshot = copy.deepcopy(retained)
+        else:
+            snapshot = {
+                key: copy.deepcopy(value)
+                for key, value in retained.items()
+                if key != "rows"
+            }
         ordered_rows: list[dict[str, Any]] = []
         if ordered_refs:
             display_payload = (
@@ -572,19 +713,29 @@ class ResultSnapshotStore:
                     for idx, record in zip(rec_indices, decoded_records, strict=True):
                         decoded_display[idx]["record"] = record
             ordered_rows = [
-                restore_row_evidence(row, deep_copy=deep_copy)
-                for row in decoded_display
+                restore_row_evidence(row, deep_copy=True) for row in decoded_display
             ]
         snapshot["rows"] = ordered_rows
         snapshot["sort"] = sort
         return snapshot
 
     def get(self, snapshot_id: str, sort: str = "source") -> dict[str, Any]:
-        return self._view(snapshot_id, sort, include_records=True, deep_copy=True)
+        return self._view(snapshot_id, sort, include_records=True)
 
-    def export_view(self, snapshot_id: str, sort: str = "source") -> dict[str, Any]:
-        """Return a sorted view of a pinned snapshot without copying the payload."""
-        return self._view(snapshot_id, sort, include_records=True, deep_copy=False)
+    def export_stream(self, snapshot_id: str, sort: str = "source") -> dict[str, Any]:
+        """Return metadata and a lazy row stream without decoding any rows yet."""
+        acquired = self._acquire_view(snapshot_id, sort)
+        if isinstance(acquired, dict):
+            return acquired
+        retained, display_buffer, record_buffer, deferred_records, ordered_refs = (
+            acquired
+        )
+        snapshot = {key: value for key, value in retained.items() if key != "rows"}
+        snapshot["rows"] = _LazyExportRows(
+            ordered_refs, display_buffer, record_buffer, deferred_records
+        )
+        snapshot["sort"] = sort
+        return snapshot
 
     def continuation_metadata(self, snapshot_id: str) -> dict[str, Any] | None:
         """Copy the active cursor and search inputs without decoding any rows."""
@@ -615,7 +766,7 @@ class ResultSnapshotStore:
             return tuple(str(item) for item in identities)
 
     def present(self, snapshot_id: str, sort: str = "source") -> dict[str, Any]:
-        snapshot = self._view(snapshot_id, sort, include_records=False, deep_copy=True)
+        snapshot = self._view(snapshot_id, sort, include_records=False)
         if "error" in snapshot:
             return snapshot
         rows = snapshot.pop("rows")
@@ -661,10 +812,9 @@ class ResultSnapshotStore:
             )
             + b"]"
         )
-        decoded_rows = json.loads(payload)
-        return {
-            "rows": [restore_row_evidence(row, deep_copy=True) for row in decoded_rows]
-        }
+        # The default evidence prose is the same for every row and the window
+        # shows none of it; exports and saved rows still restore it.
+        return {"rows": json.loads(payload)}
 
     def select_row(
         self, snapshot_id: str, row_id: str, *, context_only: bool = False
@@ -691,7 +841,9 @@ class ResultSnapshotStore:
                 record = None
             text_id = record.get("text_id") if isinstance(record, Mapping) else None
             inputs = (
-                entry.inputs_by_id.get(text_id, []) if isinstance(text_id, str) else []
+                list(entry.inputs_by_id.get(text_id, ()))
+                if isinstance(text_id, str)
+                else []
             )
             return {
                 "source_id": retained["source_id"],
@@ -717,7 +869,7 @@ class ResultSnapshotStore:
             if key in retained
         }
         if isinstance(row.get("text_id"), str):
-            selected["inputs"] = entry.inputs_by_id.get(row["text_id"], [])
+            selected["inputs"] = list(entry.inputs_by_id.get(row["text_id"], ()))
         copied = copy.deepcopy(selected)
         copied["rows"] = [restore_row_evidence(row, deep_copy=True)]
         return copied

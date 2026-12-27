@@ -54,6 +54,7 @@ class Dataset:
     pk: str
     institute: str
     rights: str
+    format: str = "xml"
 
 
 # Each release was downloaded and converted before being listed here; what was checked
@@ -71,6 +72,7 @@ DATASETS = (
     Dataset("15052762", "aks", "unrestricted"),  # 총융청등록
     Dataset("15052763", "aks", "unrestricted"),  # 호위청등록
     Dataset("15052764", "aks", "unrestricted"),  # 순무영등록
+    Dataset("15172682", "aks", "unrestricted", format="csv"),  # 고도서 일기기사 정보
     Dataset("15053635", "nikh", "kogl1"),  # 삼국사기
     Dataset("15053634", "nikh", "kogl1"),  # 삼국유사
     Dataset("15053629", "nikh", "kogl1"),  # 해동고승전
@@ -341,7 +343,8 @@ def download(
     )
     if limit.get("needCaptcha"):
         raise ReleaseError("portal_captcha")
-    with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as stream:
+    suffix = ".csv" if entry.format == "csv" else ".zip"
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as stream:
         path = Path(stream.name)
     try:
         request = urllib.request.Request(
@@ -350,9 +353,15 @@ def download(
         )
         client._send(request, path, progress=progress, checkpoint=checkpoint)
         with path.open("rb") as saved:
-            prefix = saved.read(128).lstrip(b"\xef\xbb\xbf \t\r\n")
-            if not prefix.startswith((b"PK", b"<")):
-                raise ReleaseError("portal_changed")
+            if entry.format == "csv":
+                from cpe.aks.diary_csv import is_diary_csv_header
+
+                if not is_diary_csv_header(saved.read(1024)):
+                    raise ReleaseError("portal_changed")
+            else:
+                prefix = saved.read(128).lstrip(b"\xef\xbb\xbf \t\r\n")
+                if not prefix.startswith((b"PK", b"<")):
+                    raise ReleaseError("portal_changed")
         if checkpoint:
             checkpoint()
         return path

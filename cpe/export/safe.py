@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import tempfile
 import time
 import unicodedata
@@ -132,6 +133,19 @@ def _lock_path(path: Path) -> tuple[tuple[str, str], Path]:
     return (place, name), directory / f".cpe-output-{digest}.lock"
 
 
+def _hide_lock(path: Path) -> None:
+    """Keep a lock file out of an ordinary Windows folder view.
+
+    It must stay on disk (see ``exclusive``) beside the reader's own exports,
+    and a leading dot hides it only on other systems.
+    """
+    if sys.platform == "win32":
+        import ctypes
+
+        hidden = 0x2
+        ctypes.windll.kernel32.SetFileAttributesW(str(path), hidden)
+
+
 @contextmanager
 def staged(paths: Sequence[Path], *, force: bool = True) -> Iterator[list[Path]]:
     """Paths to write first; targets are replaced only after every writer returns.
@@ -166,6 +180,7 @@ def staged(paths: Sequence[Path], *, force: bool = True) -> Iterator[list[Path]]
     with ExitStack() as stack:
         for _, lock_path in locks:
             stack.enter_context(exclusive(lock_path))
+            _hide_lock(lock_path)
         check_outputs(paths, force=force)
         temporary: list[Path] = []
         backups: list[tuple[Path | None, Path]] = []

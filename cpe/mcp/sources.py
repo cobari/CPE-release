@@ -20,6 +20,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, cast
 
+from cpe.diagnostics import log_failure
 from cpe.docusky import adapter as docusky
 from cpe.gui import external as gui_external
 from cpe.itkc.client import ITKCClient
@@ -50,6 +51,15 @@ from cpe.sources import (
 )
 from cpe.sources import (
     nahf_catalog as shared_nahf_catalog,
+)
+from cpe.sources import (
+    ryuoki_catalog as shared_ryuoki_catalog,
+)
+from cpe.sources import (
+    sinicacorp_catalog as shared_sinicacorp_catalog,
+)
+from cpe.sources import (
+    sinoryukyu_catalog as shared_sinoryukyu_catalog,
 )
 
 # Shared with cpe.gui.app via cpe.sources so GUI/MCP source order cannot diverge.
@@ -91,8 +101,14 @@ def docusky_details(source_id: str) -> dict[str, Any]:
         else "Unreviewed body layers. Text may include unmarked editorial material."
     )
     limits = (
-        f"MCP requests page 1 only, up to {profile.page_size} records. "
-        "One positive literal is sent. Cursors page the collected candidates."
+        f"A search requests page 1, up to {profile.page_size} records. "
+        "One positive literal is sent. Cursors page the collected candidates. "
+        + (
+            "continue_docusky_search requests one more page per call, "
+            f"up to {docusky.MAX_MANUAL_PAGES} pages in total."
+            if profile.reviewed
+            else "An unreviewed database is limited to page 1."
+        )
     )
     return {
         "database": profile.database,
@@ -100,7 +116,7 @@ def docusky_details(source_id: str) -> dict[str, Any]:
         "corpora": sorted(profile.corpora),
         "project_url": profile.project_url,
         "provider_page_size": profile.page_size,
-        "provider_max_pages": 1,
+        "provider_max_pages": docusky.MAX_MANUAL_PAGES if profile.reviewed else 1,
         "scope": scope,
         "provided": provided,
         "limits": limits,
@@ -238,10 +254,12 @@ class SourceRegistry:
     ) -> dict[str, Any]:
         """Run the GUI-equivalent search for one enabled source.
 
-        The request dictionary is passed through unchanged so DocuSky profile
-        names, HistoryDB ``site``/``item`` and NAHF ``item`` keep their GUI
-        meaning.  Reference-only sources ignore ``include_records``; only routes
-        backed by the shared matcher may add a ``record`` field.
+        The request dictionary is passed through unchanged, so DocuSky profile
+        names and selectors such as the HistoryDB ``site`` and the NAHF ``item``
+        keep their GUI meaning.  Sources in ``EXTERNAL_ONLY_SOURCES`` return a
+        browser address and no rows.  Only sources in ``cpe.sources``
+        ``RECORD_SOURCES`` may add a ``record`` field; the others ignore
+        ``include_records``.
         """
         if not isinstance(request, dict):
             return {"error": "bad_request"}
@@ -278,10 +296,12 @@ class SourceRegistry:
     def catalog(self, source_id: str, site: str = "") -> dict[str, Any]:
         """Return the source's selector catalog with the GUI's existing mapping.
 
-        DocuSky and HistoryDB catalogs use the same client methods (and therefore
-        the same caps) as the window. NAHF, SHIPS and Kyujanggak are static.
+        DocuSky uses the same client method (and therefore the same cap) as the
+        window. HistoryDB, NAHF, SHIPS, Kyujanggak, Sino-Ryukyu, Ryuoki and
+        Sinicacorp are static.
         An unenabled network catalog is refused before client creation.
         """
+        del site
         source = source_code(source_id)
         if source is None:
             if source_id in LOCAL_SOURCE_IDS:
@@ -292,6 +312,14 @@ class SourceRegistry:
             return shared_nahf_catalog()
         if base == "kyudb":
             return shared_kyudb_catalog(english_catalog())
+        if base == "sinoryukyu":
+            return shared_sinoryukyu_catalog(english_catalog())
+        if base == "ryuoki":
+            return shared_ryuoki_catalog(english_catalog())
+        if base == "sinicacorp":
+            return shared_sinicacorp_catalog(english_catalog())
+        if base == "historydb":
+            return shared_historydb_catalog(english_catalog())
         if base == "ships":
             labels = english_catalog()
             return {
@@ -305,32 +333,27 @@ class SourceRegistry:
                     for database in gui_external.SHIPS_DATABASES
                 ],
             }
-        if base not in ("docusky", "historydb"):
+        if base != "docusky":
             return {"error": "unimplemented_source"}
-        if base == "docusky":
-            if source != "docusky":
-                if not self.enabled(source):
-                    return {"error": "source_disabled"}
-                client_source = source
-            elif "docusky" in self._enabled:
-                client_source = "docusky"
-            else:
-                client_source = next(
-                    (
-                        item
-                        for item in sorted(self._enabled)
-                        if item.startswith(_DOCUSKY_PREFIX)
-                    ),
-                    "",
-                )
-            if not client_source:
+        if source != "docusky":
+            if not self.enabled(source):
                 return {"error": "source_disabled"}
-            try:
-                return shared_docusky_catalog(self.client(client_source))
-            except Exception:
-                return {"error": "source_internal"}
-        if not self.enabled("historydb"):
+            client_source = source
+        elif "docusky" in self._enabled:
+            client_source = "docusky"
+        else:
+            client_source = next(
+                (
+                    item
+                    for item in sorted(self._enabled)
+                    if item.startswith(_DOCUSKY_PREFIX)
+                ),
+                "",
+            )
+        if not client_source:
             return {"error": "source_disabled"}
-        if not isinstance(site, str):
-            return {"error": "historydb_site"}
-        return shared_historydb_catalog(self.client("historydb"), site)
+        try:
+            return shared_docusky_catalog(self.client(client_source))
+        except Exception:
+            log_failure("catalog")
+            return {"error": "source_internal"}

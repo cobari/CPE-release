@@ -4,12 +4,24 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from cpe.export.csv_out import excel_safe
 from cpe.export.safe import check_input_collisions, staged
+from cpe.sources import LOCAL_SOURCE_IDS
+from cpe.version import export_stamp
+
+
+def _is_reference_only(item: Mapping[str, Any]) -> bool:
+    flag = item.get("reference_only")
+    if isinstance(flag, bool):
+        return flag
+    source = item.get("source_id")
+    return isinstance(source, str) and bool(source) and source not in LOCAL_SOURCE_IDS
+
 
 _SUBSTANTIVE_STATUSES = frozenset({"diff", "omit", "insert"})
 
@@ -33,13 +45,35 @@ def _format_citation(raw: Any) -> str:
     return "; ".join(parts)
 
 
-def _witness_label(witness: Mapping[str, Any]) -> str:
+# Characters of a title that would start a link, HTML, code or emphasis.
+_MD_ACTIVE = re.compile(r"[\\`*\[\]<]")
+
+
+def _http_link(value: Any) -> str:
+    """Return a one-line http(s) link that cannot end a Markdown <link>."""
+    link = " ".join(value.split()) if isinstance(value, str) else ""
+    if not link.startswith(("https://", "http://")):
+        return ""
+    return link.replace(" ", "%20").replace("<", "%3C").replace(">", "%3E")
+
+
+def _csv_label(witness: Mapping[str, Any]) -> str:
+    """Return the label with the stated origin, which CSV has no other place for."""
+    origin = witness.get("origin")
+    label = _witness_label(witness)
+    return f"{label} [{origin}]" if origin else label
+
+
+def _witness_label(witness: Mapping[str, Any], *, markdown: bool = False) -> str:
     slot = int(witness.get("slot", 0))
     role = str(witness.get("role", "witness"))
     title = str(witness.get("title") or "").strip()
     source_id = str(witness.get("source_id") or "").strip()
     prefix = f"#{slot} Base" if role == "base" else f"#{slot} Witness"
-    label_parts = [part for part in (source_id, title) if part]
+    link = str(witness.get("link") or "").strip()
+    if markdown:
+        title = _MD_ACTIVE.sub(r"\\\g<0>", title)
+    label_parts = [part for part in (source_id, title, link) if part]
     if label_parts:
         return f"{prefix} ({' / '.join(label_parts)})"
     return prefix
@@ -70,7 +104,7 @@ def witnesses_from_candidates(
                 if isinstance(entry, Mapping) and entry.get("text_id") == text_id:
                     matched_input = entry
                     break
-        reference_only = bool(item.get("reference_only"))
+        reference_only = _is_reference_only(item)
         if index == 0:
             available = bool(comparison.get("available"))
             text = _span_text(comparison.get("base_spans"))
@@ -95,6 +129,7 @@ def witnesses_from_candidates(
                 "available": available and not reference_only,
                 "source_id": str(item.get("source_id") or ""),
                 "title": str(result_map.get("title") or ""),
+                "link": _http_link(result_map.get("link")),
                 "text_id": text_id,
                 "edition": str(matched_input.get("edition") or ""),
                 "citation": _format_citation(result_map.get("citation")),
@@ -107,10 +142,45 @@ def witnesses_from_candidates(
     return out
 
 
+_ORIGIN_NOTES = {
+    "result": "text as returned by a CPE search",
+    "edited": "text from a CPE search, edited before comparison",
+    "pasted": "text pasted by the user for this reference",
+}
+
+
+def _origin_fields(origins: Any, index: int) -> dict[str, str]:
+    """Return one text's stated origin, or the plain pasted-text fields."""
+    raw = origins[index] if isinstance(origins, list) and index < len(origins) else None
+    state = raw.get("state") if isinstance(raw, Mapping) else None
+    if (
+        not isinstance(raw, Mapping)
+        or not isinstance(state, str)
+        or state not in _ORIGIN_NOTES
+    ):
+        return {"source_id": "pasted", "title": ""}
+
+    def field(name: str) -> str:
+        value = raw.get(name)
+        # One line: the value goes into a Markdown heading and list item.
+        return " ".join(value.split())[:500] if isinstance(value, str) else ""
+
+    return {
+        "source_id": field("source"),
+        "title": field("title"),
+        "link": _http_link(raw.get("link"))[:2000],
+        "origin": _ORIGIN_NOTES[state],
+    }
+
+
 def witnesses_from_pasted(
-    texts: Sequence[str], comparison: Mapping[str, Any]
+    texts: Sequence[str], comparison: Mapping[str, Any], origins: Any = None
 ) -> list[dict[str, Any]]:
-    """Build ordered witness records for a pasted-text comparison."""
+    """Build ordered witness records for a comparison of unsaved texts.
+
+    ``origins`` holds, per text, the search result it came from or None. A text
+    from a provider keeps its source and link in every written file.
+    """
     witness_comp = comparison.get("witnesses")
     witness_list = (
         list(witness_comp)
@@ -138,8 +208,7 @@ def witnesses_from_pasted(
                 "slot": index + 1,
                 "role": "base" if index == 0 else "witness",
                 "available": available,
-                "source_id": "pasted",
-                "title": "",
+                **_origin_fields(origins, index),
                 "text_id": "",
                 "edition": "",
                 "citation": "",
@@ -237,9 +306,11 @@ def render_collation_markdown(
 
     ignore_label = "yes" if comparison.get("ignore_punctuation") else "no"
     variant_label = "yes" if comparison.get("group_variants") else "no"
+    stamp = export_stamp()
     lines: list[str] = [
         "# Witness Collation",
         "",
+        f"- Classic Pattern Explorer {stamp['cpe_version']}, {stamp['exported_at']}",
         f"- Mode: `{mode}`",
         f"- Witnesses compared against #1 (base): {compared_count}",
         f"- Ignore punctuation/whitespace: {ignore_label}",
@@ -256,7 +327,7 @@ def render_collation_markdown(
             "- Truncated notice: Divergence table shows first "
             f"{shown_count} of {total_sites} sites."
         )
-    if mode == "pasted":
+    if mode == "pasted" and any(not witness.get("origin") for witness in witnesses):
         lines.append(
             "- Input note: Pasted witness texts are user-supplied "
             "strings and carry no source provenance."
@@ -264,9 +335,13 @@ def render_collation_markdown(
 
     lines.extend(["", "## Witnesses", ""])
     for witness in witnesses:
-        lines.append(f"### {_witness_label(witness)}")
+        lines.append(f"### {_witness_label(witness, markdown=True)}")
         lines.append("")
         meta: list[str] = []
+        if witness.get("origin"):
+            meta.append(f"- Origin: {witness['origin']}")
+        if witness.get("link"):
+            meta.append(f"- Link: <{witness['link']}>")
         if witness.get("text_id"):
             meta.append(f"- Text ID: `{witness['text_id']}`")
         if witness.get("edition"):
@@ -374,8 +449,8 @@ def render_collation_csv(
     variant_flag = "true" if comparison.get("group_variants") else "false"
     variant_name = _variant_label(comparison)
     truncated_flag = "true" if comparison.get("sites_truncated") else "false"
-    base_label = _witness_label(witnesses[0]) if witnesses else ""
-    witness_labels = " | ".join(_witness_label(item) for item in witnesses[1:])
+    base_label = _csv_label(witnesses[0]) if witnesses else ""
+    witness_labels = " | ".join(_csv_label(item) for item in witnesses[1:])
 
     sites = comparison.get("sites") or ()
     for idx, site in enumerate(sites, start=1):

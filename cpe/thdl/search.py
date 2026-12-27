@@ -10,7 +10,6 @@ from __future__ import annotations
 import http.cookiejar
 import re
 import ssl
-import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -25,6 +24,7 @@ from cpe.http import (
     has_unsafe_query_chars,
     relaxed_tls_context,
 )
+from cpe.http import Transport as Transport
 
 SEARCH_URL = "https://thdl.ntu.edu.tw/THDL/RetrieveDocs.php"
 CORPUS = "OldDeeds"
@@ -32,7 +32,6 @@ PAGE_ITEMS = 10
 MAX_BYTES = 2 * 1024 * 1024
 MAX_SNIPPET = 600
 AGENT = "classic-pattern-explorer (personal non-commercial research)"
-Transport = Callable[[urllib.request.Request, float], bytes]
 _FILE = re.compile(r"[A-Za-z0-9_.-]{1,200}\Z")
 _TOTAL = re.compile(r"找到筆數\s*:\s*([0-9,]+)")
 _TOTAL_INT = re.compile(r"(?:0|[1-9][0-9]{0,2}(?:,[0-9]{3})*|[1-9][0-9]*)")
@@ -66,9 +65,9 @@ class Fetched:
 MAX_DEPTH = 256
 
 
-def _cell_text(node: _Element) -> str:
+def _cell_text(node: _Element, *, separate: bool = False) -> str:
     # An unclosed Content cell may include following metadata rows.
-    return node.raw_text(skip=("tr", "script", "style"), image="□")
+    return node.raw_text(skip=("tr", "script", "style"), image="□", separate=separate)
 
 
 def _record_url(file_id: str) -> str:
@@ -156,7 +155,7 @@ def parse(raw: bytes, term: str | None = None) -> Fetched:
                 "",
             )
         snippets = [
-            _cell_text(node).strip()
+            _cell_text(node, separate=True).strip()
             for node in record.walk_outermost(
                 lambda node: node.tag == "td" and node.attrs.get("class") == "Content"
             )
@@ -238,25 +237,6 @@ class ThdlClient(RateLimitedSearchClient):
 
     def _build_opener(self) -> urllib.request.OpenerDirector:
         return _opener()
-
-    def __init__(
-        self,
-        transport: Transport | None = None,
-        *,
-        min_interval: float = 1.0,
-        max_calls: int = 30,
-        timeout: float = 30.0,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self._init_session(
-            transport,
-            min_interval=min_interval,
-            max_calls=max_calls,
-            timeout=timeout,
-            clock=clock,
-            sleep=sleep,
-        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None

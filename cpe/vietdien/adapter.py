@@ -1,4 +1,4 @@
-"""Việt Điện Hán-Nôm OCR search adapter.
+"""Việt Điển Hán-Nôm OCR search adapter.
 
 The source is the public, unauthenticated JSON API at https://www.viet-dien.com,
 documented at /api/openapi.json (Digitizing Vietnam's Hán-Nôm OCR corpus).
@@ -14,7 +14,6 @@ store source text.
 from __future__ import annotations
 
 import re
-import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -22,10 +21,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from cpe.http import (
-    RateLimitedSearchClient,
+    PositionalSearchClient,
     has_unsafe_query_chars,
     load_json_response,
 )
+from cpe.http import Transport as Transport
 from cpe.http import open_url as open_url
 
 BASE = "https://www.viet-dien.com"
@@ -36,7 +36,6 @@ MAX_SNIPPET = 600
 MAX_QUERY = 100
 AGENT = "classic-pattern-explorer (research tool; personal non-commercial use)"
 
-Transport = Callable[[urllib.request.Request, float], bytes]
 _ITEM_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 
 
@@ -166,7 +165,7 @@ def parse(raw: bytes) -> Fetched:
     return Fetched(count, tuple(items))
 
 
-class VietDienClient(RateLimitedSearchClient):
+class VietDienClient(PositionalSearchClient):
     """One-page search client with request spacing and a session cap."""
 
     _user_agent = AGENT
@@ -175,24 +174,6 @@ class VietDienClient(RateLimitedSearchClient):
     _transport_error = VietDienError
     _allowed_hosts = ("www.viet-dien.com",)
     _require_https = True
-
-    def __init__(
-        self,
-        transport: Transport | None = None,
-        min_interval: float = 1.0,
-        max_calls: int = 30,
-        timeout: float = 30.0,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self._init_session(
-            transport,
-            min_interval=min_interval,
-            max_calls=max_calls,
-            timeout=timeout,
-            clock=clock,
-            sleep=sleep,
-        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None

@@ -11,6 +11,14 @@ from cpe.itkc.query import QueryError, Term, parse
 _T = TypeVar("_T")
 
 
+# Codes a source raises after its answer arrived; any other one means it did not.
+_RECEIVED = {
+    "search_layout": "source_layout",
+    "search_result_layout": "source_layout",
+    "search_large": "source_large",
+}
+
+
 def single_term(
     request: dict[str, Any], source_error: str, forbidden: str = ""
 ) -> tuple[str, str | None]:
@@ -32,6 +40,11 @@ def single_term(
     if not isinstance(tree, Term) or tree.text != query:
         return "", source_error
     return query, None
+
+
+def undecoded(*texts: str) -> list[str]:
+    """The reason label for a row whose text lost characters while decoding."""
+    return ["undecoded_characters"] if any("\ufffd" in text for text in texts) else []
 
 
 def recorded_year(label: str) -> dict[str, Any] | None:
@@ -85,8 +98,10 @@ def run_single_term_search(
         code = str(exc)
         if error_map and code in error_map:
             error = error_map[code]
+        elif code == "search_query":
+            error = query_error
         else:
-            error = query_error if code == "search_query" else "source_failed"
+            error = _RECEIVED.get(code, "source_failed")
         return "", None, {"error": error}
     if checkpoint:
         checkpoint()

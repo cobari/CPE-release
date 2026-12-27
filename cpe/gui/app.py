@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import inspect
 import json
 import re
 import secrets
@@ -30,6 +29,7 @@ from typing import Any, Literal
 
 from cpe.application import library_service, review_service
 from cpe.application.library_service import LibraryService
+from cpe.diagnostics import log_failure
 from cpe.docusky.adapter import (
     BY_DATABASE,
     MAX_DATABASE_NAME_CHARS,
@@ -39,35 +39,42 @@ from cpe.docusky.adapter import (
 )
 from cpe.export import collation
 from cpe.export import snapshot as snapshot_export
-from cpe.export.deferred import DEFERRED_RECORD_TYPES
 from cpe.export.run_file import (
     ENGINE_VERSION,
     inputs_section,
     normalization_section,
     settings_section,
 )
-from cpe.gui import compare, review, review_backup
+from cpe.gui import compare, local_context, review, review_backup
 from cpe.gui import patterns as gui_patterns
 from cpe.gui.cand import search_cand as search_cand
 from cpe.gui.compare_worker import AlignmentWorkerError, ComparisonCancelled
 from cpe.gui.csid import search_csid as search_csid
+from cpe.gui.diary import search_diary as search_diary
+from cpe.gui.external import search_aksarchive as search_aksarchive
 from cpe.gui.external import search_engishiki as search_engishiki
+from cpe.gui.external import search_historydb as search_historydb
 from cpe.gui.external import search_jicheng as search_jicheng
 from cpe.gui.external import search_ships as search_ships
 from cpe.gui.fosizhi import search_fosizhi as search_fosizhi
+from cpe.gui.huidian import search_huidian as search_huidian
+from cpe.gui.jozen import search_jozen as search_jozen
+from cpe.gui.jurin import search_jurin as search_jurin
 from cpe.gui.kyudb import search_kyudb as search_kyudb
+from cpe.gui.local_context import (
+    DEFAULT_LOCAL_CONTEXT_RADIUS,
+    MAX_LOCAL_CONTEXT_RADIUS,
+)
 from cpe.gui.mokkanko import search_mokkanko as search_mokkanko
 from cpe.gui.nrich_epigraphy import search_nrich_epigraphy as search_nrich_epigraphy
 from cpe.gui.online import (
     itkc_plan,
-    merge_docusky_page_results,
+    merge_docusky_page,
     repeated_docusky_page,
     search_docusky,
 )
-from cpe.gui.online import search_aksarchive as search_aksarchive
 from cpe.gui.online import search_cbeta as search_cbeta
 from cpe.gui.online import search_cyberseodang as search_cyberseodang
-from cpe.gui.online import search_historydb as search_historydb
 from cpe.gui.online import search_ith as search_ith
 from cpe.gui.online import search_itkc as search_itkc
 from cpe.gui.online import search_nahf as search_nahf
@@ -77,6 +84,7 @@ from cpe.gui.online import search_sat as search_sat
 from cpe.gui.online import search_sillok as search_sillok
 from cpe.gui.online import search_vietdien as search_vietdien
 from cpe.gui.preferences import Preferences, config_dir
+from cpe.gui.regional import search_regional as search_regional
 from cpe.gui.result_snapshots import (
     PreparedSnapshot,
     ResultSnapshotStore,
@@ -87,12 +95,18 @@ from cpe.gui.ryuoki import search_ryuoki as search_ryuoki
 from cpe.gui.search_session import ItkcSearchSession
 from cpe.gui.service import (
     Library,
+    ResultsTooLargeError,
+    RowBudget,
     search_pair,
     search_words,
 )
+from cpe.gui.shinshu import search_shinshu as search_shinshu
+from cpe.gui.sinicacorp import search_sinicacorp as search_sinicacorp
+from cpe.gui.sinoryukyu import search_sinoryukyu as search_sinoryukyu
 from cpe.gui.sort_scope import SORTS
 from cpe.gui.thdl import search_thdl as search_thdl
 from cpe.gui.uigwe import search_uigwe as search_uigwe
+from cpe.gui.waks import search_waks as search_waks
 from cpe.gui.woodslip import search_woodslip as search_woodslip
 from cpe.gui.work_finder import work_finder_catalog
 from cpe.local.import_providers import OFFLINE_PROVIDERS
@@ -126,14 +140,18 @@ from cpe.sources import (
     docusky_catalog as shared_docusky_catalog,
 )
 from cpe.sources import (
-    historydb_catalog as shared_historydb_catalog,
-)
-from cpe.sources import (
     kyudb_catalog as shared_kyudb_catalog,
 )
 from cpe.sources import (
     nahf_catalog as shared_nahf_catalog,
 )
+from cpe.sources import (
+    ryuoki_catalog as shared_ryuoki_catalog,
+)
+from cpe.sources import (
+    sinicacorp_catalog as shared_sinicacorp_catalog,
+)
+from cpe.version import cpe_version
 
 
 def _unavailable_comparison_error(comparison: Mapping[str, Any]) -> dict[str, Any]:
@@ -166,8 +184,6 @@ MAX_PATTERN_PRESETS = 50
 MAX_PRESET_NAME_CHARS = 80
 MAX_PRESET_EXPR_CHARS = 2_000
 MAX_MARKER_CHARS = 8
-DEFAULT_LOCAL_CONTEXT_RADIUS = 1_200
-MAX_LOCAL_CONTEXT_RADIUS = 20_000
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
@@ -266,38 +282,6 @@ def _local_search_answer(
     return {**answer, "_export_provenance": provenance}
 
 
-def _continue_row_ids(
-    kept: Sequence[dict[str, Any]], added: Sequence[dict[str, Any]]
-) -> None:
-    """Renumber appended rows in place so every row ID in the snapshot is unique.
-
-    Each search call numbers its rows from r000001, so a later page arrives with
-    IDs the kept rows already use. ``select_row`` and the review fingerprint
-    resolve a row by this ID; a repeated ID would make them return the first
-    page's row instead. Kept rows keep their IDs because the displayed panel and
-    saved review candidates already refer to them. A canonical record carrying
-    the same ID is renumbered with its row so the export does not disagree with
-    the display.
-    """
-    used = {row.get("id") for row in kept}
-    number = len(kept)
-    for row in added:
-        old = row.get("id")
-        number += 1
-        while f"r{number:06d}" in used:
-            number += 1
-        new = f"r{number:06d}"
-        used.add(new)
-        row["id"] = new
-        record = row.get("record")
-        if isinstance(record, dict) and record.get("result_id") == old:
-            record["result_id"] = new
-        elif isinstance(record, DEFERRED_RECORD_TYPES) and (
-            record.current_result_id() == old
-        ):
-            row["record"] = record.with_result_id(new)
-
-
 @dataclass(frozen=True)
 class _VariantDraft:
     token: str
@@ -342,7 +326,7 @@ class Api:
         # Only _begin_comparison and _end_comparison replace it.
         self._compare_lock = threading.Lock()
         self._compare_cancel: threading.Event | None = None
-        self._compare_cache: dict[str, tuple[tuple[Any, ...], Any]] = {}
+        self._compare_cache: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {}
         self._compare_review_revision = 0
         self._export_lock = threading.Lock()
         self._export_tokens: OrderedDict[str, dict[str, Any]] = OrderedDict()
@@ -485,6 +469,8 @@ class Api:
         # Downloads still run one at a time, as one shared request budget.
         with self._external_download_lock:
             try:
+                if not isinstance(provider, str):
+                    return {"error": "external_format"}
                 if provider == "rise":
                     from cpe.local.rise import preview as rise_preview
 
@@ -604,6 +590,12 @@ class Api:
                     "library": self._libraries.refresh_import(self._libraries.folder),
                 }
 
+    def close(self) -> None:
+        """Cancel running work and wait briefly, so that it removes its files."""
+        self.cancel_comparison()
+        self.close_external_jobs()
+        self._release_jobs.close()
+
     def close_external_jobs(self) -> None:
         """Reject new previews and cancel/join any active preview job."""
         with self._external_job_lock:
@@ -675,6 +667,10 @@ class Api:
                         return {"error": "external_stale"}
                 if not self._libraries.folder:
                     return {"error": "release_no_folder"}
+                if destination_error := self._libraries.destination_error(
+                    self._libraries.folder
+                ):
+                    return destination_error
                 try:
                     report = save_report(pending, Path(self._libraries.folder))
                     return {"report": str(report)}
@@ -727,14 +723,23 @@ class Api:
         if folder is None:
             with self._libraries.lock:
                 target_folder: str | Path = self._libraries.folder
+            if not target_folder:
+                return {"books": []}
+            if not library_service.is_path_input(target_folder):
+                return {"error": "bad_request"}
+            target = Path(target_folder)
+        elif folder == "":
+            return {"books": []}
+        elif isinstance(folder, Path):
+            if "\x00" in str(folder):
+                return {"error": "bad_request"}
+            target = folder
+        elif library_service.is_path_input(folder):
+            target = Path(folder)
         else:
-            target_folder = folder
+            return {"error": "bad_request"}
         try:
-            return (
-                {"books": history(Path(target_folder))}
-                if target_folder
-                else {"books": []}
-            )
+            return {"books": history(target)}
         except ExternalError as error:
             return {"error": error.code}
         except OSError:
@@ -832,17 +837,6 @@ class Api:
             for entry in DATASETS
         ]
 
-    def pick_folder(self) -> dict[str, Any]:
-        """Ask for a folder with the system dialog without opening it yet."""
-        if self._window is None:
-            return {"cancelled": True}
-        import webview
-
-        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
-        if not chosen:
-            return {"cancelled": True}
-        return {"folder": str(chosen[0])}
-
     def _import_dataset(
         self, pk: str, folder: str = "", control: Any = None
     ) -> dict[str, Any]:
@@ -855,7 +849,7 @@ class Api:
             if not folder:
                 with self._libraries.lock:
                     folder = self._libraries.folder
-            if not folder or not Path(folder).is_dir():
+            if not library_service.is_path_input(folder) or not Path(folder).is_dir():
                 return {"error": "release_no_folder"}
             if destination_error := self._libraries.destination_error(folder):
                 return destination_error
@@ -904,7 +898,7 @@ class Api:
 
             label = _safe_file_type_label(file_label, "Release files")
             chosen = self._window.create_file_dialog(
-                webview.FileDialog.OPEN, file_types=(f"{label} (*.zip;*.xml)",)
+                webview.FileDialog.OPEN, file_types=(f"{label} (*.zip;*.xml;*.csv)",)
             )
             if not chosen:
                 return {"cancelled": True}
@@ -969,7 +963,7 @@ class Api:
 
             label = _safe_file_type_label(file_label, "Release files")
             chosen = self._window.create_file_dialog(
-                webview.FileDialog.OPEN, file_types=(f"{label} (*.zip;*.xml)",)
+                webview.FileDialog.OPEN, file_types=(f"{label} (*.zip;*.xml;*.csv)",)
             )
             if not chosen:
                 return {"cancelled": True}
@@ -980,8 +974,12 @@ class Api:
     ) -> dict[str, Any]:
         with self._libraries.operation():
             folder = folder or self._libraries.folder
-            if not folder or not Path(folder).is_dir():
+            if not library_service.is_path_input(folder) or not Path(folder).is_dir():
                 return {"error": "release_no_folder"}
+            if not library_service.is_path_input(source):
+                if batch:
+                    return {"error": "batch_source_missing"}
+                return {"error": "release_unreadable"}
             if destination_error := self._libraries.destination_error(folder):
                 return destination_error
             return convert_release(
@@ -1031,11 +1029,11 @@ class Api:
             if (
                 not isinstance(paths, list)
                 or not paths
-                or not all(isinstance(path, str) and path for path in paths)
+                or not all(library_service.is_path_input(path) for path in paths)
             ):
                 return {"error": "word_unreadable"}
             folder = folder or self._libraries.folder
-            if not folder or not Path(folder).is_dir():
+            if not library_service.is_path_input(folder) or not Path(folder).is_dir():
                 return {"error": "release_no_folder"}
             if destination_error := self._libraries.destination_error(folder):
                 return destination_error
@@ -1100,8 +1098,10 @@ class Api:
             if not folder:
                 with self._libraries.lock:
                     folder = self._libraries.folder
-            if not folder:
+            if not library_service.is_path_input(folder) or not Path(folder).is_dir():
                 return {"error": "ctp_no_folder"}
+            if not isinstance(address, str) or "\x00" in address:
+                return {"error": "ctp_bad_url"}
             if destination_error := self._libraries.destination_error(folder):
                 return destination_error
             from cpe.ctp.adapter import CtpClient, CtpError, import_work
@@ -1143,7 +1143,7 @@ class Api:
     def set_title(self, text: str) -> None:
         """The page names the window in the chosen language."""
         if self._window is not None:
-            self._window.set_title(str(text))
+            self._window.set_title(f"{text} {cpe_version()}")
 
     def home_icon(self) -> str:
         """Send the image separately from WebView2's size-limited initial HTML."""
@@ -1221,9 +1221,6 @@ class Api:
     def sillok_client(self) -> Any:
         return self._online_client("sillok")
 
-    def historydb_client(self) -> Any:
-        return self._online_client("historydb")
-
     def ith_client(self) -> Any:
         return self._online_client("ith")
 
@@ -1233,6 +1230,14 @@ class Api:
     def kyudb_catalog(self) -> dict[str, Any]:
         """Expose the same static collection codes as MCP. The GUI localizes by ID."""
         return shared_kyudb_catalog(_catalog("en"))
+
+    def ryuoki_catalog(self) -> dict[str, Any]:
+        """Expose the same static Ryukyu archive collection codes as MCP."""
+        return shared_ryuoki_catalog(_catalog("en"))
+
+    def sinicacorp_catalog(self) -> dict[str, Any]:
+        """Expose the same static Sinica tagged corpora codes as MCP."""
+        return shared_sinicacorp_catalog(_catalog("en"))
 
     def nahf_catalog(self) -> dict[str, Any]:
         """Source-library collections for the NAHF selector; no provider request."""
@@ -1253,6 +1258,33 @@ class Api:
     def mokkanko_client(self) -> Any:
         return self._online_client("mokkanko")
 
+    def diary_client(self) -> Any:
+        return self._online_client("diary")
+
+    def regional_client(self) -> Any:
+        return self._online_client("regional")
+
+    def jozen_client(self) -> Any:
+        return self._online_client("jozen")
+
+    def jurin_client(self) -> Any:
+        return self._online_client("jurin")
+
+    def shinshu_client(self) -> Any:
+        return self._online_client("shinshu")
+
+    def sinoryukyu_client(self) -> Any:
+        return self._online_client("sinoryukyu")
+
+    def sinicacorp_client(self) -> Any:
+        return self._online_client("sinicacorp")
+
+    def waks_client(self) -> Any:
+        return self._online_client("waks")
+
+    def huidian_client(self) -> Any:
+        return self._online_client("huidian")
+
     def ryuoki_client(self) -> Any:
         return self._online_client("ryuoki")
 
@@ -1271,20 +1303,12 @@ class Api:
     def thdl_client(self) -> Any:
         return self._online_client("thdl")
 
-    def aksarchive_client(self) -> Any:
-        return self._online_client("aksarchive")
-
-    def historydb_catalog(self, site: Any) -> dict[str, Any]:
-        """Era database items for the integrated-search item selector."""
-        if not isinstance(site, str):
-            return {"error": "historydb_site"}
-        return shared_historydb_catalog(self.historydb_client(), site)
-
     def docusky_catalog(self) -> dict[str, Any]:
         """The public DocuSky database list the window offers as profile choices."""
         try:
             return shared_docusky_catalog(self.docusky_client())
         except Exception:
+            log_failure("docusky_catalog")
             return {"error": "source_internal"}
 
     def docusky_reviewed(self) -> list[str]:
@@ -1298,6 +1322,7 @@ class Api:
         except InterruptedError:
             return {"error": "search_cancelled"}
         except Exception:
+            log_failure("start_itkc_search")
             return {"error": "source_internal"}
 
     def _start_itkc_search(self, request: Any) -> dict[str, Any]:
@@ -1359,6 +1384,7 @@ class Api:
         except InterruptedError:
             return {"error": "search_cancelled"}
         except Exception:
+            log_failure("advance_itkc_search")
             return {"error": "source_internal"}
 
     def itkc_search_page(
@@ -1379,6 +1405,7 @@ class Api:
                 return {"error": "bad_request"}
             return session.page(revision, group, start, sort)
         except Exception:
+            log_failure("itkc_search_page")
             return {"error": "source_internal"}
 
     def docusky_page(self, request: Any) -> dict[str, Any]:
@@ -1474,6 +1501,7 @@ class Api:
         except InterruptedError:
             return {"error": "search_cancelled"}
         except Exception:
+            log_failure("checkpoint")
             return {"error": "source_internal"}
 
     def apply_docusky_page(
@@ -1521,47 +1549,9 @@ class Api:
         ):
             return {"error": "bad_request"}
         try:
-            merged = merge_docusky_page_results(existing, staged_answer)
+            merged = merge_docusky_page(existing, staged_answer)
         except ValueError:
             return {"error": "page_repeated"}
-
-        existing_rows = merged.pop("rows", [])
-        seen = {
-            str(item)
-            for item in (existing.get("continuation") or {}).get("identities") or []
-        }
-        added_by_group = {
-            group: [
-                copy.deepcopy(row)
-                for row in staged_answer.get(group) or []
-                if isinstance(row, dict)
-                and (not seen or str(row.get("text_id", "")) not in seen)
-            ]
-            for group in ("likely", "less")
-        }
-        _continue_row_ids(
-            [row for row in existing_rows if isinstance(row, dict)],
-            added_by_group["likely"] + added_by_group["less"],
-        )
-        for group in ("likely", "less"):
-            prev = [
-                {k: v for k, v in row.items() if k != "group"}
-                for row in existing_rows
-                if isinstance(row, dict) and row.get("group") == group
-            ]
-            merged[group] = prev + added_by_group[group]
-        merged["counts"] = {
-            "likely": len(merged["likely"]),
-            "less": len(merged["less"]),
-            "total": len(merged["likely"]) + len(merged["less"]),
-        }
-        cont = merged["continuation"]
-        source_info = dict(merged.get("source") or {})
-        source_info["total"] = cont["total"]
-        source_info["records"] = cont["records"]
-        source_info["accepted"] = cont["accepted"]
-        source_info["excluded"] = cont["excluded"]
-        merged["source"] = source_info
 
         try:
             prepared = self._result_snapshots.prepare(
@@ -1624,6 +1614,7 @@ class Api:
         except InterruptedError:
             return {"error": "search_cancelled"}
         except Exception:
+            log_failure("search")
             # The bridge must return an explicit failure instead of letting an
             # adapter exception masquerade as a disconnected desktop bridge.
             return {"error": "source_internal"}
@@ -1642,7 +1633,10 @@ class Api:
                 raise InterruptedError("superseded search")
 
         checkpoint()
-        answer = self._dispatch_search(request, checkpoint)
+        try:
+            answer = self._dispatch_search(request, checkpoint)
+        except ResultsTooLargeError:
+            answer = {"error": "storage_limit"}
         checkpoint()
         if isinstance(answer, dict) and "error" not in answer:
             return self._store_panel_snapshot(request, answer, generation, paged=paged)
@@ -1735,13 +1729,10 @@ class Api:
                     "path": self._libraries.paths.get(source, ""),
                 }
         self._record_submission(request, source, library.settings, library)
+        budget = RowBudget(self._result_snapshots.max_bytes)
         if is_pattern:
             token = request.get("pattern_token", "")
             expression = request.get("expression", "")
-            pattern_params = inspect.signature(gui_patterns.search).parameters
-            pattern_extra: dict[str, Any] = (
-                {"defer_records": True} if "defer_records" in pattern_params else {}
-            )
             if token:
                 if not isinstance(token, str):
                     return {"error": "bad_request"}
@@ -1760,7 +1751,8 @@ class Api:
                         pattern_content=entry["content"],
                         checkpoint=checkpoint,
                         inline_id="gui-pattern",
-                        **pattern_extra,
+                        defer_records=True,
+                        budget=budget,
                     ),
                     entry["content"],
                 )
@@ -1773,35 +1765,34 @@ class Api:
                     expression=expression,
                     checkpoint=checkpoint,
                     inline_id="gui-pattern",
-                    **pattern_extra,
+                    defer_records=True,
+                    budget=budget,
                 ),
             )
         if request.get("mode") == "pair":
-            pair_params = inspect.signature(search_pair).parameters
-            pair_kwargs: dict[str, Any] = {"checkpoint": checkpoint}
-            if "include_records" in pair_params:
-                pair_kwargs["include_records"] = True
-            if "defer_records" in pair_params:
-                pair_kwargs["defer_records"] = True
             return _local_search_answer(
                 library,
                 search_pair(
                     library,
                     str(request.get("first", "")),
                     str(request.get("second", "")),
-                    **pair_kwargs,
+                    checkpoint=checkpoint,
+                    include_records=True,
+                    defer_records=True,
+                    budget=budget,
                 ),
             )
         if request.get("mode") == "words":
-            words_params = inspect.signature(search_words).parameters
-            words_kwargs: dict[str, Any] = {"checkpoint": checkpoint}
-            if "include_records" in words_params:
-                words_kwargs["include_records"] = True
-            if "defer_records" in words_params:
-                words_kwargs["defer_records"] = True
             return _local_search_answer(
                 library,
-                search_words(library, str(request.get("query", "")), **words_kwargs),
+                search_words(
+                    library,
+                    str(request.get("query", "")),
+                    checkpoint=checkpoint,
+                    include_records=True,
+                    defer_records=True,
+                    budget=budget,
+                ),
             )
         return {"error": "bad_request"}
 
@@ -1813,14 +1804,22 @@ class Api:
     def _review(self) -> review.ReviewStore:
         return review.ReviewStore(self._preferences.path.with_name("review.sqlite3"))
 
+    def _review_failure(self, error: Exception) -> dict[str, Any]:
+        if review.is_damaged_error(error):
+            return {"error": "review_damaged", "path": str(self._review.path)}
+        return {"error": "review_storage"}
+
     def review_items(self) -> dict[str, Any]:
         try:
             return {
-                "candidates": self._review.items("candidate"),
+                "candidates": [
+                    review.project_candidate(item)
+                    for item in self._review.items("candidate")
+                ],
                 "searches": self._review.items("search"),
             }
-        except (OSError, sqlite3.Error, ValueError):
-            return {"error": "review_storage"}
+        except (OSError, sqlite3.Error, ValueError) as error:
+            return self._review_failure(error)
 
     def review_page(
         self,
@@ -1866,8 +1865,8 @@ class Api:
             return self._review.notebook_page(
                 offset, limit, source_filter, status_filter, has_note, query_filter
             )
-        except (OSError, sqlite3.Error, ValueError):
-            return {"error": "review_storage"}
+        except (OSError, sqlite3.Error, ValueError) as error:
+            return self._review_failure(error)
 
     def review_candidate_details(self, ids: Any) -> dict[str, Any]:
         if (
@@ -1878,10 +1877,14 @@ class Api:
             return {"error": "bad_request"}
         try:
             entries = self._review.items("candidate", ids)
-        except (OSError, sqlite3.Error, ValueError):
-            return {"error": "review_storage"}
+        except (OSError, sqlite3.Error, ValueError) as error:
+            return self._review_failure(error)
         by_id = {entry["id"]: entry for entry in entries}
-        return {"candidates": [by_id[id_] for id_ in ids if id_ in by_id]}
+        return {
+            "candidates": [
+                review.project_candidate(by_id[id_]) for id_ in ids if id_ in by_id
+            ]
+        }
 
     def _active_compare_variant_table(self) -> VariantTable | None:
         with self._compare_variant_lock:
@@ -1945,138 +1948,100 @@ class Api:
             self._compare_review_revision += 1
             self._compare_cache.pop("candidates", None)
 
-    def _cached_comparison(self, mode: str, key: tuple[Any, ...]) -> Any:
-        with self._compare_lock:
-            entry = self._compare_cache.get(mode)
-            if entry is not None and entry[0] == key:
-                return entry[1]
-        return None
-
-    def _store_comparison(
+    def _compare_witnesses(
         self,
-        mode: str,
-        key: tuple[Any, ...],
-        value: Any,
+        mode: Literal["candidates", "pasted"],
+        values: Any,
+        options: Any,
         *,
-        expected_revision: int | None = None,
-    ) -> None:
-        with self._compare_lock:
-            if (
-                expected_revision is not None
-                and self._compare_review_revision != expected_revision
-            ):
-                return
-            self._compare_cache[mode] = (key, value)
-
-    def compare_review_candidates(
-        self, ids: Any, options: Any = None
+        reuse: bool = False,
     ) -> dict[str, Any]:
+        """Validate and align the witnesses shown in the dialog or used for export."""
         if (
-            not isinstance(ids, list)
+            not isinstance(values, list)
             or not compare.MIN_COMPARE_CANDIDATES
-            <= len(ids)
+            <= len(values)
             <= compare.MAX_COMPARE_CANDIDATES
-            or not all(isinstance(id_, str) and id_ for id_ in ids)
-            or len(set(ids)) != len(ids)
+            or not all(isinstance(value, str) for value in values)
+            or not values[0]
             or (options is not None and not isinstance(options, dict))
         ):
             return {"error": "bad_request"}
-        ignore_punctuation = (
-            bool(options.get("ignore_punctuation", False))
-            if isinstance(options, dict)
-            else False
-        )
-        group_variants = (
-            bool(options.get("group_variants", False))
-            if isinstance(options, dict)
-            else False
-        )
-        with self._compare_lock:
-            review_revision = self._compare_review_revision
-        try:
-            entries = self._review.items("candidate", ids)
-        except (OSError, sqlite3.Error, ValueError):
-            return {"error": "review_storage"}
-        by_id = {entry["id"]: entry for entry in entries}
-        ordered = [by_id[id_] for id_ in ids if id_ in by_id]
-        if len(ordered) != len(ids):
-            return {"candidates": ordered, "comparison": None}
+        saved = mode == "candidates"
+        if saved and (not all(values) or len(set(values)) != len(values)):
+            return {"error": "bad_request"}
+        opts = options or {}
+        ignore_punctuation = bool(opts.get("ignore_punctuation", False))
+        group_variants = bool(opts.get("group_variants", False))
         variants = self._active_compare_variant_table()
-        try:
-            comparison = self._run_comparison(
-                lambda cancel: compare.compare_candidates_many(
+        with self._compare_lock:
+            revision = self._compare_review_revision if saved else None
+            key = (
+                tuple(values),
+                ignore_punctuation,
+                group_variants,
+                variants,
+                revision,
+            )
+            cached = self._compare_cache.get(mode) if reuse else None
+            if cached is not None and cached[0] == key:
+                return cached[1].copy()
+
+        ordered: list[dict[str, Any]] = []
+        if saved:
+            try:
+                entries = self._review.items("candidate", values)
+            except (OSError, sqlite3.Error, ValueError) as error:
+                return self._review_failure(error)
+            by_id = {item["id"]: item for item in entries}
+            ordered = [
+                review.project_candidate(by_id[id_]) for id_ in values if id_ in by_id
+            ]
+            if len(ordered) != len(values):
+                return {"candidates": ordered, "comparison": None}
+
+        def compute(cancel: threading.Event) -> dict[str, Any]:
+            if saved:
+                return compare.compare_candidates_many(
                     ordered,
                     ignore_punctuation=ignore_punctuation,
                     variants=variants,
                     group_variants=group_variants,
                     cancel=cancel,
                 )
+            return compare.compare_texts_against_base(
+                values[0],
+                values[1:],
+                ignore_punctuation=ignore_punctuation,
+                variants=variants,
+                group_variants=group_variants,
+                cancel=cancel,
             )
+
+        try:
+            comparison = self._run_comparison(compute)
         except AlignmentWorkerError:
             return {"error": "paste_compare_failed"}
         if comparison is None:
             return {"cancelled": True}
+        result: dict[str, Any] = {"comparison": comparison}
+        if saved:
+            result["candidates"] = ordered
         if comparison.get("available"):
-            cache_key = (
-                tuple(ids),
-                ignore_punctuation,
-                group_variants,
-                variants,
-                review_revision,
-            )
-            self._store_comparison(
-                "candidates",
-                cache_key,
-                (ordered, comparison),
-                expected_revision=review_revision,
-            )
-        return {"candidates": ordered, "comparison": comparison}
+            with self._compare_lock:
+                # A notebook edit during alignment invalidates the saved metadata.
+                if not saved or revision == self._compare_review_revision:
+                    self._compare_cache[mode] = (key, result.copy())
+        return result
+
+    def compare_review_candidates(
+        self, ids: Any, options: Any = None
+    ) -> dict[str, Any]:
+        return self._compare_witnesses("candidates", ids, options)
 
     def compare_pasted_texts(self, texts: Any, options: Any = None) -> dict[str, Any]:
-        """Compare 2 to 4 pasted strings against texts[0]; nothing is stored.
-
-        The strings are compared verbatim: no local markup is stripped, because
-        pasted text is not a saved segment and a marker character in it is part
-        of what the reader wants compared.
-        """
-        if (
-            not isinstance(texts, list)
-            or not compare.MIN_COMPARE_CANDIDATES
-            <= len(texts)
-            <= compare.MAX_COMPARE_CANDIDATES
-            or not all(isinstance(text, str) for text in texts)
-            or not texts[0]
-            or (options is not None and not isinstance(options, dict))
-        ):
-            return {"error": "bad_request"}
-        opts = options if isinstance(options, dict) else {}
-        ignore_punctuation = bool(opts.get("ignore_punctuation", False))
-        group_variants = bool(opts.get("group_variants", False))
-        variants = self._active_compare_variant_table()
-        try:
-            comparison = self._run_comparison(
-                lambda cancel: compare.compare_texts_against_base(
-                    texts[0],
-                    texts[1:],
-                    ignore_punctuation=ignore_punctuation,
-                    variants=variants,
-                    group_variants=group_variants,
-                    cancel=cancel,
-                )
-            )
-        except AlignmentWorkerError:
-            return {"error": "paste_compare_failed"}
-        if comparison is None:
-            return {"cancelled": True}
-        if comparison.get("available"):
-            cache_key = (
-                tuple(texts),
-                ignore_punctuation,
-                group_variants,
-                variants,
-            )
-            self._store_comparison("pasted", cache_key, comparison)
-        return {"comparison": comparison}
+        """Compare pasted strings verbatim, keeping marker characters as text."""
+        return self._compare_witnesses("pasted", texts, options)
 
     def _load_compare_variant_table(self, path_str: str) -> dict[str, Any]:
         path = Path(path_str)
@@ -2165,14 +2130,24 @@ class Api:
                     snapshot, row, local=snapshot["source_id"] in LOCAL_SOURCES
                 ),
             )
-        except (OSError, sqlite3.Error, ValueError):
-            return {"error": "review_storage"}
+        except (OSError, sqlite3.Error, ValueError) as error:
+            return self._review_failure(error)
         self._bump_compare_review_revision()
         return {"id": id_}
 
     def update_review_candidate(
-        self, id_: Any, status: Any, note: Any
+        self, id_: Any, status: Any, note: Any, shown: Any = None
     ) -> dict[str, Any]:
+        """Save a note and status; ``shown`` holds the values the page showed."""
+        expected = None
+        if shown is not None:
+            if (
+                not isinstance(shown, dict)
+                or not isinstance(shown.get("status"), str)
+                or not isinstance(shown.get("note"), str)
+            ):
+                return {"error": "bad_request"}
+            expected = (shown["status"], shown["note"])
         if (
             not isinstance(id_, str)
             or status not in review.STATUSES
@@ -2181,12 +2156,27 @@ class Api:
         ):
             return {"error": "bad_request"}
         try:
-            if self._review.update(id_, status, note):
+            if self._review.update(id_, status, note, expected):
                 self._bump_compare_review_revision()
                 return {"id": id_}
-        except (OSError, sqlite3.Error, ValueError):
-            return {"error": "review_storage"}
+        except review.ReviewConflict as conflict:
+            return {"conflict": {"status": conflict.status, "note": conflict.note}}
+        except (OSError, sqlite3.Error, ValueError) as error:
+            return self._review_failure(error)
         return {"error": "review_unavailable"}
+
+    def set_unsaved_notes(self, unsaved: Any) -> bool:
+        """Ask before the window closes while the page holds unsaved notes."""
+        if self._window is None:
+            return False
+        self._window.confirm_close = unsaved is True
+        return True
+
+    def _prepare_close(self) -> None:
+        # pywebview asks its question right after this handler returns.
+        self._window.localization["global.quitConfirmation"] = _catalog(
+            self.saved_language() or "en"
+        )["review.quit_unsaved"]
 
     def remove_review_item(self, id_: Any) -> dict[str, Any]:
         if not isinstance(id_, str):
@@ -2195,8 +2185,8 @@ class Api:
             if self._review.remove(id_):
                 self._bump_compare_review_revision()
                 return {"id": id_}
-        except (OSError, sqlite3.Error, ValueError):
-            return {"error": "review_storage"}
+        except (OSError, sqlite3.Error, ValueError) as error:
+            return self._review_failure(error)
         return {"error": "review_unavailable"}
 
     def save_review_search(self, draft: Any) -> dict[str, Any]:
@@ -2230,8 +2220,8 @@ class Api:
             payload = setup.payload(draft, pattern)
             id_ = review.fingerprint(payload)
             self._review.put(id_, "search", payload)
-        except (OSError, sqlite3.Error, ValueError):
-            return {"error": "review_storage"}
+        except (OSError, sqlite3.Error, ValueError) as error:
+            return self._review_failure(error)
         return {"id": id_}
 
     def restore_review_search(
@@ -2245,8 +2235,8 @@ class Api:
             return {"error": "bad_request"}
         try:
             entries = self._review.items("search", [id_])
-        except (OSError, sqlite3.Error, ValueError):
-            return {"error": "review_storage"}
+        except (OSError, sqlite3.Error, ValueError) as error:
+            return self._review_failure(error)
         if not entries:
             return {"error": "review_unavailable"}
         saved = entries[0]
@@ -2340,6 +2330,8 @@ class Api:
 
     def clear_pattern_file(self, token: str = "") -> bool:
         """Forget a cached pattern file token when the user clears it."""
+        if not isinstance(token, str):
+            return False
         with self._pattern_lock:
             if token:
                 return self._pattern_tokens.pop(token, None) is not None
@@ -2531,6 +2523,9 @@ class Api:
         seen_raw_paths: set[str] = set()
         seen_parents: set[Path] = set()
         for inputs in inputs_sources:
+            if isinstance(inputs, SharedInputs):
+                protected.extend(inputs.unique_paths)
+                continue
             if not isinstance(inputs, (list, tuple)):
                 continue
             for entry in inputs:
@@ -2600,9 +2595,7 @@ class Api:
         for lib in libraries:
             # A bundle with many records shares one file path; deduplicate before
             # adding manifest paths so collision checks scale with files, not rows.
-            for source_path in dict.fromkeys(
-                Path(text.local.path) for text in lib.texts
-            ):
+            for source_path in lib.unique_source_paths:
                 protected.append(source_path)
                 protected.append(manifest_path(source_path))
             variants_path = getattr(lib.settings.normalization, "variants_path", None)
@@ -2731,32 +2724,13 @@ class Api:
                 return {"error": "export_empty"}
             try:
                 items = self._review.items("candidate", ids)
-            except (OSError, sqlite3.Error, ValueError):
-                return {"error": "review_storage"}
+            except (OSError, sqlite3.Error, ValueError) as failure:
+                return self._review_failure(failure)
             if len(items) != len(set(ids)):
                 return {"error": "review_unavailable"}
             pinned: list[str] = []
             specs = [
-                {
-                    "kind": "review",
-                    "snapshot": {
-                        "source_id": item["source_id"],
-                        "snapshot_id": item["snapshot_id"],
-                        "query": item["query"],
-                        **item["provenance"],
-                        "rows": [
-                            {
-                                **item["result"],
-                                "review": {
-                                    "id": item["id"],
-                                    "status": item["status"],
-                                    "note": item["note"],
-                                    "reference_only": item["reference_only"],
-                                },
-                            }
-                        ],
-                    },
-                }
+                {"kind": "review", "snapshot": review.candidate_export_panel(item)}
                 for item in items
             ]
             error = ""
@@ -2766,16 +2740,27 @@ class Api:
             )
         if error:
             return {"error": error}
+        return self._prepare_export(
+            "cpe-results",
+            file_label,
+            {"format": fmt, "sort": sort, "pinned_ids": pinned, "specs": specs},
+        )
+
+    def _prepare_export(
+        self, stem: str, file_label: str, entry: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Keep the prepared inputs alive from the Save dialog to token consumption."""
         committed = False
         try:
             if self._window is None:
                 return {"cancelled": True}
             import webview
 
+            fmt = entry["format"]
             label = _safe_file_type_label(file_label, fmt.upper())
             chosen = self._window.create_file_dialog(
                 webview.FileDialog.SAVE,
-                save_filename=f"cpe-results.{fmt}",
+                save_filename=f"{stem}.{fmt}",
                 file_types=(f"{label} (*.{fmt})",),
             )
             if not chosen:
@@ -2786,35 +2771,26 @@ class Api:
             target = Path(str(raw_path))
             if target.suffix.lower() != f".{fmt}":
                 target = Path(f"{target}.{fmt}")
-            token = secrets.token_urlsafe(18)
-            entry = {
-                "target": target,
-                "format": fmt,
-                "sort": sort,
-                "pinned_ids": pinned,
-                "specs": specs,
-            }
-            with self._export_lock:
-                while len(self._export_tokens) >= MAX_EXPORT_TOKENS:
-                    _, evicted = self._export_tokens.popitem(last=False)
-                    self._discard_export_entry(evicted)
-                self._export_tokens[token] = entry
-                committed = True
+            entry["target"] = target
+            token = self._store_export_token(entry)
+            committed = True
             return {"token": token, "path": str(target)}
         finally:
-            # Release pins on cancellation or any exception before token ownership
-            # is recorded, otherwise the retired snapshot stays pinned forever.
             if not committed:
-                self._unpin_panels(pinned)
+                self._discard_export_entry(entry)
 
     def cancel_export(self, token: str = "", overwrite_token: str = "") -> bool:
         """Release pinned snapshots for an abandoned export preparation."""
         removed = False
         with self._export_lock:
-            if token and token in self._export_tokens:
+            if isinstance(token, str) and token and token in self._export_tokens:
                 self._discard_export_entry(self._export_tokens.pop(token))
                 removed = True
-            if overwrite_token and overwrite_token in self._export_overwrite_tokens:
+            if (
+                isinstance(overwrite_token, str)
+                and overwrite_token
+                and overwrite_token in self._export_overwrite_tokens
+            ):
                 self._discard_export_entry(
                     self._export_overwrite_tokens.pop(overwrite_token)
                 )
@@ -2825,102 +2801,49 @@ class Api:
         self, token: Any = "", overwrite_token: Any = ""
     ) -> dict[str, Any]:
         """Write a previously prepared export token to its chosen target and sidecar."""
-        from cpe.export.safe import check_input_collisions
+        return self._finish_export(
+            token, overwrite_token, "snapshot", self._write_results
+        )
 
-        force = False
-        with self._export_lock:
-            if isinstance(overwrite_token, str) and overwrite_token:
-                store = self._export_overwrite_tokens
-                key = overwrite_token
-                force = True
-            elif isinstance(token, str) and token:
-                store = self._export_tokens
-                key = token
-            else:
-                return {"error": "bad_request"}
-            entry = store.get(key)
-            if entry is None:
-                return {"error": "export_token_missing"}
-            if entry.get("kind", "snapshot") != "snapshot":
-                return {"error": "bad_request"}
-            store.pop(key, None)
+    def _write_results(self, entry: dict[str, Any], force: bool) -> dict[str, Any]:
+        from cpe.export.safe import check_input_collisions
 
         target: Path = entry["target"]
         raw_fmt = entry["format"]
         sort: str = entry["sort"]
-        pinned: list[str] = entry["pinned_ids"]
-        specs: list[dict[str, Any]] = entry["specs"]
-        keep_pinned = False
-        try:
-            if raw_fmt not in ("csv", "jsonl"):
-                return {"error": "bad_request"}
-            fmt: Literal["csv", "jsonl"] = "jsonl" if raw_fmt == "jsonl" else "csv"
-            panel_snapshots: list[dict[str, Any]] = []
-            for spec in specs:
-                if spec["kind"] in ("review", "itkc"):
-                    panel_snapshots.append(spec["snapshot"])
-                else:
-                    panel_sort = spec.get("sort", sort)
-                    snap = self._result_snapshots.export_view(
-                        spec["snapshot_id"], panel_sort
-                    )
-                    if "error" in snap:
-                        if snap["error"] == "bad_sort":
-                            return {"error": "bad_sort"}
-                        return {"error": "snapshot_not_found"}
-                    panel_snapshots.append(snap)
-
-            paths = snapshot_export.output_paths(target, profile="gui", format=fmt)
-            protected = self._protected_paths(panel_snapshots)
-            try:
-                check_input_collisions(paths, protected)
-            except OSError:
-                return {"error": "export_collision"}
-
-            combined = {"sort": sort, "panels": panel_snapshots}
-            try:
-                written = snapshot_export.write(
-                    combined,
-                    target,
-                    profile="gui",
-                    format=fmt,
-                    force=force,
-                    protected=protected,
+        if raw_fmt not in ("csv", "jsonl"):
+            return {"error": "bad_request"}
+        fmt: Literal["csv", "jsonl"] = "jsonl" if raw_fmt == "jsonl" else "csv"
+        panel_snapshots: list[dict[str, Any]] = []
+        for spec in entry["specs"]:
+            if spec["kind"] in ("review", "itkc"):
+                panel_snapshots.append(spec["snapshot"])
+            else:
+                panel_sort = spec.get("sort", sort)
+                snap = self._result_snapshots.export_stream(
+                    spec["snapshot_id"], panel_sort
                 )
-            except FileExistsError:
-                if force:
-                    return {"error": "export_failed"}
-                next_overwrite = secrets.token_urlsafe(18)
-                with self._export_lock:
-                    while len(self._export_overwrite_tokens) >= MAX_EXPORT_TOKENS:
-                        _, evicted = self._export_overwrite_tokens.popitem(last=False)
-                        self._discard_export_entry(evicted)
-                    self._export_overwrite_tokens[next_overwrite] = entry
-                keep_pinned = True
-                return {
-                    "error": "export_exists",
-                    "path": str(target),
-                    "overwrite_token": next_overwrite,
-                }
-            except IsADirectoryError:
-                return {"error": "export_path_invalid"}
-            except ValueError:
-                return {"error": "export_failed"}
-            except OSError as exc:
-                detail = str(exc)
-                if "overlaps an input file" in detail:
-                    return {"error": "export_collision"}
-                if "directory link" in detail or "parent reference" in detail:
-                    return {"error": "export_path_invalid"}
-                return {"error": "export_failed"}
-            return {
-                **written,
-                "path": str(target),
-                "panels": len(panel_snapshots),
-            }
-        finally:
-            if not keep_pinned:
-                self._unpin_panels(pinned)
+                if "error" in snap:
+                    if snap["error"] == "bad_sort":
+                        return {"error": "bad_sort"}
+                    return {"error": "snapshot_not_found"}
+                panel_snapshots.append(snap)
+
+        paths = snapshot_export.output_paths(target, profile="gui", format=fmt)
+        protected = self._protected_paths(panel_snapshots)
+        try:
+            check_input_collisions(paths, protected)
+        except OSError:
+            return {"error": "export_collision"}
+        written = snapshot_export.write(
+            {"sort": sort, "panels": panel_snapshots},
+            target,
+            profile="gui",
+            format=fmt,
+            force=force,
+            protected=protected,
+        )
+        return {**written, "panels": len(panel_snapshots)}
 
     def pick_collation_export_path(
         self, request: Any = None, file_label: str = ""
@@ -2932,151 +2855,37 @@ class Api:
         mode = request.get("mode", "")
         if fmt not in ("md", "csv") or mode not in ("candidates", "pasted"):
             return {"error": "bad_request"}
-        options = request.get("options")
-        if options is not None and not isinstance(options, dict):
-            return {"error": "bad_request"}
-        ignore_punctuation = (
-            bool(options.get("ignore_punctuation", False))
-            if isinstance(options, dict)
-            else False
+        values = request.get("ids" if mode == "candidates" else "texts", [])
+        result = self._compare_witnesses(
+            mode, values, request.get("options"), reuse=True
         )
-        group_variants = (
-            bool(options.get("group_variants", False))
-            if isinstance(options, dict)
-            else False
-        )
-        variants = self._active_compare_variant_table()
-
+        if "comparison" not in result:
+            return result
+        comparison = result["comparison"]
+        if comparison is None:
+            return {"error": "review_unavailable"}
+        if not comparison.get("available"):
+            return _unavailable_comparison_error(comparison)
         if mode == "candidates":
-            ids = request.get("ids")
-            if (
-                not isinstance(ids, list)
-                or not compare.MIN_COMPARE_CANDIDATES
-                <= len(ids)
-                <= compare.MAX_COMPARE_CANDIDATES
-                or not all(isinstance(id_, str) and id_ for id_ in ids)
-                or len(set(ids)) != len(ids)
-            ):
-                return {"error": "bad_request"}
-            with self._compare_lock:
-                review_revision = self._compare_review_revision
-            cache_key = (
-                tuple(ids),
-                ignore_punctuation,
-                group_variants,
-                variants,
-                review_revision,
+            witnesses = collation.witnesses_from_candidates(
+                result["candidates"], comparison
             )
-            cached = self._cached_comparison("candidates", cache_key)
-            if cached is not None:
-                ordered, comparison = cached
-            else:
-                try:
-                    entries = self._review.items("candidate", ids)
-                except (OSError, sqlite3.Error, ValueError):
-                    return {"error": "review_storage"}
-                by_id = {entry["id"]: entry for entry in entries}
-                ordered = [by_id[id_] for id_ in ids if id_ in by_id]
-                if len(ordered) != len(ids):
-                    return {"error": "review_unavailable"}
-                try:
-                    comparison = self._run_comparison(
-                        lambda cancel: compare.compare_candidates_many(
-                            ordered,
-                            ignore_punctuation=ignore_punctuation,
-                            variants=variants,
-                            group_variants=group_variants,
-                            cancel=cancel,
-                        )
-                    )
-                except AlignmentWorkerError:
-                    return {"error": "paste_compare_failed"}
-                if comparison is None:
-                    return {"cancelled": True}
-                if not comparison.get("available"):
-                    return _unavailable_comparison_error(comparison)
-                self._store_comparison(
-                    "candidates",
-                    cache_key,
-                    (ordered, comparison),
-                    expected_revision=review_revision,
-                )
-            witnesses = collation.witnesses_from_candidates(ordered, comparison)
         else:
-            texts = request.get("texts")
-            if (
-                not isinstance(texts, list)
-                or not compare.MIN_COMPARE_CANDIDATES
-                <= len(texts)
-                <= compare.MAX_COMPARE_CANDIDATES
-                or not all(isinstance(text, str) for text in texts)
-                or not texts[0]
-            ):
-                return {"error": "bad_request"}
-            pasted_key: tuple[Any, ...] = (
-                tuple(texts),
-                ignore_punctuation,
-                group_variants,
-                variants,
+            witnesses = collation.witnesses_from_pasted(
+                values, comparison, request.get("origins")
             )
-            cached = self._cached_comparison("pasted", pasted_key)
-            if cached is not None:
-                comparison = cached
-            else:
-                try:
-                    comparison = self._run_comparison(
-                        lambda cancel: compare.compare_texts_against_base(
-                            texts[0],
-                            texts[1:],
-                            ignore_punctuation=ignore_punctuation,
-                            variants=variants,
-                            group_variants=group_variants,
-                            cancel=cancel,
-                        )
-                    )
-                except AlignmentWorkerError:
-                    return {"error": "paste_compare_failed"}
-                if comparison is None:
-                    return {"cancelled": True}
-                if not comparison.get("available"):
-                    return _unavailable_comparison_error(comparison)
-                self._store_comparison("pasted", pasted_key, comparison)
-            witnesses = collation.witnesses_from_pasted(texts, comparison)
 
-        if self._window is None:
-            return {"cancelled": True}
-        import webview
-
-        label = _safe_file_type_label(file_label, fmt.upper())
-        chosen = self._window.create_file_dialog(
-            webview.FileDialog.SAVE,
-            save_filename=f"cpe-collation.{fmt}",
-            file_types=(f"{label} (*.{fmt})",),
+        return self._prepare_export(
+            "cpe-collation",
+            file_label,
+            {
+                "kind": "collation",
+                "format": fmt,
+                "mode": mode,
+                "witnesses": witnesses,
+                "comparison": comparison,
+            },
         )
-        if not chosen:
-            return {"cancelled": True}
-        raw_path = chosen[0] if isinstance(chosen, (list, tuple)) else chosen
-        if not raw_path:
-            return {"cancelled": True}
-        target = Path(str(raw_path))
-        if target.suffix.lower() != f".{fmt}":
-            target = Path(f"{target}.{fmt}")
-        token = secrets.token_urlsafe(18)
-        entry = {
-            "kind": "collation",
-            "target": target,
-            "format": fmt,
-            "mode": mode,
-            "witnesses": witnesses,
-            "comparison": comparison,
-            "pinned_ids": [],
-        }
-        with self._export_lock:
-            while len(self._export_tokens) >= MAX_EXPORT_TOKENS:
-                _, evicted = self._export_tokens.popitem(last=False)
-                self._discard_export_entry(evicted)
-            self._export_tokens[token] = entry
-        return {"token": token, "path": str(target)}
 
     def _store_export_token(
         self, entry: dict[str, Any], *, overwrite: bool = False
@@ -3121,38 +2930,33 @@ class Api:
             return "export_path_invalid"
         return "export_failed"
 
-    def export_collation(
-        self, token: Any = "", overwrite_token: Any = ""
+    def _finish_export(
+        self,
+        token: Any,
+        overwrite_token: Any,
+        kind: str,
+        write: Callable[[dict[str, Any], bool], dict[str, Any]],
     ) -> dict[str, Any]:
-        """Write a previously prepared witness collation to its chosen target."""
         entry, force, error = self._consume_export_entry(
-            token, overwrite_token, expected_kind="collation"
+            token, overwrite_token, expected_kind=kind
         )
         if error:
             return {"error": error}
         assert entry is not None
-        target: Path = entry["target"]
-        fmt = str(entry["format"])
-        mode = str(entry["mode"])
-        witnesses: list[dict[str, Any]] = entry["witnesses"]
-        comparison: dict[str, Any] = entry["comparison"]
+        pending = False
         try:
-            written = collation.write_collation(
-                target,
-                fmt=fmt,
-                witnesses=witnesses,
-                comparison=comparison,
-                mode=mode,
-                force=force,
-                protected_paths=self._protected_paths(),
-            )
+            written = write(entry, force)
+            if "error" in written:
+                return written
+            return {**written, "path": str(entry["target"])}
         except FileExistsError:
             if force:
                 return {"error": "export_failed"}
             next_overwrite = self._store_export_token(entry, overwrite=True)
+            pending = True
             return {
                 "error": "export_exists",
-                "path": str(target),
+                "path": str(entry["target"]),
                 "overwrite_token": next_overwrite,
             }
         except IsADirectoryError:
@@ -3162,7 +2966,29 @@ class Api:
         except OSError as exc:
             error = self._export_os_error(exc)
             return {"error": error}
-        return {**written, "path": str(target)}
+        finally:
+            # Only a pending confirmation transfers ownership of the pinned inputs.
+            if not pending:
+                self._discard_export_entry(entry)
+
+    def export_collation(
+        self, token: Any = "", overwrite_token: Any = ""
+    ) -> dict[str, Any]:
+        """Write a previously prepared witness collation to its chosen target."""
+        return self._finish_export(
+            token, overwrite_token, "collation", self._write_collation
+        )
+
+    def _write_collation(self, entry: dict[str, Any], force: bool) -> dict[str, Any]:
+        return collation.write_collation(
+            entry["target"],
+            fmt=entry["format"],
+            witnesses=entry["witnesses"],
+            comparison=entry["comparison"],
+            mode=entry["mode"],
+            force=force,
+            protected_paths=self._protected_paths(),
+        )
 
     def pick_review_backup_export_path(self, file_label: str = "") -> dict[str, Any]:
         """Prepare a full review-notebook backup JSON and open the OS Save dialog."""
@@ -3170,48 +2996,27 @@ class Api:
             backup = self._review.prepare_backup()
         except review_backup.BackupLimit:
             return {"error": "review_backup_limit"}
-        except (OSError, sqlite3.Error, ValueError, RecursionError):
-            return {"error": "review_storage"}
-        if self._window is None:
-            return {"cancelled": True}
-        import webview
-
-        label = _safe_file_type_label(file_label, "JSON")
-        chosen = self._window.create_file_dialog(
-            webview.FileDialog.SAVE,
-            save_filename="cpe-review-backup.json",
-            file_types=(f"{label} (*.json)",),
+        except (OSError, sqlite3.Error, ValueError, RecursionError) as error:
+            return self._review_failure(error)
+        return self._prepare_export(
+            "cpe-review-backup",
+            file_label,
+            {"kind": "review_backup", "format": "json", "data": backup},
         )
-        if not chosen:
-            return {"cancelled": True}
-        raw_path = chosen[0] if isinstance(chosen, (list, tuple)) else chosen
-        if not raw_path:
-            return {"cancelled": True}
-        target = Path(str(raw_path))
-        if target.suffix.lower() != ".json":
-            target = Path(f"{target}.json")
-        token = self._store_export_token(
-            {
-                "kind": "review_backup",
-                "target": target,
-                "data": backup,
-                "pinned_ids": [],
-            }
-        )
-        return {"token": token, "path": str(target)}
 
     def export_review_backup(
         self, token: Any = "", overwrite_token: Any = ""
     ) -> dict[str, Any]:
         """Write a previously prepared review backup JSON to disk safely."""
+        return self._finish_export(
+            token, overwrite_token, "review_backup", self._write_review_backup
+        )
+
+    def _write_review_backup(
+        self, entry: dict[str, Any], force: bool
+    ) -> dict[str, Any]:
         from cpe.export.safe import check_input_collisions, staged
 
-        entry, force, error = self._consume_export_entry(
-            token, overwrite_token, expected_kind="review_backup"
-        )
-        if error:
-            return {"error": error}
-        assert entry is not None
         target: Path = entry["target"]
         data: review_backup.Archive = entry["data"]
         protected = [
@@ -3219,28 +3024,12 @@ class Api:
             self._review.path,
             self._preferences.path,
         ]
-        try:
-            check_input_collisions([target], protected)
-            with staged([target], force=force) as [temporary]:
-                with temporary.open("wb") as handle:
-                    data.write(handle)
-        except FileExistsError:
-            if force:
-                return {"error": "export_failed"}
-            next_overwrite = self._store_export_token(entry, overwrite=True)
-            return {
-                "error": "export_exists",
-                "path": str(target),
-                "overwrite_token": next_overwrite,
-            }
-        except IsADirectoryError:
-            return {"error": "export_path_invalid"}
-        except OSError as exc:
-            error = self._export_os_error(exc)
-            return {"error": error}
+        check_input_collisions([target], protected)
+        with staged([target], force=force) as [temporary]:
+            with temporary.open("wb") as handle:
+                data.write(handle)
         return {
             "written": [str(target)],
-            "path": str(target),
             "candidates": data.candidates,
             "searches": data.searches,
         }
@@ -3627,22 +3416,9 @@ class Api:
         rows = snapshot.get("rows")
         if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
             return {"error": "snapshot_not_found"}
-        record = rows[0].get("record")
-        if not isinstance(record, Mapping):
+        span = local_context.matched_span(rows[0].get("record"))
+        if span is None:
             return {"error": "local_context_unavailable"}
-        text_id = record.get("text_id")
-        segment = record.get("segment")
-        src = segment.get("src") if isinstance(segment, Mapping) else None
-        if (
-            not isinstance(text_id, str)
-            or not text_id
-            or not isinstance(src, list)
-            or len(src) != 2
-            or type(src[0]) is not int
-            or type(src[1]) is not int
-        ):
-            return {"error": "local_context_unavailable"}
-        start, end = src
 
         with self._libraries.lock:
             if source_id in self._libraries.errors:
@@ -3652,42 +3428,19 @@ class Api:
                 lib = self._libraries.current
             if lib is None:
                 return {"error": "local_context_stale"}
-            text = lib.texts_by_id.get(text_id)
-            if text is None:
-                return {"error": "local_context_stale"}
 
+        searched_sha256: str | None = None
         inputs = snapshot.get("inputs")
         if isinstance(inputs, Sequence) and not isinstance(inputs, (str, bytes)):
             for entry in inputs:
-                if isinstance(entry, Mapping) and entry.get("text_id") == text_id:
-                    snap_sha = entry.get("sha256")
-                    if isinstance(snap_sha, str) and snap_sha != text.local.sha256:
-                        return {"error": "local_context_stale"}
+                if isinstance(entry, Mapping) and entry.get("text_id") == span[0]:
+                    sha256 = entry.get("sha256")
+                    searched_sha256 = sha256 if isinstance(sha256, str) else None
                     break
 
-        ref = text.local.reference
-        if start < 0 or end < start or end > len(ref):
-            return {"error": "local_context_stale"}
-        win_start = max(0, start - before_chars)
-        win_end = min(len(ref), end + after_chars)
-        return {
-            "source_id": source_id,
-            "text_id": text.local.text_id,
-            "title": text.title,
-            "work_source": text.local.source,
-            "edition": text.local.edition,
-            "era": text.era,
-            "before_text": ref[win_start:start],
-            "match_text": ref[start:end],
-            "after_text": ref[end:win_end],
-            "window_start": win_start,
-            "window_end": win_end,
-            "match_start": start,
-            "match_end": end,
-            "total_chars": len(ref),
-            "has_more_before": win_start > 0,
-            "has_more_after": win_end < len(ref),
-        }
+        return local_context.excerpt(
+            lib, source_id, span, searched_sha256, before_chars, after_chars
+        )
 
     def import_review_backup(
         self, mode: Any = "merge", file_label: str = ""
@@ -3711,14 +3464,16 @@ class Api:
             return {"cancelled": True}
         path = Path(str(raw_path))
         try:
-            counts = self._review.import_backup_file(path, mode=mode)
+            counts, aside = self._review.restore_backup_file(path, mode=mode)
         except review_backup.BackupLimit:
             return {"error": "review_backup_limit"}
         except (ValueError, RecursionError):
             return {"error": "bad_review_backup"}
-        except (OSError, sqlite3.Error):
-            return {"error": "review_storage"}
+        except (OSError, sqlite3.Error) as error:
+            return self._review_failure(error)
         self._bump_compare_review_revision()
+        if aside is not None:
+            return {"imported": counts, "set_aside": str(aside)}
         return {"imported": counts}
 
 
@@ -3836,7 +3591,7 @@ def start_library(
                 raise
             return Library.load(paths, settings), folder
     folder = preferences.get("folder")
-    if folder:
+    if library_service.is_path_input(folder):
         try:
             return library_service.load_folder(folder, effective_settings), folder
         except NormalizationError:
@@ -3866,6 +3621,7 @@ def open_window(library: Library, folder: str = "", debug: bool = False) -> None
         height=860,
         min_size=(360, 480),
     )
+    api._window.events.closing += api._prepare_close
     # Only Linux (Qt) takes the PNG as window icon. On Windows pywebview builds a
     # System.Drawing.Icon from it, which accepts only .ico and crashed the window at
     # start; Windows and macOS show the executable's icon (scripts/build_exe.py).
@@ -3876,4 +3632,4 @@ def open_window(library: Library, folder: str = "", debug: bool = False) -> None
     # make it a daemon) would keep the process alive until its alignment ends.
     # Cancelling ends that thread, which terminates the worker; compare_worker's
     # atexit handler ends an idle worker.
-    api.cancel_comparison()
+    api.close()

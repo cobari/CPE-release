@@ -9,7 +9,6 @@ verbatim. See docs/research/mokkanko-search-window.md.
 from __future__ import annotations
 
 import re
-import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -18,10 +17,14 @@ from dataclasses import dataclass
 from cpe.html_tree import HtmlTree
 from cpe.html_tree import Node as _Node
 from cpe.http import (
+    SEARCH_MAX_CALLS,
+    SEARCH_MIN_INTERVAL,
+    SEARCH_TIMEOUT,
     NoRedirectHandler,
     RateLimitedSearchClient,
     has_unsafe_query_chars,
 )
+from cpe.http import Transport as Transport
 from cpe.http import open_url as open_url
 
 BASE = "https://mokkanko.nabunken.go.jp"
@@ -30,11 +33,10 @@ ALLOWED_HOSTS = ("mokkanko.nabunken.go.jp",)
 PAGE_ITEMS = 16
 MAX_QUERY_CHARS = 20
 MAX_BYTES = 2 * 1024 * 1024
-MIN_INTERVAL = 1.0
-MAX_CALLS = 30
-TIMEOUT = 30.0
+MIN_INTERVAL = SEARCH_MIN_INTERVAL
+MAX_CALLS = SEARCH_MAX_CALLS
+TIMEOUT = SEARCH_TIMEOUT
 AGENT = "classic-pattern-explorer (personal non-commercial research)"
-Transport = Callable[[urllib.request.Request, float], bytes]
 
 _ID_RE = re.compile(r"^[A-Za-z0-9]{6,32}\Z")
 _COUNT_WRAP_RE = re.compile(r"^\s*([0-9,]{1,11})(?:\s*件)?\s*\Z")
@@ -186,25 +188,6 @@ class MokkankoClient(RateLimitedSearchClient):
     _max_redirects = 0
     _redirect_handler = NoRedirectHandler
     _supports_opener = True
-
-    def __init__(
-        self,
-        transport: Transport | None = None,
-        *,
-        min_interval: float = MIN_INTERVAL,
-        max_calls: int = MAX_CALLS,
-        timeout: float = TIMEOUT,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self._init_session(
-            transport,
-            min_interval=min_interval,
-            max_calls=max_calls,
-            timeout=timeout,
-            clock=clock,
-            sleep=sleep,
-        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None

@@ -114,7 +114,11 @@ _SHARED_GROUP_SEMANTICS: dict[str, dict[str, Any]] = {
 
 
 def shallow_compact_row(
-    row: dict[str, Any], group: str = "", *, matcher_scope: str = ""
+    row: dict[str, Any],
+    group: str = "",
+    *,
+    matcher_scope: str = "",
+    omit_record: bool = False,
 ) -> dict[str, Any]:
     """Return a shallow mapping for one-pass serialization without repeated prose.
 
@@ -133,7 +137,11 @@ def shallow_compact_row(
         key: value
         for key, value in row.items()
         if not (
-            (key == "group_semantics" and (not projected or value == default_semantics))
+            (omit_record and key == "record")
+            or (
+                key == "group_semantics"
+                and (not projected or value == default_semantics)
+            )
             or (key == "text_views" and (not projected or value == _TEXT_VIEWS))
         )
     }

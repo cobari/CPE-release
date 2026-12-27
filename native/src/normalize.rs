@@ -5,6 +5,8 @@ use pyo3::prelude::*;
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::bmp::BmpSet;
+
 type Markers = (String, String);
 type Removed = (usize, usize, usize);
 type SourceNote = (usize, usize, &'static str);
@@ -40,7 +42,8 @@ struct Normalizer {
     whitespace: bool,
     selectors: bool,
     variants: HashMap<char, (String, usize)>,
-    expands: bool,
+    variant_keys: BmpSet,
+    expanding_keys: Vec<char>,
     note: Option<Markers>,
     annotation: Option<Markers>,
 }
@@ -61,21 +64,29 @@ impl Normalizer {
         }
         let (line_breaks, whitespace, selectors) = delete;
         let mut table = HashMap::with_capacity(variants.len());
-        let mut expands = false;
+        let mut expanding_keys = Vec::new();
         for (key, value) in variants {
             let length = value.chars().count();
             if length == 0 {
                 return Err(PyValueError::new_err("empty variant value"));
             }
-            expands |= length > 1;
+            let shadowed = (line_breaks && matches!(key, '\r' | '\n'))
+                || (whitespace && matches!(key, ' ' | '\t' | '\u{3000}'))
+                || (selectors
+                    && matches!(key, '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}'));
+            if length > 1 && !shadowed {
+                expanding_keys.push(key);
+            }
             table.insert(key, (value, length));
         }
+        expanding_keys.sort_unstable();
         Ok(Self {
             line_breaks,
             whitespace,
             selectors,
+            variant_keys: BmpSet::from_chars(table.keys().copied()),
             variants: table,
-            expands,
+            expanding_keys,
             note,
             annotation,
         })
@@ -159,10 +170,22 @@ impl Normalizer {
         Ok(())
     }
 
+    fn has_expanding(&self, text: &str) -> bool {
+        if self.expanding_keys.is_empty() {
+            false
+        } else if self.expanding_keys.len() <= 8 {
+            self.expanding_keys.iter().any(|&c| text.contains(c))
+        } else {
+            text.chars()
+                .any(|c| self.expanding_keys.binary_search(&c).is_ok())
+        }
+    }
+
     fn apply(&self, text: &str) -> Result<ResultParts, Error> {
+        let expands = self.has_expanding(text);
         let mut output = Output {
             text: String::with_capacity(text.len()),
-            norm_starts: (!self.expands).then(Vec::new),
+            norm_starts: (!expands).then(Vec::new),
             ..Output::default()
         };
         let (mut notes, mut annotations) = (Vec::new(), Vec::new());
@@ -210,7 +233,11 @@ impl Normalizer {
                 continue;
             }
             // A replacement is emitted once, even if its text is itself a key.
-            let count = if let Some((replacement, count)) = self.variants.get(&c) {
+            // Most characters have no variant, and the bitmap avoids hashing them.
+            // Outside the BMP the set would add a binary search before the hash.
+            let known = c > '\u{ffff}' || self.variant_keys.contains(c);
+            let variant = known.then(|| self.variants.get(&c)).flatten();
+            let count = if let Some((replacement, count)) = variant {
                 output.text.push_str(replacement);
                 *count
             } else {
@@ -295,6 +322,20 @@ mod tests {
         assert_eq!(positions(&sources), [0, 0, 2, 13, 14]);
         assert_eq!(notes, [(3, 4, 7), (3, 7, 9)]);
         assert_eq!(annotations, [(3, 9, 12)]);
+    }
+
+    #[test]
+    fn variant_keys_outside_the_bmp_are_exact() {
+        let plan = Normalizer::new(
+            (true, false, false),
+            vec![('\u{24e00}', "甲".into()), ('乙', "\u{20000}".into())],
+            None,
+            None,
+        )
+        .unwrap();
+        // U+4E00 and U+24E00 share their low sixteen bits.
+        let (text, ..) = plan.apply("\u{4e00}\u{24e00}乙\n\u{20000}").unwrap();
+        assert_eq!(text, "\u{4e00}甲\u{20000}\u{20000}");
     }
 
     #[test]

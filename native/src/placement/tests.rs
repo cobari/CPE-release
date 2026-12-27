@@ -111,3 +111,154 @@ fn sliding_slots_reuse_a_checked_suffix() {
     }
     assert_eq!(checks.get(), 4);
 }
+
+#[test]
+fn cross_branch_cache_reuse_preserves_hits_and_budgets() {
+    let plan = PlacementPlan::new(
+        vec![vec!["甲".into()], vec!["乙".into(), "乙丙".into()]],
+        vec![
+            (vec![(1, 2, vec!["丁".into()])], false),
+            (vec![(0, 4, vec![])], false),
+        ],
+        None,
+        false,
+        None,
+    )
+    .unwrap();
+    let chars: Vec<_> = "甲戊乙丙丁甲乙".chars().collect();
+    let mut search = Search {
+        plan: &plan,
+        text: &chars,
+        start: 10,
+        truncated: false,
+        barriers: &[],
+        limits: (40, 40),
+        used: 0,
+        checkpoint: None,
+        found: Vec::new(),
+    };
+    search.run().unwrap();
+    // Branch 0: (10,0)->(12,0) and (10,0)->(12,1) (gap=1); (15,0)->(16,0) is gap=0.
+    // Branch 1 widens gap to 0..=4 and reuses depth-1 cache for [1..=4] while extending prefix/suffix.
+    let b0: Vec<_> = search
+        .found
+        .iter()
+        .filter(|h| h.0 == 0)
+        .map(|h| &h.1)
+        .collect();
+    let b1: Vec<_> = search
+        .found
+        .iter()
+        .filter(|h| h.0 == 1)
+        .map(|h| &h.1)
+        .collect();
+    assert_eq!(b0, vec![&vec![(10, 0), (12, 0)], &vec![(10, 0), (12, 1)],]);
+    assert_eq!(
+        b1,
+        vec![
+            &vec![(10, 0), (12, 0)],
+            &vec![(10, 0), (12, 1)],
+            &vec![(15, 0), (16, 0)],
+        ]
+    );
+    // Exact state count: branch 0 (2 + 2 + 0 = 4) + branch 1 (2 + 2 + 1 = 5) = 9.
+    let mut tight = Search {
+        plan: &plan,
+        text: &chars,
+        start: 10,
+        truncated: false,
+        barriers: &[],
+        limits: (9, 40),
+        used: 0,
+        checkpoint: None,
+        found: Vec::new(),
+    };
+    tight.run().unwrap();
+    let mut over = Search {
+        plan: &plan,
+        text: &chars,
+        start: 10,
+        truncated: false,
+        barriers: &[],
+        limits: (8, 40),
+        used: 0,
+        checkpoint: None,
+        found: Vec::new(),
+    };
+    assert!(matches!(over.run(), Err(Stop::States)));
+}
+
+#[test]
+fn a_forbidden_slot_ends_only_its_own_candidate_list() {
+    let plan = PlacementPlan::new(
+        vec![vec!["甲".into()], vec!["乙".into()]],
+        vec![
+            (vec![(0, 6, vec!["丁".into()])], false),
+            (vec![(0, 6, vec![])], false),
+        ],
+        None,
+        false,
+        None,
+    )
+    .unwrap();
+    let chars: Vec<_> = "甲乙丁乙甲乙乙".chars().collect();
+    let run = |states| {
+        let mut search = Search {
+            plan: &plan,
+            text: &chars,
+            start: 0,
+            truncated: false,
+            barriers: &[],
+            limits: (states, 40),
+            used: 0,
+            checkpoint: None,
+            found: Vec::new(),
+        };
+        search.run()?;
+        let pairs = search.found.iter().map(|h| (h.0, h.1[0].0, h.1[1].0));
+        Ok(pairs.collect::<Vec<_>>())
+    };
+    // The next anchor and the next branch start their lists afresh.
+    let expected = [
+        (0, 0, 1),
+        (0, 4, 5),
+        (0, 4, 6),
+        (1, 0, 1),
+        (1, 0, 3),
+        (1, 0, 5),
+        (1, 0, 6),
+        (1, 4, 5),
+        (1, 4, 6),
+    ];
+    // Skipped candidates stay charged: each branch counts 2 + 4 + 2.
+    assert_eq!(run(16).unwrap(), expected);
+    assert!(matches!(run(15), Err(Stop::States)));
+}
+
+#[test]
+fn many_alternatives_keep_their_order_at_each_position() {
+    let options = ["乙丙", "\u{20000}", "乙", "丁", "乙丙丁"];
+    let plan = PlacementPlan::new(
+        vec![options.map(String::from).to_vec()],
+        vec![(vec![], false)],
+        None,
+        false,
+        None,
+    )
+    .unwrap();
+    let mut search = Search {
+        plan: &plan,
+        text: &"甲乙丙丁\u{20000}乙".chars().collect::<Vec<_>>(),
+        start: 0,
+        truncated: false,
+        barriers: &[],
+        limits: (20, 20),
+        used: 0,
+        checkpoint: None,
+        found: Vec::new(),
+    };
+    search.run().unwrap();
+    let hits: Vec<_> = search.found.iter().map(|h| h.1[0]).collect();
+    // A longer option at the edge of the text must not match past it.
+    assert_eq!(hits, [(1, 0), (1, 2), (1, 4), (3, 3), (4, 1), (5, 2)]);
+}

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+import json
+from dataclasses import dataclass, field
 from typing import Any
 
 from cpe.export import jsonl, record_size
@@ -86,6 +87,8 @@ class DeferredOccurrenceRecord:
     hit_text: str | None = None
     hits_detail: tuple[HitDetail, ...] | None = None
     result_id: str = ""
+    segment_index: int | None = field(default=None, compare=False, repr=False)
+    hit_texts: tuple[str, ...] | None = None
 
     @property
     def schema(self) -> str:
@@ -99,7 +102,29 @@ class DeferredOccurrenceRecord:
         return self.result_id
 
     def with_result_id(self, new_id: str) -> DeferredOccurrenceRecord:
-        return replace(self, result_id=new_id)
+        return DeferredOccurrenceRecord(
+            self.query,
+            self.text_id,
+            self.mode,
+            self.norm_start,
+            self.norm_end,
+            self.src_start,
+            self.src_end,
+            self.src_deleted,
+            self.boundary_start,
+            self.boundary_end,
+            self.evidence,
+            self.context_status,
+            self.editorial_boundaries,
+            self.long_segment_warning,
+            self.hit_src_spans,
+            self.hits_norm,
+            self.hit_text,
+            self.hits_detail,
+            new_id,
+            self.segment_index,
+            self.hit_texts,
+        )
 
     def context_record(self) -> dict[str, Any]:
         return {
@@ -109,19 +134,44 @@ class DeferredOccurrenceRecord:
 
     def materialize(self) -> dict[str, Any]:
         if self.hits_detail is None:
-            assert self.hits_norm is not None and self.hit_text is not None
-            hits = [
-                {
-                    "text": self.hit_text,
-                    "norm": [start, end],
-                    "src": [start, end],
-                    "src_exact": [True, True],
-                    "src_deleted": [],
-                    "joined_notes": [],
-                    "joined_annotations": [],
-                }
-                for start, end in self.hits_norm
-            ]
+            assert self.hits_norm is not None
+            if not self.hits_norm:
+                hits: list[dict[str, Any]] = []
+            elif self.hit_text is not None:
+                shared = self.hit_text
+                hits = [
+                    {
+                        "text": shared,
+                        "norm": [ns, ne],
+                        "src": [ss, se],
+                        "src_exact": [True, True],
+                        "src_deleted": [],
+                        "joined_notes": [],
+                        "joined_annotations": [],
+                    }
+                    for (ns, ne), (ss, se) in zip(
+                        self.hits_norm, self.hit_src_spans, strict=True
+                    )
+                ]
+            else:
+                assert self.hit_texts is not None
+                hits = [
+                    {
+                        "text": text,
+                        "norm": [ns, ne],
+                        "src": [ss, se],
+                        "src_exact": [True, True],
+                        "src_deleted": [],
+                        "joined_notes": [],
+                        "joined_annotations": [],
+                    }
+                    for (ns, ne), (ss, se), text in zip(
+                        self.hits_norm,
+                        self.hit_src_spans,
+                        self.hit_texts,
+                        strict=True,
+                    )
+                ]
         else:
             hits = [
                 {
@@ -176,6 +226,19 @@ class DeferredOccurrenceRecord:
         self, measure: record_size.StringSize = record_size.string_bytes
     ) -> int:
         return record_size.occurrence_size(self, measure)
+
+
+@dataclass(frozen=True, slots=True)
+class RawJsonRecord:
+    """Pre-encoded compact UTF-8 JSON bytes for a single canonical record."""
+
+    raw: bytes
+
+    def text(self) -> str:
+        return self.raw.decode("utf-8")
+
+    def materialize(self) -> Any:
+        return json.loads(self.raw)
 
 
 DeferredRecord = DeferredResultRecord | DeferredOccurrenceRecord

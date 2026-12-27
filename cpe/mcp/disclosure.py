@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Mapping, Sized
 from typing import Any, cast
 
 from cpe.export.evidence import annotate_row, evidence_labels
@@ -73,6 +73,8 @@ _TERMS = {
     "ndl": "https://lab.ndl.go.jp/service/tsugidigi/tsugidigi_en/#terms-of-use",
     "cbeta": "https://cbeta.org/copyright",
     "dunhuang": "https://zenodo.org/records/1133490",
+    "dmct": "https://database-of-medieval-chinese-texts.be/",
+    "shijing-net": "https://gitlab.huma-num.fr/chi-know-po/shijing-net",
     "cyberseodang": "https://db.cyberseodang.or.kr/front/about/AboutCopyright.do",
     "docusky": "https://hackmd.io/@DocuSky/rJqemuiFQ",
     "historydb": "https://www.history.go.kr/contents/contentsPage.do?groupId=000000000571&menuId=000000000572&pageId=000000000213",
@@ -96,18 +98,92 @@ _TERMS = {
     "uigwe": "https://www.museum.go.kr/MUSEUM/contents/M3304000000.do",
     "fosizhi": "https://buddhistinformatics.dila.edu.tw/fosizhi/",
     "nrich_epigraphy": "https://www.nrich.go.kr/kor/copyright.do?menuIdx=888",
+    "sinoryukyu": "http://sino-ryukyu.digital.ntu.edu.tw/",
+    "huidian": "http://cspis.digital.ntu.edu.tw/system.php",
+    "jozen": "https://jodoshuzensho.jp/jozensearch_post/intro/",
+    "jurin": "https://www2.sal.tohoku.ac.jp/jurin/about.html",
+    "shinshu": "https://j-soken.jp/cgi-bin/about.html",
+    "diary": "https://diary.ugyo.net/",
+    "regional": "https://record.or.kr/board/help",
+    "sinicacorp": (
+        "https://lingcorpus.iis.sinica.edu.tw/kiwi/akiwi/"
+        "ancient_mandarin_chinese_c_copyright.html"
+    ),
+    "waks": "https://waks.aks.ac.kr/etc/guide.aspx",
 }
+# The day each entry of _TERMS was reviewed. Every entry needs its own date: a
+# shared default would report a later source as part of the first review.
 _REVIEW_DATES = {
+    **dict.fromkeys(
+        (
+            "itkc",
+            "ndl",
+            "cbeta",
+            "cyberseodang",
+            "docusky",
+            "sillok",
+            "nrich",
+            "ith",
+            "nahf",
+            "vietdien",
+            "sat",
+            "ships",
+            "thdl",
+            "csid",
+            "cand",
+        ),
+        "2026-11-11",
+    ),
     "engishiki": "2026-11-17",
     "jicheng": "2026-12-20",
     "woodslip": "2026-12-11",
+    "mokkanko": "2026-12-13",
     "kyudb": "2026-12-20",
     "ryuoki": "2026-12-20",
     "uigwe": "2026-12-20",
     "dunhuang": "2026-12-20",
+    "dmct": "2026-12-23",
+    "shijing-net": "2026-12-22",
     "fosizhi": "2026-12-20",
     "nrich_epigraphy": "2026-12-20",
+    "sinoryukyu": "2026-12-20",
+    "huidian": "2026-12-20",
+    "jozen": "2026-12-20",
+    "jurin": "2026-12-20",
+    "shinshu": "2026-12-20",
+    "diary": "2026-12-20",
+    "regional": "2026-12-20",
+    "sinicacorp": "2026-12-22",
+    "waks": "2026-12-22",
+    "aksarchive": "2026-12-23",
+    "historydb": "2026-12-24",
 }
+
+
+class _LazyDisclosedRows:
+    """Sized lazy row wrapper applying disclosure projection per yielded row."""
+
+    def __init__(
+        self,
+        rows: Iterable[dict[str, Any]],
+        policy: DisclosurePolicy,
+        scope: str,
+        owned_rows: bool,
+    ) -> None:
+        self._rows = rows
+        self._policy = policy
+        self._scope = scope
+        self._owned_rows = owned_rows
+
+    def __len__(self) -> int:
+        return len(self._rows)  # type: ignore[arg-type]
+
+    def __iter__(self) -> Iterator[dict[str, Any]]:
+        policy = self._policy
+        scope = self._scope
+        owned = self._owned_rows
+        for row in self._rows:
+            yield policy.row(row, scope, owned=owned)
 
 
 class DisclosurePolicy:
@@ -168,9 +244,7 @@ class DisclosurePolicy:
         )
         description.setdefault("rights_review", {}).update(
             reference_url=_TERMS.get(base),
-            reviewed_on=_REVIEW_DATES.get(
-                base, "2026-11-11" if base in _TERMS else None
-            ),
+            reviewed_on=_REVIEW_DATES.get(base),
         )
         return description
 
@@ -228,9 +302,20 @@ class DisclosurePolicy:
         scope = self._scope(payload, scope)
         result: dict[str, Any] = {}
         for key, value in payload.items():
-            if key in ("rows", "likely", "less") and isinstance(value, (list, tuple)):
-                result[key] = [self.row(row, scope, owned=owned_rows) for row in value]
-            elif key == "results" and isinstance(value, list):
+            if key in ("rows", "likely", "less"):
+                if isinstance(value, (list, tuple)):
+                    result[key] = [
+                        self.row(row, scope, owned=owned_rows) for row in value
+                    ]
+                    continue
+                if (
+                    isinstance(value, Sized)
+                    and isinstance(value, Iterable)
+                    and not isinstance(value, (str, bytes, Mapping))
+                ):
+                    result[key] = _LazyDisclosedRows(value, self, scope, owned_rows)
+                    continue
+            if key == "results" and isinstance(value, list):
                 result[key] = [
                     self.search(panel, panel.get("source_id", "")) for panel in value
                 ]

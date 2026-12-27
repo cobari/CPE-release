@@ -223,9 +223,11 @@ let resultsNeedTranslation = false;
 function viewElement(name) { return document.getElementById(`view-${name}`); }
 function showView(name, { focus = true } = {}) {
   if (!VIEW_NAMES.includes(name)) return;
-  // A native dialog owns Escape and focus while it is open. Do not move the
-  // screen underneath it.
-  if (document.querySelector("dialog[open]") && name !== currentView) return;
+  // A modal dialog owns Escape and focus while it is open. Do not move the
+  // screen underneath it. The split reading pane is an open dialog too, but it
+  // is part of the search view and closes when that view is left.
+  if (document.querySelector("dialog:modal") && name !== currentView) return;
+  if (name !== "search") globalThis.workspaceUI?.closePane?.();
   if ((name !== "sources" || currentView !== "sources") && typeof closeSourceGuide === "function") closeSourceGuide({ restoreFocus: false });
   currentView = name;
   VIEW_NAMES.forEach(code => {
@@ -259,7 +261,7 @@ document.addEventListener("keydown", event => {
   // IME cancellation belongs to the input, and a held Escape must not traverse
   // several screens. A child control may already own this key as well.
   if (event.isComposing || event.keyCode === 229 || event.repeat || event.defaultPrevented) return;
-  if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+  if (event.key !== "Escape" || document.querySelector("dialog:modal")) return;
   if ((currentView === "sources" || currentView === "search") && closeSourceGuide()) {
     event.preventDefault();
     return;
@@ -531,10 +533,12 @@ async function saveSources() {
   try {
     const answer = await api().set_sources(sources(), {
       historydb_site: historydbSite,
-      historydb_item: historydbItem,
       nahf_item: nahfItem,
       ships_database: shipsDatabase,
       kyudb_collection: kyudbCollection,
+      sinoryukyu_collection: sinoryukyuCollection,
+      ryuoki_collection: ryuokiCollection,
+      sinicacorp_collection: sinicacorpCollection,
     });
     if (answer.error) { localError(answer); restoreSources(); }
     else localState.selected = answer.sources;
@@ -597,7 +601,12 @@ async function loadLocalSlot(code, { auto = false } = {}) {
       if (code === answer.active) library = await api().library();
       // A slot that had not loaded cannot be among the shown panels, so an
       // automatic load clears only results that came from this slot.
+      const hadResults = lastAnswers.length > 0;
       if (!auto || lastAnswers.some(entry => entry.source === code)) clearResults();
+      if (reload) {
+        document.getElementById("local-status").textContent = t(
+          hadResults ? "local.reloaded_cleared" : "local.reloaded", { name: localLabel(code) });
+      }
       // A saved slot that finishes loading can make the selection usable; the
       // reason shown for an earlier submit must not outlive it.
       syncSourceChoiceReason();
@@ -812,7 +821,7 @@ function handoffDisabledControlFocus(control, willDisable, ...fallbacks) {
   }
 }
 const externalDialog = document.getElementById("external-dialog");
-const external = { token: "", selected: new Set(), units: [], report: false, busy: false, view: 0, job: "", cancelling: false };
+const external = { token: "", selected: new Set(), units: [], report: false, busy: false, saved: false, view: 0, job: "", cancelling: false };
 const riseState = {
   booksPage: 1,
   booksTotalPages: 1,
@@ -1083,6 +1092,14 @@ const EXTERNAL_PROVIDERS = {
     title: "external.dunhuang", help: "external.dunhuang.help", evidence: "external.dunhuang.evidence",
     url: "https://zenodo.org/records/1133490", link: "external.find_dunhuang", file: true,
   },
+  dmct: {
+    title: "external.dmct", help: "external.dmct.help", evidence: "external.dmct.evidence",
+    url: "https://database-of-medieval-chinese-texts.be/", link: "external.find_dmct", file: true,
+  },
+  "shijing-net": {
+    title: "external.shijing_net", help: "external.shijing_net.help", evidence: "external.shijing_net.evidence",
+    url: "https://gitlab.huma-num.fr/chi-know-po/shijing-net", link: "external.find_shijing_net", file: true,
+  },
   "nikh-partial": { title: "external.nikh", help: "external.help", evidence: "external.offline.evidence", file: true },
   rise: { title: "external.rise", help: "external.rise.help", evidence: "external.rise.evidence" },
 };
@@ -1122,6 +1139,12 @@ function updateExternal() {
     handoffDisabledControlFocus(bookPrev, bookPrevDisabled, !bookNextDisabled ? bookNext : null, bookSelect);
     handoffDisabledControlFocus(bookNext, bookNextDisabled, !bookPrevDisabled ? bookPrev : null, bookSelect);
     if (bookSelect) bookSelect.disabled = external.busy || riseState.loadingBooks;
+    // The list is disabled while the dialog opens and cannot take the focus.
+    // It takes it once it has books, unless the reader has moved on.
+    if (riseState.openingFocus && bookSelect && !bookSelect.disabled && riseState.books.length) {
+      if (document.activeElement === riseState.openingFocus) bookSelect.focus();
+      riseState.openingFocus = null;
+    }
     if (bookPrev) bookPrev.disabled = bookPrevDisabled;
     if (bookNext) bookNext.disabled = bookNextDisabled;
     if (secSelect) secSelect.disabled = external.busy || riseState.loadingSections || !riseState.sections.length;
@@ -1161,7 +1184,8 @@ function updateExternalNextStep({ provider, offline, rise, hasPreview }) {
   if (!next) return;
   // The rise block reports its own errors and empty states; do not talk over it.
   if (rise && riseState.alert) { next.textContent = ""; return; }
-  if (external.busy) { next.textContent = ""; return; }
+  // Saving uses up the preview; its result is the last word on this selection.
+  if (external.busy || external.saved) { next.textContent = ""; return; }
   if (rise) {
     if (riseState.loadingBooks || riseState.loadingSections || !riseState.selectedSection) {
       next.textContent = t("external.next_rise");
@@ -1224,7 +1248,7 @@ function updateExternalProvider() {
     offline ? "external.read_file" : "external.fetch",
   );
   document.getElementById("external-help").textContent = t(profile.help);
-  document.getElementById("external-offline-help").classList.toggle("is-hidden", !offline || provider === "dunhuang");
+  document.getElementById("external-offline-help").classList.toggle("is-hidden", !offline || provider === "dunhuang" || provider === "dmct" || provider === "shijing-net");
   document.getElementById("external-revision-field").classList.toggle("is-hidden", provider !== "cbeta");
   document.getElementById("external-revision-help").classList.toggle("is-hidden", provider !== "cbeta");
   const revisionFind = document.getElementById("external-revision-find");
@@ -1255,7 +1279,9 @@ function updateExternalProvider() {
 }
 function externalExclusionSummary(details) {
   const count = (details.excluded || []).length;
-  const key = details.layer === "witness_fragments" ? "external.dunhuang.excluded" : "external.excluded";
+  const key = (details.layer === "witness_fragments" || details.layer === "commentary_layers")
+    ? "external.dunhuang.excluded"
+    : "external.excluded";
   return t(key, { n: numberText(count) }, count);
 }
 function showExternalExclusions(details = {}) {
@@ -1263,12 +1289,13 @@ function showExternalExclusions(details = {}) {
   // Repeated glyph omissions may fill many screens before the first fragment.
   const omissions = document.getElementById("external-omissions");
   omissions.classList.toggle("is-hidden", !excluded.length);
-  omissions.open = details.layer !== "witness_fragments" || excluded.length <= 3;
+  const grouped = details.layer === "witness_fragments" || details.layer === "commentary_layers";
+  omissions.open = !grouped || excluded.length <= 3;
   document.getElementById("external-excluded-summary").textContent = details.policy ? externalExclusionSummary(details) : "";
   const reasons = { inline_apparatus_or_note: "external.skip.inline", unsupported_inline: "external.skip.unsupported", nonprose_or_unsupported_container: "external.skip.container", text_outside_units: "external.skip.unstructured", text_outside_paragraphs: "external.skip.unstructured", original_note_structure: "external.skip.note", mixed_script_or_placeholder_review: "external.skip.mixed", new_character_text: "external.skip.glyph", new_character_title: "external.skip.glyph", new_character_date: "external.skip.glyph", unresolved_glyph: "external.skip.unresolved_glyph", back_matter_unreviewed: "external.skip.back" };
   document.getElementById("external-excluded").replaceChildren(...excluded.map(item => {
     const li = document.createElement("li");
-    const tags = details.layer === "witness_fragments" ? Object.keys(item.children || {}) : [];
+    const tags = grouped ? Object.keys(item.children || {}) : [];
     li.textContent = joinText([item.id, t(reasons[item.reason] || "external.skip.unsupported"), ...tags]);
     return li;
   }));
@@ -1283,7 +1310,7 @@ function externalError(answer) {
 }
 function clearExternalPreview() {
   const oldToken = external.token;
-  external.token = ""; external.selected.clear(); external.units = []; external.report = false; external.view++;
+  external.token = ""; external.saved = false; external.selected.clear(); external.units = []; external.report = false; external.view++;
   document.getElementById("external-preview").classList.add("is-hidden");
   document.getElementById("external-text").value = "";
   const cov = document.getElementById("external-coverage");
@@ -1406,6 +1433,7 @@ function openExternal(provider = "") {
       ? document.getElementById("external-file")
       : document.getElementById("external-address"));
   if (first) first.focus();
+  riseState.openingFocus = opened === "rise" && first?.disabled ? document.activeElement : null;
 }
 document.querySelectorAll("[data-external-provider]").forEach(button => {
   button.addEventListener("click", () => openExternal(button.dataset.externalProvider));
@@ -1429,11 +1457,26 @@ document.getElementById("ctp-find-link").addEventListener("click", event => {
   if (link) openSourceLink(link);
 });
 document.querySelectorAll("dialog").forEach(dialog => {
+  function isHiddenInClosedDetails(el) {
+    let node = el;
+    while (node && node !== dialog) {
+      const parent = node.parentElement;
+      if (parent && parent.tagName === "DETAILS" && !parent.open) {
+        const firstSummary = parent.children
+          ? [...parent.children].find(child => child.tagName === "SUMMARY")
+          : null;
+        const isOwnSummary = firstSummary ? node === firstSummary : node.tagName === "SUMMARY";
+        if (!isOwnSummary) return true;
+      }
+      node = parent;
+    }
+    return false;
+  }
 dialog.addEventListener("keydown", event => {
   if (event.key !== "Tab") return;
   if (typeof dialog.matches === "function" && !dialog.matches(":modal")) return;
   const focusable = [...dialog.querySelectorAll('button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, textarea, a[href], [tabindex="0"]')]
-    .filter(el => el.getClientRects().length && !el.disabled && el.tabIndex >= 0);
+    .filter(el => el.getClientRects().length && !el.disabled && el.tabIndex >= 0 && !isHiddenInClosedDetails(el));
   if (!focusable.length) return;
   const first = focusable[0];
   const last = focusable[focusable.length - 1];
@@ -1648,7 +1691,7 @@ document.getElementById("external-import").addEventListener("click", async () =>
   try {
     const answer = await api().import_external(external.token, [...external.selected], document.getElementById("external-edition").value, document.getElementById("external-reviewed").checked);
     if (answer.error) { externalError(answer); return; }
-    external.token = ""; status.textContent = t("external.done", numberVars(answer.imported, "units", "skipped"), answer.imported.units);
+    external.token = ""; external.saved = true; status.textContent = t("external.done", numberVars(answer.imported, "units", "skipped"), answer.imported.units);
     if (answer.library && !answer.library.error) { await acceptLibrary(answer.library); clearResults(); }
     else if (answer.library) { await refreshFailedImport(answer.library.error); externalError(answer.library); }
   } catch { externalError({ error: "external_network" }); }
@@ -1781,21 +1824,26 @@ function renderDatasets() {
   const box = document.getElementById("release-datasets");
   document.getElementById("release-dataset-hint").classList.toggle("is-hidden", Boolean(release.institute));
   box.replaceChildren(...release.datasets.filter(d => d.institute === release.institute).map(d => {
-    const meta = document.createElement("span");
-    meta.className = "choice-meta";
     const rights = document.createElement("span");
+    rights.className = "choice-detail";
     rights.textContent = t(`release.rights.${d.rights}`);
     const page = document.createElement("button");
     page.type = "button";
     page.className = "link-button";
     page.textContent = t("release.page");
-    page.addEventListener("click", event => { event.preventDefault(); openSourceLink(d.page); });
-    meta.append(rights, page);
-    const label = choice("release-dataset", d.pk, t(`release.ds.${d.pk}`), t(`release.ds.${d.pk}.desc`), meta);
+    page.addEventListener("click", () => openSourceLink(d.page));
+    const label = choice("release-dataset", d.pk, t(`release.ds.${d.pk}`), t(`release.ds.${d.pk}.desc`), rights);
     const input = label.querySelector("input");
     input.checked = release.pk === d.pk;
     input.addEventListener("change", () => { release.pk = d.pk; updateRelease(); });
-    return label;
+    // A button inside the label would become part of the choice's name. Several
+    // datasets offer the same link, so it names the one it opens.
+    page.setAttribute("aria-label", t("review.item_action", { item: t(`release.ds.${d.pk}`), action: page.textContent }));
+    const card = document.createElement("div");
+    card.className = "choice has-link";
+    label.className = "choice-main";
+    card.append(label, page);
+    return card;
   }));
 }
 function updateRelease() {
@@ -1932,18 +1980,18 @@ async function startAndWaitRelease(startCall) {
   return started;
 }
 async function runRelease(taskText, call, name) {
-  showView("search");
+  const from = currentView;
   const task = beginLocalBusy();
   releaseDialog.setAttribute("aria-busy", "true");
   batchDialog.setAttribute("aria-busy", "true");
-  try { await runReleaseTask(taskText, call, name); }
+  try { await runReleaseTask(taskText, call, name, from); }
   finally {
     releaseDialog.setAttribute("aria-busy", "false");
     batchDialog.setAttribute("aria-busy", "false");
     endLocalBusy(task);
   }
 }
-async function runReleaseTask(taskText, call, name) {
+async function runReleaseTask(taskText, call, name, from) {
   const status = document.getElementById("status");
   const task = document.getElementById("task");
   const taskTextEl = document.getElementById("task-text");
@@ -1969,9 +2017,13 @@ async function runReleaseTask(taskText, call, name) {
     writeLive(taskTextEl, "");
   }
   if (answer.cancelled) return;
+  // The outcome is reported in the search view. A cancelled picker leaves the
+  // reader where they were, and so does an import they have navigated away from.
+  if (currentView === from) showView("search");
   if (answer.error) {
     const bar = document.getElementById("results-bar");
-    const wasHidden = Boolean(bar?.classList?.contains("is-hidden"));
+    const wasHidden = Boolean(bar?.classList?.contains("is-hidden"))
+      || Boolean(document.body?.classList?.contains("reading-only"));
     status.classList.add("is-error");
     writeLive(status, errorText(answer.error, answer), { reannounce: true, defer: wasHidden });
     syncResultsBar();
@@ -2072,14 +2124,15 @@ document.getElementById("release-start").addEventListener("click", async () => {
     : () => api().import_dataset(pk, library.folder);
   runRelease(t("release.background.download", { name }), call, name);
 });
-document.getElementById("release-directory").addEventListener("click", async () => {
+async function pickLocalRelease({ chooseMethod, chooseArgs = [], startMethod, resultKey, fallback }) {
   if (!await ensureTargetFolder("release-status")) return;
   const status = document.getElementById("release-status");
   if (status) { status.textContent = ""; status.classList.remove("is-error"); }
-  if (typeof api().choose_release_directory === "function" && typeof api().start_release_directory === "function") {
+  const bridge = api();
+  if (typeof bridge[chooseMethod] === "function" && typeof bridge[startMethod] === "function") {
     let chosen;
     try {
-      chosen = await api().choose_release_directory();
+      chosen = await bridge[chooseMethod](...chooseArgs);
     } catch {
       chosen = { error: "network" };
     }
@@ -2090,54 +2143,41 @@ document.getElementById("release-directory").addEventListener("click", async () 
       }
       return;
     }
-    if (!chosen || chosen.cancelled || !chosen.source) return;
+    if (!chosen || chosen.cancelled || !chosen[resultKey]) return;
     releaseDialog.close();
-    runRelease(t("release.background"), () => startAndWaitRelease(() => api().start_release_directory(chosen.source, library.folder)), "");
+    runRelease(t("release.background"), () => startAndWaitRelease(() => api()[startMethod](chosen[resultKey], library.folder)), "");
     return;
   }
   releaseDialog.close();
-  runRelease(t("release.background"), () => api().import_releases(library.folder), "");
-});
-document.getElementById("release-file").addEventListener("click", async () => {
-  if (!await ensureTargetFolder("release-status")) return;
-  const status = document.getElementById("release-status");
-  if (status) { status.textContent = ""; status.classList.remove("is-error"); }
-  if (typeof api().choose_release_file === "function" && typeof api().start_release_file === "function") {
-    let chosen;
-    try {
-      chosen = await api().choose_release_file(t("release.filetype"));
-    } catch {
-      chosen = { error: "network" };
-    }
-    if (chosen?.error) {
-      if (status) {
-        status.classList.add("is-error");
-        status.textContent = errorText(chosen.error, chosen);
-      }
-      return;
-    }
-    if (!chosen || chosen.cancelled || !chosen.path) return;
-    releaseDialog.close();
-    runRelease(t("release.background"), () => startAndWaitRelease(() => api().start_release_file(chosen.path, library.folder)), "");
-    return;
-  }
-  releaseDialog.close();
-  runRelease(t("release.background"), () => api().import_release(t("release.filetype"), library.folder), "");
-});
+  runRelease(t("release.background"), fallback, "");
+}
+document.getElementById("release-directory").addEventListener("click", () => pickLocalRelease({
+  chooseMethod: "choose_release_directory",
+  startMethod: "start_release_directory",
+  resultKey: "source",
+  fallback: () => api().import_releases(library.folder),
+}));
+document.getElementById("release-file").addEventListener("click", () => pickLocalRelease({
+  chooseMethod: "choose_release_file",
+  chooseArgs: [t("release.filetype")],
+  startMethod: "start_release_file",
+  resultKey: "path",
+  fallback: () => api().import_release(t("release.filetype"), library.folder),
+}));
 
 const form = document.getElementById("search");
 function mode() { return form.querySelector("input[name=mode]:checked").value; }
 // Generated by scripts.sync_sources. Edit cpe/sources.py.
-const SOURCES = ["local", "itkc", "ndl", "cbeta", "cyberseodang", "docusky", "historydb", "sillok", "ith", "nahf", "nrich", "vietdien", "sat", "aksarchive", "ships", "engishiki", "thdl", "csid", "cand", "kyudb", "woodslip", "mokkanko", "ryuoki", "fosizhi", "uigwe", "nrich_epigraphy", "jicheng"];
+const SOURCES = ["local", "itkc", "ndl", "cbeta", "cyberseodang", "docusky", "historydb", "sillok", "ith", "nahf", "nrich", "vietdien", "sat", "aksarchive", "ships", "engishiki", "thdl", "csid", "cand", "kyudb", "woodslip", "mokkanko", "ryuoki", "fosizhi", "uigwe", "nrich_epigraphy", "jicheng", "diary", "regional", "jozen", "jurin", "shinshu", "sinoryukyu", "huidian", "sinicacorp", "waks"];
 const ONLINE = SOURCES.filter(code => code !== "local");
 const SOURCE_REGIONS = Object.freeze([
-  { id: "korea", label: "sources.region.korea", sources: ["itkc", "cyberseodang", "historydb", "sillok", "nahf", "nrich", "aksarchive", "kyudb", "uigwe", "nrich_epigraphy"] },
-  { id: "japan", label: "sources.region.japan", sources: ["ndl", "sat", "ships", "engishiki", "cand", "mokkanko", "ryuoki"] },
+  { id: "korea", label: "sources.region.korea", sources: ["itkc", "cyberseodang", "historydb", "sillok", "nahf", "nrich", "aksarchive", "kyudb", "uigwe", "nrich_epigraphy", "diary", "regional", "waks"] },
+  { id: "japan", label: "sources.region.japan", sources: ["ndl", "sat", "ships", "engishiki", "cand", "mokkanko", "ryuoki", "jozen", "jurin", "shinshu"] },
   { id: "china", label: "sources.region.china", sources: ["csid"] },
-  { id: "taiwan", label: "sources.region.taiwan", sources: ["cbeta", "docusky", "ith", "thdl", "woodslip", "fosizhi", "jicheng"] },
+  { id: "taiwan", label: "sources.region.taiwan", sources: ["cbeta", "docusky", "ith", "thdl", "woodslip", "fosizhi", "jicheng", "sinoryukyu", "huidian", "sinicacorp"] },
   { id: "vietnam", label: "sources.region.vietnam", sources: ["vietdien"] },
 ]);
-const EXTERNAL_ONLY_SOURCES = ["ships", "engishiki", "jicheng"];
+const EXTERNAL_ONLY_SOURCES = ["historydb", "aksarchive", "ships", "engishiki", "jicheng"];
 // End generated sources.
 
 // Several sources can be searched at once, each in its own panel (at most four: 田).
@@ -2146,8 +2186,9 @@ const sourceChips = document.getElementById("source-chips");
 const sourceOptions = new Map();
 const sourceHelpButtons = new Map();
 const sourceRegionGrids = new Map();
+const sourceRegions = [];
 for (const region of SOURCE_REGIONS) {
-  const section = document.createElement("section");
+  const section = document.createElement("details");
   section.className = "source-region";
   section.dataset.sourceRegion = region.id;
   const heading = document.createElement("h4");
@@ -2157,12 +2198,17 @@ for (const region of SOURCE_REGIONS) {
   const count = document.createElement("span");
   count.className = "source-region-count";
   count.textContent = numberText(region.sources.length);
-  heading.append(name, count);
+  const selected = document.createElement("span");
+  selected.className = "source-region-selected is-hidden";
+  heading.append(name, count, selected);
+  const summary = document.createElement("summary");
+  summary.append(heading);
   section.setAttribute("aria-labelledby", heading.id);
   const grid = document.createElement("div");
   grid.className = "source-region-grid";
-  section.append(heading, grid);
+  section.append(summary, grid);
   sourceChips.appendChild(section);
+  sourceRegions.push({ section, selected, sources: region.sources, chosen: [] });
   for (const code of region.sources) sourceRegionGrids.set(code, grid);
 }
 // The disc and the mark are separate shapes so style.css (.source-help) can
@@ -2248,50 +2294,152 @@ shipsBox.addEventListener("change", () => {
   shipsControls.classList.toggle("is-hidden", !shipsBox.checked);
 });
 
-const kyudbBox = sourceBoxes[ONLINE.indexOf("kyudb")];
-const kyudbControls = document.createElement("span");
-kyudbControls.className = "kyudb-controls is-hidden";
-const kyudbLabel = document.createElement("label");
-kyudbLabel.dataset.i18n = "source.kyudb.collection_label";
-const kyudbSelect = document.createElement("select");
-kyudbSelect.id = kyudbLabel.htmlFor = "kyudb-collection";
-kyudbSelect.className = "kyudb-collection";
-const kyudbMixed = document.createElement("small");
-kyudbMixed.id = "kyudb-mixed";
-kyudbMixed.dataset.i18n = "source.kyudb.mixed";
-kyudbControls.append(kyudbLabel, kyudbSelect, kyudbMixed);
-sourceOptions.get("kyudb").appendChild(kyudbControls);
-let kyudbCollection = "GMS";
-function fillKyudbCollections(catalog) {
-  kyudbSelect.replaceChildren();
-  for (const entry of catalog.items) {
-    const option = document.createElement("option");
-    option.value = entry.id;
-    option.dataset.i18n = `source.kyudb.collection.${entry.id}`;
-    option.textContent = t(option.dataset.i18n);
-    kyudbSelect.appendChild(option);
-  }
-  setKyudbCollection(catalog.default);
+// The exclusion is a native collection filter. It must reach the provider
+// before paging or all twenty references can still come from Rekidai Hoan.
+// Sources whose site offers no HTTPS. tests/test_gui.py checks them against the clients.
+const HTTP_SOURCES = ["itkc", "csid", "sinoryukyu", "huidian"];
+const httpControls = new Map();
+for (const code of HTTP_SOURCES) {
+  const box = sourceBoxes[ONLINE.indexOf(code)];
+  const controls = document.createElement("div");
+  controls.className = "archive-controls is-hidden";
+  const warning = document.createElement("small");
+  warning.id = code + "-transport-warning";
+  warning.className = "transport-warning";
+  warning.dataset.i18n = "source.http_warning";
+  box.setAttribute("aria-describedby", warning.id);
+  controls.appendChild(warning);
+  sourceOptions.get(code).appendChild(controls);
+  httpControls.set(code, { box, controls });
 }
-function setKyudbCollection(value) {
-  // Searches saved before collection selection always meant GMS.
-  kyudbCollection = Array.from(kyudbSelect.options).some(option => option.value === value)
-    ? value : "GMS";
-  kyudbSelect.value = kyudbCollection;
-  kyudbMixed.classList.toggle("is-hidden", kyudbCollection !== "MGO");
-  if (kyudbCollection === "MGO") kyudbSelect.setAttribute("aria-describedby", kyudbMixed.id);
-  else kyudbSelect.removeAttribute("aria-describedby");
+const sinoryukyuControls = httpControls.get("sinoryukyu").controls;
+sinoryukyuControls.setAttribute("role", "group");
+sinoryukyuControls.dataset.i18nAria = "source.sinoryukyu.collection_label";
+const sinoryukyuFilter = document.createElement("label");
+sinoryukyuFilter.className = "archive-filter";
+const excludeRekidai = document.createElement("input");
+excludeRekidai.type = "checkbox";
+excludeRekidai.id = "exclude-rekidai";
+const excludeLabel = document.createElement("span");
+excludeLabel.dataset.i18n = "source.sinoryukyu.collection.exclude_rekidai";
+sinoryukyuFilter.append(excludeRekidai, excludeLabel);
+sinoryukyuControls.prepend(sinoryukyuFilter);
+let sinoryukyuCollection = "all";
+function setSinoryukyuCollection(value) {
+  sinoryukyuCollection = value === "exclude_rekidai" ? value : "all";
+  excludeRekidai.checked = sinoryukyuCollection === "exclude_rekidai";
 }
-kyudbSelect.addEventListener("change", async () => {
-  setKyudbCollection(kyudbSelect.value);
-  kyudbBox.checked = true;
+excludeRekidai.addEventListener("change", async () => {
+  setSinoryukyuCollection(excludeRekidai.checked ? "exclude_rekidai" : "all");
   updateSource();
   await saveSources();
 });
 
-// The integrated NIKH search is one source with an era and a database-item choice.
-// The provider counts the whole integrated search but serves rows only from one era
-// item, so the window asks for both before sending the one-page query.
+function createCollectionSelector({
+  source,
+  defaultValue,
+  fallbackItems = null,
+  noteId = "",
+  noteKey = "",
+  noteValue = "",
+  onChange,
+}) {
+  const box = sourceBoxes[ONLINE.indexOf(source)];
+  const controls = document.createElement("span");
+  controls.className = `${source}-controls is-hidden`;
+  const label = document.createElement("label");
+  label.dataset.i18n = `source.${source}.collection_label`;
+  const select = document.createElement("select");
+  select.id = label.htmlFor = `${source}-collection`;
+  select.className = `${source}-collection`;
+  const note = noteId ? document.createElement("small") : null;
+  if (note) {
+    note.id = noteId;
+    note.dataset.i18n = noteKey;
+    controls.append(label, select, note);
+  } else {
+    controls.append(label, select);
+  }
+  sourceOptions.get(source).appendChild(controls);
+  const set = value => {
+    const selected = Array.from(select.options).some(option => option.value === value)
+      ? value : defaultValue;
+    select.value = selected;
+    if (note) {
+      const showNote = selected === noteValue;
+      note.classList.toggle("is-hidden", !showNote);
+      if (showNote) select.setAttribute("aria-describedby", note.id);
+      else select.removeAttribute("aria-describedby");
+    }
+    onChange(selected);
+  };
+  const fill = catalog => {
+    const items = fallbackItems ? (catalog?.items || fallbackItems) : catalog.items;
+    select.replaceChildren();
+    for (const entry of items) {
+      const option = document.createElement("option");
+      option.value = entry.id;
+      option.dataset.i18n = `source.${source}.collection.${entry.id}`;
+      option.textContent = t(option.dataset.i18n);
+      select.appendChild(option);
+    }
+    set(fallbackItems ? catalog?.default : catalog.default);
+  };
+  select.addEventListener("change", async () => {
+    set(select.value);
+    box.checked = true;
+    updateSource();
+    await saveSources();
+  });
+  return { box, controls, select, fill, set };
+}
+
+const kyudbBox = sourceBoxes[ONLINE.indexOf("kyudb")];
+let kyudbCollection = "GMS";
+const kyudbSelector = createCollectionSelector({
+  source: "kyudb",
+  defaultValue: "GMS",
+  noteId: "kyudb-mixed",
+  noteKey: "source.kyudb.mixed",
+  noteValue: "MGO",
+  onChange: value => { kyudbCollection = value; },
+});
+const kyudbControls = kyudbSelector.controls;
+const kyudbSelect = kyudbSelector.select;
+function fillKyudbCollections(catalog) { kyudbSelector.fill(catalog); }
+function setKyudbCollection(value) { kyudbSelector.set(value); }
+
+const ryuokiBox = sourceBoxes[ONLINE.indexOf("ryuoki")];
+let ryuokiCollection = "01";
+const ryuokiSelector = createCollectionSelector({
+  source: "ryuoki",
+  defaultValue: "01",
+  fallbackItems: [{ id: "01" }, { id: "05" }],
+  noteId: "ryuoki-layer-note",
+  noteKey: "source.ryuoki.shioki_note",
+  noteValue: "05",
+  onChange: value => { ryuokiCollection = value; },
+});
+const ryuokiControls = ryuokiSelector.controls;
+const ryuokiSelect = ryuokiSelector.select;
+function fillRyuokiCollections(catalog) { ryuokiSelector.fill(catalog); }
+function setRyuokiCollection(value) { ryuokiSelector.set(value); }
+
+const sinicacorpBox = sourceBoxes[ONLINE.indexOf("sinicacorp")];
+let sinicacorpCollection = "akiwi";
+const sinicacorpSelector = createCollectionSelector({
+  source: "sinicacorp",
+  defaultValue: "akiwi",
+  fallbackItems: [{ id: "akiwi" }, { id: "dkiwi" }],
+  onChange: value => { sinicacorpCollection = value; },
+});
+const sinicacorpControls = sinicacorpSelector.controls;
+const sinicacorpSelect = sinicacorpSelector.select;
+function fillSinicacorpCollections(catalog) { sinicacorpSelector.fill(catalog); }
+function setSinicacorpCollection(value) { sinicacorpSelector.set(value); }
+
+// The integrated NIKH search is an official browser launcher (db.history.go.kr
+// robots.txt disallows automated access). It carries only the chosen era portal.
 const historydbBox = sourceBoxes[ONLINE.indexOf("historydb")];
 const historydbSites = ["diachronic", "ancient", "goryeo", "joseon", "modern", "contemp"];
 const historydbControls = document.createElement("span");
@@ -2306,108 +2454,18 @@ for (const site of historydbSites) {
   historydbSiteSelect.appendChild(option);
 }
 historydbSiteSelect.value = "joseon";
-const historydbItemSelect = document.createElement("select");
-historydbItemSelect.className = "historydb-item";
-historydbItemSelect.dataset.i18nAria = "source.historydb.item";
-const historydbPrompt = document.createElement("option");
-historydbPrompt.value = "";
-historydbPrompt.dataset.i18n = "source.historydb.item_prompt";
-historydbItemSelect.appendChild(historydbPrompt);
-historydbControls.append(historydbSiteSelect, historydbItemSelect);
+historydbControls.append(historydbSiteSelect);
 sourceOptions.get("historydb").appendChild(historydbControls);
 let historydbSite = "joseon";
-let historydbItem = "";
-const historydbCatalog = new Map();
-// The era whose catalogue request is in flight, or "" when none is. An era chosen
-// meanwhile is queued instead of dropped, so the dropdown never keeps the old
-// era's "loading" row.
-let historydbLoadingSite = "";
-let historydbReload = false;
-
-function fillHistorydbItems(items) {
-  const keep = historydbItem;
-  historydbItemSelect.replaceChildren();
-  const prompt = document.createElement("option");
-  prompt.value = "";
-  prompt.dataset.i18n = items.length ? "source.historydb.item_prompt" : "source.historydb.no_item";
-  prompt.textContent = t(prompt.dataset.i18n);
-  historydbItemSelect.appendChild(prompt);
-  for (const entry of items) {
-    const option = document.createElement("option");
-    option.value = entry.id;
-    option.textContent = entry.label || entry.id;
-    historydbItemSelect.appendChild(option);
-  }
-  historydbItem = items.some(entry => entry.id === keep) ? keep : "";
-  historydbItemSelect.value = historydbItem;
-}
-
-async function loadHistorydbItems() {
-  const site = historydbSite;
-  if (historydbCatalog.has(site)) {
-    fillHistorydbItems(historydbCatalog.get(site));
-    return;
-  }
-  if (historydbLoadingSite) {
-    if (historydbLoadingSite !== site) historydbReload = true;
-    return;
-  }
-  historydbLoadingSite = site;
-  // historydbItem keeps the saved choice while the catalog loads;
-  // fillHistorydbItems drops it only if this era's list does not contain it.
-  historydbItemSelect.replaceChildren();
-  const loading = document.createElement("option");
-  loading.value = "";
-  loading.textContent = t("source.historydb.catalog_loading");
-  historydbItemSelect.appendChild(loading);
-  try {
-    const answer = await api().historydb_catalog(site);
-    // Another era was chosen while this answered: the queued reload words the
-    // dropdown, so this answer is only kept for when that era is chosen again.
-    if (answer.error || !Array.isArray(answer.items)) {
-      if (historydbSite !== site) return;
-      const failed = document.createElement("option");
-      failed.value = "";
-      failed.disabled = true;
-      failed.dataset.i18n = "source.historydb.catalog_failed"; failed.textContent = t("source.historydb.catalog_failed");
-      historydbItemSelect.replaceChildren(failed);
-      return;
-    }
-    historydbCatalog.set(site, answer.items);
-    if (historydbSite === site) fillHistorydbItems(answer.items);
-  } catch {
-    if (historydbSite !== site) return;
-    const failed = document.createElement("option");
-    failed.value = "";
-    failed.disabled = true;
-    failed.dataset.i18n = "source.historydb.catalog_failed"; failed.textContent = t("source.historydb.catalog_failed");
-    historydbItemSelect.replaceChildren(failed);
-  } finally {
-    historydbLoadingSite = "";
-    if (historydbReload) {
-      historydbReload = false;
-      if (historydbBox.checked) loadHistorydbItems();
-    }
-  }
-}
 
 historydbSiteSelect.addEventListener("change", async () => {
   historydbSite = historydbSiteSelect.value;
-  historydbItem = "";
-  historydbBox.checked = true;
-  updateSource();
-  loadHistorydbItems();
-  await saveSources();
-});
-historydbItemSelect.addEventListener("change", async () => {
-  historydbItem = historydbItemSelect.value;
   historydbBox.checked = true;
   updateSource();
   await saveSources();
 });
 historydbBox.addEventListener("change", () => {
   historydbControls.classList.toggle("is-hidden", !historydbBox.checked);
-  if (historydbBox.checked) loadHistorydbItems();
 });
 
 // NAHF returns rows only for one source-library collection at a time. The
@@ -2426,10 +2484,13 @@ let nahfItem = "";
 let nahfCatalogLoaded = false;
 let nahfLoading = false;
 // The sub-option choices are saved beside the source list. They are applied
-// before the catalogues load, so the historydb item and NAHF collection can be
-// restored once their options arrive.
+// before the catalogues load, so the NAHF collection can be restored once its
+// options arrive.
 function applySourceOptions(options) {
   setKyudbCollection(options?.kyudb_collection);
+  setSinoryukyuCollection(options?.sinoryukyu_collection);
+  setRyuokiCollection(options?.ryuoki_collection);
+  setSinicacorpCollection(options?.sinicacorp_collection);
   if (!options || typeof options !== "object") return;
   if (
     typeof options.historydb_site === "string"
@@ -2438,7 +2499,6 @@ function applySourceOptions(options) {
     historydbSite = options.historydb_site;
     historydbSiteSelect.value = historydbSite;
   }
-  if (typeof options.historydb_item === "string") historydbItem = options.historydb_item;
   if (typeof options.nahf_item === "string") nahfItem = options.nahf_item;
   if (
     typeof options.ships_database === "string"
@@ -2658,7 +2718,16 @@ const SOURCE_OFFICIAL = {
   uigwe: "https://www.museum.go.kr/uigwe/",
   fosizhi: "https://buddhistinformatics.dila.edu.tw/fosizhi/",
   nrich_epigraphy: "https://portal.nrich.go.kr/kor/ksmUsrList.do?menuIdx=584",
+  diary: "https://diary.ugyo.net/",
+  waks: "https://waks.aks.ac.kr/etc/guide.aspx",
+  regional: "https://record.or.kr/board/help",
+  jozen: "https://jodoshuzensho.jp/jozensearch_post/howto/",
+  jurin: "https://www2.sal.tohoku.ac.jp/jurin/about.html",
+  shinshu: "https://j-soken.jp/cgi-bin/kensaku2.html",
+  sinoryukyu: "http://sino-ryukyu.digital.ntu.edu.tw/",
+  huidian: "http://cspis.digital.ntu.edu.tw/system.php",
   jicheng: "https://jicheng.tw/tcm/help/search.html",
+  sinicacorp: "https://lingcorpus.iis.sinica.edu.tw/ancient/",
 };
 let sourceOfficialUrl = "";
 sourceOfficialLink.addEventListener("click", event => {
@@ -2922,30 +2991,68 @@ function selectedLocalReady(code) {
 function hasUsableSources() {
   return sources().some(code => LOCAL_SOURCES.includes(code) ? selectedLocalReady(code) : true);
 }
+// A folded group must not hide a choice made elsewhere, such as a restored
+// selection or the work finder. Only a new choice opens it, so a group the
+// reader folds stays folded and reports its number of selected sources.
+function updateSourceRegions() {
+  for (const region of sourceRegions) {
+    const codes = region.sources.filter(code => sourceBoxes[ONLINE.indexOf(code)].checked);
+    // Restoring another selection can swap one source for another, so compare
+    // which sources are chosen and not how many.
+    if (codes.some(code => !region.chosen.includes(code))) region.section.open = true;
+    region.chosen = codes;
+    const chosen = codes.length;
+    region.selected.classList.toggle("is-hidden", !chosen);
+    region.selected.dataset.i18n = "sources.region_selected";
+    region.selected.dataset.i18nVars = JSON.stringify({ n: chosen });
+    region.selected.textContent = t("sources.region_selected", { n: numberText(chosen) });
+  }
+}
+// Focus cannot enter a folded group.
+function focusSource(control) {
+  const region = control?.closest?.(".source-region");
+  if (region) region.open = true;
+  control?.focus();
+}
 function updateWelcome() {
   const help = document.getElementById("welcome-help");
   help.classList.toggle("is-hidden", hasUsableSources());
 }
+// Disabling or hiding a focused control drops keyboard focus to the page. The
+// control gets it back when it can be used again, unless focus has moved on. A
+// finished search hides Stop, so its focus goes to the search button.
+let heldFocus = null;
+function holdFocus(before) {
+  const usable = node => node.isConnected && !node.disabled && !node.closest(".is-hidden");
+  if (before && before !== document.body && !usable(before)) heldFocus = before;
+  if (!heldFocus) return;
+  const active = document.activeElement;
+  if (active && active !== document.body && active !== heldFocus) { heldFocus = null; return; }
+  const stopped = heldFocus.id === "search-stop" && heldFocus.classList.contains("is-hidden");
+  const target = stopped ? document.querySelector("#search .go") : heldFocus;
+  if (!target.isConnected) heldFocus = null;
+  else if (usable(target)) { heldFocus = null; target.focus(); }
+}
 function updateSource() {
+  const focused = document.activeElement;
   const chosen = sources();
   allSourceBoxes().forEach(box => {
     const missing = LOCAL_SOURCES.includes(box.value) && !selectedLocalReady(box.value);
     if (missing && box.checked) box.checked = false;
     box.disabled = savingSources || missing || (!box.checked && chosen.length >= MAX_SOURCES);
   });
+  updateSourceRegions();
   showLocalControls();
   shipsControls.classList.toggle("is-hidden", !shipsBox.checked);
   kyudbControls.classList.toggle("is-hidden", !kyudbBox.checked);
+  ryuokiControls.classList.toggle("is-hidden", !ryuokiBox.checked);
+  sinicacorpControls.classList.toggle("is-hidden", !sinicacorpBox.checked);
+  for (const { box, controls } of httpControls.values()) {
+    controls.classList.toggle("is-hidden", !box.checked);
+  }
   docuskyProfiles.classList.toggle("is-hidden", !docuskyBox.checked);
   if (historydbControls) {
     historydbControls.classList.toggle("is-hidden", !historydbBox.checked);
-    if (
-      historydbBox.checked
-      && !historydbCatalog.has(historydbSite)
-      && historydbLoadingSite !== historydbSite
-    ) {
-      loadHistorydbItems();
-    }
   }
   if (nahfControls) {
     nahfControls.classList.toggle("is-hidden", !nahfBox.checked);
@@ -2957,6 +3064,7 @@ function updateSource() {
   updateSearchScope();
   syncSourceChoiceReason();
   syncSearchButton();
+  if (typeof holdFocus === "function") holdFocus(focused);
 }
 const homeButton = document.getElementById("home");
 homeButton.addEventListener("click", () => showView("search"));
@@ -2993,6 +3101,18 @@ if (topHeader) {
   if (typeof ResizeObserver === "function") new ResizeObserver(reserveTop).observe(topHeader);
   else window.addEventListener("resize", reserveTop);
   reserveTop();
+}
+// A sticky notice covers the top of its scroll area. The area reserves the
+// notice's height, or a control reached with Shift+Tab stops behind it.
+for (const [selector, property] of [
+  ["#sources-selection-notice", "--source-notice-space"],
+  ["#review-dialog .review-notice", "--review-notice-space"],
+]) {
+  const notice = document.querySelector(selector);
+  if (!notice || typeof ResizeObserver !== "function") continue;
+  new ResizeObserver(() => requestAnimationFrame(() => {
+    document.documentElement.style.setProperty(property, `${Math.ceil(notice.getBoundingClientRect().height)}px`);
+  })).observe(notice);
 }
 allSourceBoxes().forEach(box => box.addEventListener("change", async () => {
   updateSource();
@@ -3646,11 +3766,11 @@ async function selectWorkFinderOnline(match) {
   if (!box.checked && sources().length >= MAX_SOURCES) {
     const note = typeof document.getElementById === "function" ? document.getElementById("sources-selection-notice") : null;
     if (note) {
-      const msg = t("source.pick");
+      const msg = t("sources.limit_reached");
       if (typeof setLiveStatusText === "function") setLiveStatusText(note, msg, { reannounce: true });
       else note.textContent = msg;
     }
-    allSourceBoxes().find(item => item.checked)?.focus();
+    focusSource(allSourceBoxes().find(item => item.checked));
     return;
   }
   if (!box.checked && sources().length < MAX_SOURCES) {
@@ -3659,7 +3779,12 @@ async function selectWorkFinderOnline(match) {
   if (match.source === "historydb" && match.site && historydbSites.includes(match.site)) {
     historydbSite = match.site;
     historydbSiteSelect.value = match.site;
-    historydbItem = "";
+  } else if (match.source === "kyudb" && match.collection &&
+      Array.from(kyudbSelect.options).some(option => option.value === match.collection)) {
+    setKyudbCollection(match.collection);
+  } else if (match.source === "ryuoki" && match.collection &&
+      Array.from(ryuokiSelect.options).some(option => option.value === match.collection)) {
+    setRyuokiCollection(match.collection);
   } else if (match.source === "docusky" && match.database && typeof docuskySelect !== "undefined") {
     const targetSource = match.database === "佛寺志靈應故事" ? "docusky" : `docusky:${match.database}`;
     if (![...docuskySelect.options].some(option => option.value === targetSource)) {
@@ -3671,13 +3796,17 @@ async function selectWorkFinderOnline(match) {
   updateSource();
   updateSelectionNotice();
   if (match.source === "kyudb" && kyudbSelect.options.length) {
-    // The guide identifies the archive only. Let the reader check the group
-    // immediately, without moving focus back after a slow preference write.
-    kyudbSelect.focus();
+    // Archive-wide entries preserve the group. Focus it before a slow
+    // preference write so readers can verify or change the choice.
+    focusSource(kyudbSelect);
+    return saveSources();
+  }
+  if (match.source === "sinoryukyu") {
+    focusSource(excludeRekidai);
     return saveSources();
   }
   await saveSources();
-  box.focus();
+  focusSource(box);
 }
 async function openWorkFinderRelease(pk) {
   try {
@@ -3772,6 +3901,7 @@ function syncResultsBar() {
 function syncSearchButton() {
   const button = document.querySelector("#search .go");
   if (!button) return;
+  const focused = document.activeElement;
   const run = typeof activeRun === "undefined" ? null : activeRun;
   const active = Boolean(run && !run.finished);
   // An empty source selection is routed to the source view by the submit
@@ -3796,6 +3926,7 @@ function syncSearchButton() {
   globalThis.workspaceUI?.busy(searchBusy);
   globalThis.syncNormalizationButtons?.();
   syncResultsBar();
+  if (typeof holdFocus === "function") holdFocus(focused);
 }
 function updateSelectionNotice() {
   const notice = document.getElementById("selection-notice");
@@ -3805,12 +3936,18 @@ function updateSelectionNotice() {
   const changed = submitted.length > 0 && (submitted.length !== selected.length
     || submitted.some((source, index) => source !== selected[index])
     || lastAnswers.some(({ source, request }) => source === "historydb"
-      ? request?.site !== historydbSite || request?.item !== historydbItem
+      ? request?.site !== historydbSite
       : source === "nahf"
         ? request?.item !== nahfItem
         : source === "kyudb"
           ? (request?.collection ?? "GMS") !== kyudbCollection
-          : source === "ships" && request?.database !== shipsDatabase));
+          : source === "sinoryukyu"
+            ? (request?.collection ?? "all") !== sinoryukyuCollection
+            : source === "ryuoki"
+              ? (request?.collection ?? "01") !== ryuokiCollection
+              : source === "sinicacorp"
+                ? (request?.collection ?? "akiwi") !== sinicacorpCollection
+                : source === "ships" && request?.database !== shipsDatabase));
   const text = changed ? t("results.selection_changed") : "";
   if (typeof setLiveStatusText === "function") setLiveStatusText(notice, text);
   else notice.textContent = text;
@@ -3836,18 +3973,40 @@ function updateSearchScope() {
   list.replaceChildren(...chosen.map(code => {
     const item = document.createElement("li");
     item.dataset.source = code;
-    item.textContent = code === "kyudb" ? kyudbTarget(kyudbCollection) : sourceName(code);
+    if (code === "kyudb") item.textContent = collectionTarget(code, kyudbCollection);
+    else if (code === "sinoryukyu") item.textContent = collectionTarget(code, sinoryukyuCollection);
+    else if (code === "ryuoki") item.textContent = collectionTarget(code, ryuokiCollection);
+    else if (code === "sinicacorp") item.textContent = collectionTarget(code, sinicacorpCollection);
+    else item.textContent = sourceName(code);
     return item;
   }));
   list.classList.toggle("is-hidden", chosen.length === 0);
+  const warning = document.getElementById("search-transport-warning");
+  if (warning) {
+    const exposed = chosen.filter(code => HTTP_SOURCES.includes(code));
+    warning.hidden = exposed.length === 0;
+    warning.textContent = exposed.length ? t("search.http_warning", { sources: joinText(exposed.map(sourceName)) }) : "";
+    // Pattern fields are left out: a pattern search never reaches these sources.
+    for (const id of ["query", "first", "second"]) {
+      const field = document.getElementById(id);
+      if (!field) continue;
+      const descriptions = new Set((field.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
+      if (warning.hidden) descriptions.delete(warning.id);
+      else descriptions.add(warning.id);
+      field.setAttribute("aria-describedby", [...descriptions].join(" "));
+    }
+  }
 }
 
-// Only new searches follow the selector. Older saved searches without a
-// collection predate the selector and always searched historical documents.
-function kyudbTarget(collection) {
-  const key = `source.kyudb.collection.${collection || "GMS"}`;
+// Older searches without a stored choice used the original provider default.
+function collectionTarget(code, collection) {
+  const fallback = code === "kyudb" ? "GMS"
+    : code === "ryuoki" ? "01"
+      : code === "sinicacorp" ? "akiwi"
+        : "all";
+  const key = `source.${code}.collection.${collection || fallback}`;
   const label = t(key);
-  const name = sourceName("kyudb");
+  const name = sourceName(code);
   return label === key ? name : joinText([name, label]);
 }
 
@@ -3871,7 +4030,14 @@ function clearSourceChoiceReason() {
 }
 function syncSourceChoiceReason() {
   const note = document.getElementById("sources-selection-notice");
-  if (!note || !sourceChoiceReasonVisible) return;
+  if (!note) return;
+  if (!sourceChoiceReasonVisible) {
+    // The boxes left over become disabled at the limit; say why.
+    const limit = sources().length >= MAX_SOURCES ? t("sources.limit_reached") : "";
+    if (typeof setLiveStatusText === "function") setLiveStatusText(note, limit);
+    else note.textContent = limit;
+    return;
+  }
   // A visible reason follows the catalog and disappears as soon as the
   // selection can run, so it never lingers over a usable target.
   if (hasUsableSources()) { clearSourceChoiceReason(); return; }
@@ -3990,6 +4156,120 @@ function omissionLabel(key) {
   return label;
 }
 
+// A long passage opens at its hits: only text far from every hit is folded, so
+// each marked occurrence stays on screen. Without a mark the opening is shown.
+const FOLD_OVER = 240;
+const FOLD_CONTEXT = 60;
+const FOLD_MIN = 40;
+const FOLD_OPENING = 180;
+const JOINS_PREVIOUS = /^[\uDC00-\uDFFF\uFE00-\uFE0F\p{M}]/u;
+// Whole characters only: a cut must not separate a surrogate pair or a
+// variation selector from the character before it.
+function foldBoundary(text, index) {
+  let at = Math.max(0, Math.min(index, text.length));
+  while (at > 0 && at < text.length && (JOINS_PREVIOUS.test(text[at])
+    || (text[at] === "\uDB40" && /[\uDD00-\uDDEF]/.test(text[at + 1] || "")))) at++;
+  return at;
+}
+function foldRanges(text, hits) {
+  if (text.length <= FOLD_OVER) return [];
+  const shown = hits.length
+    ? hits.map(([start, end]) => [start - FOLD_CONTEXT, end + FOLD_CONTEXT])
+    : [[0, FOLD_OPENING]];
+  const folds = [];
+  let at = 0;
+  for (const [start, end] of [...shown.sort((a, b) => a[0] - b[0]), [text.length, text.length]]) {
+    const from = foldBoundary(text, at);
+    const to = foldBoundary(text, start);
+    if (to - from >= FOLD_MIN) folds.push([from, to]);
+    at = Math.max(at, end);
+  }
+  return folds;
+}
+
+// Folds the source text held in `parts` (elements filled by marked()) and puts
+// the control after `line`. The text stays in the document and only the
+// `is-folded` class on `host` changes, so KWIC can move the nodes meanwhile.
+// The fold label is selectable: a copy across a fold must not read as
+// continuous source text.
+function foldExcerpt(host, line, parts, item) {
+  if (line.hidden) return;
+  const runs = [];
+  const hits = [];
+  let text = "";
+  for (const part of parts) {
+    for (const node of part.childNodes) {
+      if (node.nodeType !== 3 && node.matches(".omitted")) continue;
+      const start = text.length;
+      text += node.textContent;
+      if (node.nodeType === 3) runs.push({ node, part, start, end: text.length });
+      else hits.push([start, text.length]);
+    }
+  }
+  const folds = foldRanges(text, hits);
+  if (!folds.length) return;
+  const pieces = new Map(folds.map(fold => [fold, []]));
+  for (const { node, part, start, end } of runs) {
+    const cut = [];
+    let at = start;
+    for (const fold of folds) {
+      const from = Math.max(fold[0], start);
+      const to = Math.min(fold[1], end);
+      if (from >= to) continue;
+      if (from > at) cut.push(text.slice(at, from));
+      const piece = document.createElement("span");
+      piece.className = "fold-text";
+      piece.textContent = text.slice(from, to);
+      pieces.get(fold).push({ piece, part });
+      cut.push(piece);
+      at = to;
+    }
+    if (!cut.length) continue;
+    if (at < end) cut.push(text.slice(at, end));
+    node.replaceWith(...cut);
+  }
+  for (const found of pieces.values()) {
+    // One label per fold, in the matched passage when the fold reaches it: the
+    // reader can hide the surrounding context.
+    const { piece } = found.find(({ part }) => !part.matches(".ctx")) || found[0];
+    const label = document.createElement("span");
+    label.className = "fold-mark";
+    label.lang = document.documentElement.lang || "";
+    label.textContent = t("results.folded");
+    piece.before(label);
+  }
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "link-button fold-toggle";
+  const count = Array.from(text).length;
+  const show = open => {
+    host.classList.toggle("is-folded", !open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.textContent = open ? t("results.fold") : t("results.unfold", { n: numberText(count) }, count);
+    toggle.setAttribute("aria-label", item
+      ? t("review.item_action", { item, action: toggle.textContent }) : toggle.textContent);
+  };
+  toggle.addEventListener("click", event => {
+    const open = host.classList.contains("is-folded");
+    // Opening adds text above the hit and closing removes it above the button;
+    // the place the reader is looking at must not move.
+    const anchor = open ? line.querySelector("mark.term") || line : toggle;
+    const scroller = host.closest(".dialog-scroll")
+      || (matchMedia("(min-width: 720px)").matches ? document.getElementById("main") : document.scrollingElement);
+    const top = anchor.getBoundingClientRect().top;
+    show(open);
+    scroller.scrollTop += anchor.getBoundingClientRect().top - top;
+    // The button is now below the whole text. From the keyboard, reading starts
+    // at the text; the next Tab reaches the button again.
+    if (open && event.detail === 0) {
+      line.tabIndex = -1;
+      line.focus({ preventScroll: true });
+    }
+  });
+  show(false);
+  line.after(toggle);
+}
+
 const CITATION_FIELDS = Object.freeze([
   ["item_id", "source.vietdien.citation_item"],
   ["title_han", "source.vietdien.citation_title"],
@@ -4043,6 +4323,39 @@ const CITATION_FIELDS = Object.freeze([
   ["ryuoki_form", "source.ryuoki.citation_form"],
   ["ryuoki_editor", "source.ryuoki.citation_editor"],
   ["ryuoki_provider", "source.ryuoki.citation_provider"],
+  ["diary_id", "source.diary.citation_id"],
+  ["diary_section", "source.diary.citation_section"],
+  ["waks_id", "source.waks.citation_id"],
+  ["waks_project", "source.waks.citation_project"],
+  ["waks_institution", "source.waks.citation_institution"],
+  ["waks_book", "source.waks.citation_book"],
+  ["waks_author", "source.waks.citation_author"],
+  ["waks_contact", "source.waks.citation_contact"],
+  ["waks_provider", "source.waks.citation_provider"],
+  ["regional_id", "source.regional.citation_id"],
+  ["regional_institution", "source.regional.citation_institution"],
+  ["regional_type", "source.regional.citation_type"],
+  ["regional_category", "source.regional.citation_category"],
+  ["regional_author", "source.regional.citation_author"],
+  ["jozen_line", "source.jozen.citation_line"],
+  ["jozen_author_volume", "source.jozen.citation_author_volume"],
+  ["jurin_key", "source.jurin.citation_key"],
+  ["jurin_author", "source.jurin.citation_author"],
+  ["jurin_date", "source.jurin.citation_date"],
+  ["jurin_location", "source.jurin.citation_location"],
+  ["shinshu_edition", "source.shinshu.citation_edition"],
+  ["shinshu_location", "source.shinshu.citation_location"],
+  ["sinoryukyu_id", "source.sinoryukyu.citation_id"],
+  ["sinoryukyu_source", "source.sinoryukyu.citation_source"],
+  ["sinoryukyu_date", "source.sinoryukyu.citation_date"],
+  ["sinicacorp_collection", "source.sinicacorp.citation_collection"],
+  ["sinicacorp_work", "source.sinicacorp.citation_work"],
+  ["sinicacorp_chapter", "source.sinicacorp.citation_chapter"],
+  ["sinicacorp_passage", "source.sinicacorp.citation_passage"],
+  ["sinicacorp_provider", "source.sinicacorp.citation_provider"],
+  ["huidian_id", "source.huidian.citation_id"],
+  ["huidian_heading", "source.huidian.citation_heading"],
+  ["huidian_date", "source.huidian.citation_date"],
   ["nrich_epigraphy_period", "source.nrich_epigraphy.citation_period"],
   ["nrich_epigraphy_transcription", "source.nrich_epigraphy.citation_transcription"],
   ["nrich_epigraphy_interpretation", "source.nrich_epigraphy.citation_interpretation"],
@@ -4050,16 +4363,21 @@ const CITATION_FIELDS = Object.freeze([
 
 function card(row, number, section) {
   const node = document.getElementById("card").content.firstElementChild.cloneNode(true);
-  if (typeof reviewUI !== "undefined") reviewUI.card(node, row, section, number);
   if (typeof row.id === "string" && (
     row.id.startsWith("csid:") || row.id.startsWith("cand:") || row.id.startsWith("ryuoki:") ||
+    row.id.startsWith("jozen:") ||
+    row.id.startsWith("jurin:") ||
+    row.id.startsWith("shinshu:") ||
     row.id.startsWith("nrich_epigraphy:") ||
-    ((row.id.startsWith("kyudb:") || row.id.startsWith("woodslip:") || row.id.startsWith("fosizhi:") || row.id.startsWith("uigwe:")) && !row.segment)
+    (!row.segment && /^(?:sinoryukyu|huidian|kyudb|woodslip|fosizhi|uigwe|diary|regional|waks):/.test(row.id))
   )) {
     node.querySelector(".text").hidden = true;
   }
-  if (typeof row.id === "string" && /^(?:nrich|vietdien|aksarchive|kyudb|woodslip|mokkanko|fosizhi|uigwe):/.test(row.id)) {
-    // Mixed Hanja/Idu (NRICH), Hán/Nôm OCR (Việt Điện) or Korean/Han manuscripts
+  // After the hidden check above: a passage the card may not show is not
+  // offered to the character comparison either.
+  if (typeof reviewUI !== "undefined") reviewUI.card(node, row, section, number);
+  if (typeof row.id === "string" && /^(?:nrich|sinoryukyu|huidian|diary|regional|vietdien|kyudb|woodslip|mokkanko|fosizhi|uigwe|waks):/.test(row.id)) {
+    // Mixed Hanja/Idu (NRICH), Hán/Nôm OCR (Việt Điển) or Korean/Han manuscripts
     // (AKS archive, Kyujanggak): no determined language. Keep the supplied text
     // without assigning a reading language from its characters.
     for (const part of [".text", ".before", ".seg", ".after"]) {
@@ -4083,7 +4401,8 @@ function card(row, number, section) {
   node.querySelector(".era").textContent = eraText(row.era);
   const patternBadge = node.querySelector(".pattern-id");
   if (patternBadge) {
-    if (row.pattern_id) {
+    // One expression typed in the window has only an internal ID.
+    if (row.pattern_id && row.pattern_id !== "gui-pattern") {
       patternBadge.textContent = t("results.pattern_id_label", { id: row.pattern_id });
       patternBadge.classList.remove("is-hidden");
     } else {
@@ -4095,7 +4414,9 @@ function card(row, number, section) {
     node.dataset.matchedField = row.matched_field;
   }
   const reasons = node.querySelector(".reasons");
-  row.reasons.forEach(code => {
+  // A break is a fact about the source text, not a reason for the row's group.
+  const crossesBreak = row.edges && row.edges.crosses_break === true;
+  [...row.reasons, ...(crossesBreak ? ["crosses_break"] : [])].forEach(code => {
     const span = document.createElement("span");
     span.className = "reason";
     span.textContent = t(`reason.${code}`);
@@ -4109,6 +4430,10 @@ function card(row, number, section) {
   const after = node.querySelector(".after");
   after.appendChild(marked(parts.after));
   if (parts.omittedAfter) after.appendChild(omissionLabel("results.omitted_after"));
+  if (typeof foldExcerpt === "function" && parts.before.length + parts.segment.length + parts.after.length > FOLD_OVER) {
+    foldExcerpt(node, node.querySelector(".text"), [before, node.querySelector(".seg"), after],
+      joinText([String(number), row.title || ""].filter(Boolean)));
+  }
   const citation = node.querySelector(".citation");
   if (citation && row.citation) {
     const parts = [];
@@ -4174,7 +4499,7 @@ function card(row, number, section) {
         void openLocalContext({ source_id: ctxSource, snapshot_id: ctxAnswer.snapshot_id, row_id: row.id });
       }
     });
-    node.querySelector("header")?.append(ctxBtn);
+    node.querySelector(".card-actions")?.append(ctxBtn);
   }
   globalThis.workspaceUI?.prepareCard(node);
   return node;
@@ -4396,13 +4721,24 @@ function setupJump(section, total, go) {
   box.setAttribute("list", options.id);
   box.max = String(total);
   box.value = "";
-  const step = total > 500 ? 100 : 50;
+  let step = total > 500 ? 100 : 50;
+  if (total > 5000) {
+    let base = 100;
+    outer: while (true) {
+      for (const mult of [1, 2, 5]) {
+        step = base * mult;
+        if (Math.ceil(total / step) <= 100) break outer;
+      }
+      base *= 10;
+    }
+  }
   options.replaceChildren(...Array.from({ length: Math.ceil(total / step) }, (_, i) => {
     const option = document.createElement("option");
     option.value = String(i * step + 1);
     return option;
   }));
-  section.querySelector(".jump").hidden = total <= 1;
+  // A short list is quicker to read than to jump through.
+  section.querySelector(".jump").hidden = total <= 10;
   const jump = () => {
     const number = resultState.jumpNumber(box.value, total);
     if (number === null) return;
@@ -4522,10 +4858,10 @@ function sourceSummary(info) {
   if (info.name === "cbeta") return summaryText("source.cbeta.summary", info);
   if (info.name === "cyberseodang") return summaryText("source.cyberseodang.summary", info);
   if (info.name === "historydb") {
-    const summary = summaryText("source.historydb.summary", info);
-    const parts = [summary, t(`source.historydb.site.${info.site}`)];
-    if (info.item_label) parts.push(info.item_label);
-    return joinText(parts);
+    const summary = t("source.historydb.summary", info);
+    return info.site
+      ? joinText([summary, t(`source.historydb.site.${info.site}`)])
+      : summary;
   }
   if (info.name === "sillok") return summaryText("source.sillok.summary", info);
   if (info.name === "ith") return summaryText("source.ith.summary", info);
@@ -4535,7 +4871,7 @@ function sourceSummary(info) {
   }
   if (info.name === "vietdien") return summaryText("source.vietdien.summary", info);
   if (info.name === "sat") return summaryText("source.sat.summary", info);
-  if (info.name === "aksarchive") return summaryText("source.aksarchive.summary", info);
+  if (info.name === "aksarchive") return t("source.aksarchive.summary", info);
   if (info.name === "ships") {
     const summary = t("source.ships.summary", info);
     return info.database
@@ -4555,9 +4891,33 @@ function sourceSummary(info) {
   }
   if (info.name === "woodslip") return summaryText("source.woodslip.summary", info);
   if (info.name === "mokkanko") return summaryText("source.mokkanko.summary", info);
-  if (info.name === "ryuoki") return summaryText("source.ryuoki.summary", info);
+  if (info.name === "ryuoki") {
+    const summary = summaryText("source.ryuoki.summary", info);
+    return info.collection
+      ? joinText([summary, t(`source.ryuoki.collection.${info.collection}`)])
+      : summary;
+  }
   if (info.name === "uigwe") return summaryText("source.uigwe.summary", info);
   if (info.name === "fosizhi") return summaryText("source.fosizhi.summary", info);
+  if (info.name === "diary") return summaryText("source.diary.summary", info);
+  if (info.name === "waks") return summaryText("source.waks.summary", info);
+  if (info.name === "regional") return summaryText("source.regional.summary", info);
+  if (info.name === "jozen") return summaryText("source.jozen.summary", info);
+  if (info.name === "jurin") return summaryText("source.jurin.summary", info);
+  if (info.name === "shinshu") return summaryText("source.shinshu.summary", info);
+  if (info.name === "sinoryukyu") {
+    const summary = summaryText("source.sinoryukyu.summary", info);
+    return info.collection
+      ? joinText([summary, t(`source.sinoryukyu.collection.${info.collection}`)])
+      : summary;
+  }
+  if (info.name === "sinicacorp") {
+    const summary = summaryText("source.sinicacorp.summary", info);
+    return info.collection
+      ? joinText([summary, t(`source.sinicacorp.collection.${info.collection}`)])
+      : summary;
+  }
+  if (info.name === "huidian") return summaryText("source.huidian.summary", info);
   if (info.name === "nrich_epigraphy") return summaryText("source.nrich_epigraphy.summary", info);
   if (info.name === "nrich") {
     const coverage = info.coverage || {};
@@ -4583,15 +4943,27 @@ function sourceSummary(info) {
 }
 
 // Counts a source summary may show; each is formatted for the interface language.
-const SUMMARY_COUNTS = ["items", "total", "records", "books", "juans", "accepted", "excluded", "excerpt_items", "response_items", "occurrences"];
+const SUMMARY_COUNTS = [
+  "items", "total", "records", "books", "juans", "accepted", "excluded", "excerpt_items",
+  "response_items", "occurrences", "variant_items", "huidian_total", "zeli_total",
+];
 // The count whose noun the English summary inflects; others are worded so that
 // their noun does not follow the number. CBETA's "juan" does not inflect.
 const SUMMARY_PLURAL = Object.freeze({
-  ndl: "total", cyberseodang: "total", historydb: "total", sillok: "total", nahf: "total", docusky: "total",
-  ith: "items", vietdien: "items", sat: "items", aksarchive: "items", thdl: "items", csid: "items",
+  ndl: "total", cyberseodang: "total", sillok: "total", nahf: "total", docusky: "total",
+  ith: "items", vietdien: "items", sat: "items", thdl: "items", csid: "items",
   cand: "items", kyudb: "items", woodslip: "items", mokkanko: "items", ryuoki: "items",
   uigwe: "items",
   nrich_epigraphy: "items",
+  sinoryukyu: "items",
+  huidian: "items",
+  jozen: "items",
+  jurin: "items",
+  shinshu: "items",
+  diary: "items",
+  regional: "items",
+  sinicacorp: "items",
+  waks: "items",
 });
 function summaryText(key, info) {
   const count = SUMMARY_PLURAL[info.name];
@@ -4629,6 +5001,15 @@ const REFERENCE_SOURCES = Object.freeze({
   ryuoki: { label: "source.ryuoki.candidates", note: "source.ryuoki.candidate_note" },
   uigwe: { label: "source.uigwe.candidates", note: "source.uigwe.candidate_note" },
   fosizhi: { label: "source.fosizhi.candidates", note: "source.fosizhi.candidate_note" },
+  diary: { label: "source.diary.candidates", note: "source.diary.candidate_note" },
+  regional: { label: "source.regional.candidates", note: "source.regional.candidate_note" },
+  jozen: { label: "source.jozen.candidates", note: "source.jozen.candidate_note" },
+  jurin: { label: "source.jurin.candidates", note: "source.jurin.candidate_note" },
+  shinshu: { label: "source.shinshu.candidates", note: "source.shinshu.candidate_note" },
+  sinoryukyu: { label: "source.sinoryukyu.candidates", note: "source.sinoryukyu.candidate_note" },
+  sinicacorp: { label: "source.sinicacorp.candidates", note: "source.sinicacorp.candidate_note" },
+  waks: { label: "source.waks.candidates", note: "source.waks.candidate_note" },
+  huidian: { label: "source.huidian.candidates", note: "source.huidian.candidate_note" },
   nrich_epigraphy: { label: "source.nrich_epigraphy.candidates", note: "source.nrich_epigraphy.candidate_note" },
 });
 const panelAnswers = new WeakMap();
@@ -4736,7 +5117,9 @@ function renderPanel(panel, name, answer, request) {
     if (continuation) continuation.classList.add("is-inactive");
     if (sortScope) sortScope.classList.add("is-inactive");
     const link = external.querySelector("a");
-    setPanelControlText(panel, link, t(name === "jicheng" ? "source.jicheng.open" : "source.external.open"));
+    // A link without the reader's keyword must not promise search results.
+    setPanelControlText(panel, link, t(name === "jicheng" ? "source.jicheng.open"
+      : name === "historydb" ? "source.official_link" : "source.external.open"));
     link.href = answer.external_search_url;
     link.onclick = event => {
       event.preventDefault();
@@ -5525,60 +5908,37 @@ function renderSessionContinuation(panel, entry) {
 }
 
 async function advanceItkcSession(entry, panel) {
-  const run = typeof activeRun === "undefined" ? null : activeRun;
-  if (!searchLifecycle.canResume(run, entry, searchVersion, lastAnswers, searchBusy || normBusy)) return;
   const session = entry.answer?.session;
   if (!session || session.state === "cancelled" || session.completed >= session.total) return;
   if (session.advancing) return;
-
-  session.advancing = true;
-  session.advanceError = null;
-  run.finished = false;
-  run.stopAck = "none";
-
-  const token = trackPending(run);
-  try {
-    renderSessionContinuation(panel, entry);
-    setStatusKey("results.searching");
-    syncSearchButton();
-    const gen = entry.request.generation ?? run.version;
-    const apiObj = typeof api === "function" ? api() : null;
-    if (!apiObj || typeof apiObj.advance_itkc_search !== "function") return;
-    const res = await apiObj.advance_itkc_search(session.id, gen);
-
-    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
-
-    if (res?.id === session.id) {
-      session.state = res.state;
-      session.revision = res.revision;
-      session.completed = res.completed;
-      session.next_collection = res.next_collection;
-      session.counts = res.counts;
-      session.datedCounts = res.dated_counts || null;
-      session.eraKinds = Array.isArray(res.era_kinds) ? [...res.era_kinds] : [];
-      session.source = res.source;
-      session.advanceError = res.state === "failed" ? res.error : null;
-    } else if (res && res.error) {
-      if (res.error === "source_cap") {
-        session.state = "failed";
-        session.error = res.error;
-        session.advanceError = res.error;
+  return advanceContinuation(entry, panel, session, {
+    render: renderSessionContinuation,
+    method: "advance_itkc_search",
+    fetchNext: (apiObj, gen) => apiObj.advance_itkc_search(session.id, gen),
+    applyResponse(res) {
+      if (res?.id === session.id) {
+        session.state = res.state;
+        session.revision = res.revision;
+        session.completed = res.completed;
+        session.next_collection = res.next_collection;
+        session.counts = res.counts;
+        session.datedCounts = res.dated_counts || null;
+        session.eraKinds = Array.isArray(res.era_kinds) ? [...res.era_kinds] : [];
+        session.source = res.source;
+        session.advanceError = res.state === "failed" ? res.error : null;
+      } else if (res && res.error) {
+        if (res.error === "source_cap") {
+          session.state = "failed";
+          session.error = res.error;
+          session.advanceError = res.error;
+        } else {
+          session.advanceError = res.error;
+        }
       } else {
-        session.advanceError = res.error;
+        session.advanceError = "source_internal";
       }
-    } else {
-      session.advanceError = "source_internal";
-    }
-  } catch {
-    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
-    session.advanceError = "network";
-  } finally {
-    session.advancing = false;
-    settlePending(run, token);
-    if (activeRun === run && !run.cleared && lastAnswers.includes(entry) && panel.isConnected !== false) {
-      try { renderSessionContinuation(panel, entry); } catch { run.presentationFailed = true; }
-    }
-  }
+    },
+  });
 }
 
 function applySessionResults(entry, panel) {
@@ -5729,56 +6089,65 @@ function renderPageContinuation(panel, entry) {
   }
 }
 
-async function advanceDocuSkyPage(entry, panel) {
+async function advanceContinuation(entry, panel, state, { render, method, fetchNext, applyResponse }) {
   const run = typeof activeRun === "undefined" ? null : activeRun;
   if (!searchLifecycle.canResume(run, entry, searchVersion, lastAnswers, searchBusy || normBusy)) return;
-  const cont = entry.answer?.continuation;
-  if (!cont || cont.mode !== "page" || !cont.has_more || cont.page >= cont.max_pages
-    || cont.stoppedRepeated || cont.advancing || cont.pendingPage) return;
 
-  cont.advancing = true;
-  cont.advanceError = null;
+  state.advancing = true;
+  state.advanceError = null;
   run.finished = false;
   run.stopAck = "none";
 
   const token = trackPending(run);
   try {
-    renderPageContinuation(panel, entry);
+    render(panel, entry);
     setStatusKey("results.searching");
     syncSearchButton();
     const gen = entry.request.generation ?? run.version;
     const apiObj = typeof api === "function" ? api() : null;
-    if (!apiObj || typeof apiObj.docusky_page !== "function") return;
-    const res = await apiObj.docusky_page({
+    if (!apiObj || typeof apiObj[method] !== "function") return;
+    const res = await fetchNext(apiObj, gen);
+    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
+    applyResponse(res);
+  } catch {
+    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
+    state.advanceError = "network";
+  } finally {
+    state.advancing = false;
+    settlePending(run, token);
+    if (activeRun === run && !run.cleared && lastAnswers.includes(entry) && panel.isConnected !== false) {
+      try { render(panel, entry); } catch { run.presentationFailed = true; }
+    }
+  }
+}
+
+async function advanceDocuSkyPage(entry, panel) {
+  const cont = entry.answer?.continuation;
+  if (!cont || cont.mode !== "page" || !cont.has_more || cont.page >= cont.max_pages
+    || cont.stoppedRepeated || cont.advancing || cont.pendingPage) return;
+  return advanceContinuation(entry, panel, cont, {
+    render: renderPageContinuation,
+    method: "docusky_page",
+    fetchNext: (apiObj, gen) => apiObj.docusky_page({
       ...entry.request,
       page: (cont.page || 1) + 1,
       snapshot_id: entry.answer.snapshot_id || "",
       generation: gen,
-    });
-
-    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
-
-    if (res && res.error) {
-      cont.advanceError = res.error;
-      if (res.error === "page_repeated") {
-        cont.has_more = false;
-        cont.stoppedRepeated = true;
+    }),
+    applyResponse(res) {
+      if (res && res.error) {
+        cont.advanceError = res.error;
+        if (res.error === "page_repeated") {
+          cont.has_more = false;
+          cont.stoppedRepeated = true;
+        }
+      } else if (res && res.continuation) {
+        cont.pendingPage = res;
+      } else {
+        cont.advanceError = "source_internal";
       }
-    } else if (res && res.continuation) {
-      cont.pendingPage = res;
-    } else {
-      cont.advanceError = "source_internal";
-    }
-  } catch {
-    if (!searchLifecycle.accepts(run, activeRun, searchVersion)) return;
-    cont.advanceError = "network";
-  } finally {
-    cont.advancing = false;
-    settlePending(run, token);
-    if (activeRun === run && !run.cleared && lastAnswers.includes(entry) && panel.isConnected !== false) {
-      try { renderPageContinuation(panel, entry); } catch { run.presentationFailed = true; }
-    }
-  }
+    },
+  });
 }
 
 async function applyDocuSkyPage(entry, panel) {
@@ -5947,16 +6316,22 @@ form.addEventListener("submit", async event => {
     makePanels(names);
     lastAnswers = names.map(source => {
       const extra = source === "historydb"
-        ? { site: historydbSite, item: historydbItem }
+        ? { site: historydbSite }
         : source === "nahf"
           ? { item: nahfItem }
           : source === "ships"
             ? { database: shipsDatabase }
             : source === "kyudb"
               ? { collection: kyudbCollection }
-              : source === "cbeta"
-                ? { sort: globalSortOrder() }
-                : {};
+              : source === "sinoryukyu"
+                ? { collection: sinoryukyuCollection }
+                : source === "ryuoki"
+                  ? { collection: ryuokiCollection }
+                  : source === "sinicacorp"
+                    ? { collection: sinicacorpCollection }
+                    : source === "cbeta"
+                      ? { sort: globalSortOrder() }
+                      : {};
       return { source, answer: null, request: { ...body, ...extra, source, generation: version } };
     });
     run = beginSearchRun(version, lastAnswers);
@@ -6071,6 +6446,31 @@ document.getElementById("export-results")?.addEventListener("click", async () =>
   await exportSnapshots({ panels, format: fmt, sort });
 });
 
+async function writePreparedExport(bridge, write, token, options) {
+  let pending = token;
+  let overwrite = "";
+  try {
+    const answer = await write.call(bridge, pending, "");
+    pending = "";
+    if (answer?.error !== "export_exists" || !answer.overwrite_token) {
+      return answer || { error: "export_failed" };
+    }
+    overwrite = answer.overwrite_token;
+    // Nothing is being written while the question is open.
+    options?.report?.("");
+    if (!await askExportOverwrite(answer.path, options)) return { cancelled: true };
+    options?.report?.("export.working");
+    const confirmed = await write.call(bridge, "", overwrite);
+    overwrite = "";
+    return confirmed || { error: "export_failed" };
+  } finally {
+    // Closing or failing to open the prompt must release the pending snapshot.
+    if (pending || overwrite) {
+      try { await bridge.cancel_export?.(pending, overwrite); } catch {}
+    }
+  }
+}
+
 async function exportSnapshots(request, report = setExportStatus) {
   if (searchBusy || exportBusy) return;
   exportBusy = true;
@@ -6078,7 +6478,8 @@ async function exportSnapshots(request, report = setExportStatus) {
   report(t("export.working"), { type: "key", key: "export.working", isError: false });
   try {
     const filetypeKey = request.format === "jsonl" ? "export.filetype.jsonl" : "export.filetype.csv";
-    const prep = await api().pick_export_path(request, t(filetypeKey));
+    const bridge = api();
+    const prep = await bridge.pick_export_path(request, t(filetypeKey));
     if (!prep || prep.cancelled) {
       report(t("export.cancelled"), { type: "key", key: "export.cancelled", isError: false });
       return;
@@ -6087,20 +6488,16 @@ async function exportSnapshots(request, report = setExportStatus) {
       report(errorText(prep.error, prep), { type: "error", code: prep.error, payload: prep, isError: true });
       return;
     }
-    let res = await api().export_results(prep.token, "");
-    if (res?.error === "export_exists" && res.overwrite_token) {
-      if (await askExportOverwrite(res.path, { withMetadata: true })) {
-        res = await api().export_results("", res.overwrite_token);
-      } else {
-        if (typeof api().cancel_export === "function") {
-          try { await api().cancel_export("", res.overwrite_token); } catch {}
-        }
-        report(t("export.cancelled"), { type: "key", key: "export.cancelled", isError: false });
-        return;
-      }
+    const res = await writePreparedExport(bridge, bridge.export_results, prep.token, {
+      withMetadata: true,
+      report: key => report(key ? t(key) : "", key ? { type: "key", key, isError: false } : null),
+    });
+    if (res.cancelled) {
+      report(t("export.cancelled"), { type: "key", key: "export.cancelled", isError: false });
+      return;
     }
-    if (!res || res.error) {
-      const code = res?.error || "export_failed";
+    if (res.error) {
+      const code = res.error;
       report(errorText(code, res), { type: "error", code, payload: res, isError: true });
       return;
     }
@@ -6417,14 +6814,16 @@ function captureCurrentPatternBuilder() {
   };
 }
 
-function applyPatternPreset(preset) {
-  if (!preset || !preset.builder?.steps?.length) return false;
+// Rebuild the pattern form from a captured builder. Presets and saved searches
+// both restore through here, so a field added to captureCurrentPatternBuilder
+// has one place to be read back.
+function fillPatternBuilder(builder) {
   const stepsEl = document.getElementById("pattern-builder-steps");
-  const exclElRoot = document.getElementById("pattern-exclusions");
+  const exclusionsEl = document.getElementById("pattern-exclusions");
   if (!stepsEl) return false;
   stepsEl.replaceChildren();
-  exclElRoot?.replaceChildren();
-  for (const entry of preset.builder.steps) {
+  exclusionsEl?.replaceChildren();
+  for (const [index, entry] of (builder?.steps || []).entries()) {
     const step = addPatternStep({ focus: false });
     if (!step) continue;
     const termIn = step.querySelector(".pattern-term-input");
@@ -6434,17 +6833,22 @@ function applyPatternPreset(preset) {
     if (minIn) minIn.value = entry.min || "";
     if (maxIn) maxIn.value = entry.max || "";
     const stepId = step.dataset?.stepId || "";
-    const exclInput = stepId && exclElRoot
-      ? [...exclElRoot.querySelectorAll(".pattern-exclusion-input")].find(el => el.dataset?.stepId === stepId)
-      : null;
+    const exclInput = (stepId && exclusionsEl
+      ? [...exclusionsEl.querySelectorAll(".pattern-exclusion-input")].find(el => el.dataset?.stepId === stepId)
+      : null) || document.getElementById(`pattern-exclusion-${index}`);
     if (exclInput) exclInput.value = entry.exclusion || "";
   }
   syncPatternExclusionCount();
   const scopeEl = document.getElementById("pattern-scope");
   const winEl = document.getElementById("pattern-window");
-  if (scopeEl) scopeEl.value = preset.builder.scope || "sentence";
-  if (winEl) winEl.value = preset.builder.window ?? "";
+  if (scopeEl) scopeEl.value = builder?.scope || "sentence";
+  if (winEl) winEl.value = builder?.window ?? "";
   syncPatternScopeWindow();
+  return true;
+}
+
+function applyPatternPreset(preset) {
+  if (!preset?.builder?.steps?.length || !fillPatternBuilder(preset.builder)) return false;
   if (patternFile) clearPatternFileState();
   return true;
 }
@@ -6892,12 +7296,18 @@ async function initialize() {
   void loadHomeIcon();
   if (typeof loadWorkFinder === "function") void loadWorkFinder();
   let reviewed = [];
-  const [generation, loaded, locals, options, kyudbCatalog] = await Promise.all([
+  const [generation, loaded, locals, options, kyudbCatalog, ryuokiCatalog, sinicacorpCatalog] = await Promise.all([
     api().search_generation(),
     api().library(),
     api().local_libraries(),
     api().source_options(),
     api().kyudb_catalog(),
+    typeof api().ryuoki_catalog === "function"
+      ? api().ryuoki_catalog()
+      : Promise.resolve({ default: "01", items: [{ id: "01" }, { id: "05" }] }),
+    typeof api().sinicacorp_catalog === "function"
+      ? api().sinicacorp_catalog()
+      : Promise.resolve({ default: "akiwi", items: [{ id: "akiwi" }, { id: "dkiwi" }] }),
     typeof api().docusky_reviewed === "function"
       ? Promise.resolve(api().docusky_reviewed()).then(items => { reviewed = items || []; })
       : Promise.resolve(),
@@ -6906,6 +7316,8 @@ async function initialize() {
   library = loaded;
   localState = locals;
   fillKyudbCollections(kyudbCatalog);
+  fillRyuokiCollections(ryuokiCatalog);
+  fillSinicacorpCollections(sinicacorpCatalog);
   applySourceOptions(options);
   if (typeof loadNormalizationAndPresets === "function") void loadNormalizationAndPresets();
   for (const db of reviewed) reviewedDocusky.add(db);
@@ -6934,6 +7346,20 @@ async function start() {
   }
 }
 document.getElementById("startup-retry").addEventListener("click", start);
+
+// Fields in a dialog end where its footer ends only if the stylesheet knows the
+// width that a scroll area keeps for its scrollbar. Scrollbars that overlay the
+// content keep none, and the system can switch between the two at any time.
+function syncDialogGutter() {
+  const probe = document.createElement("div");
+  probe.className = "dialog-scroll dialog-gutter-probe";
+  document.body.append(probe);
+  document.documentElement.style.setProperty("--dialog-gutter", `${probe.offsetWidth - probe.clientWidth}px`);
+  probe.remove();
+}
+syncDialogGutter();
+window.addEventListener("focus", syncDialogGutter);
+
 // The bridge may be ready before or after this script runs.
 if (window.pywebview && window.pywebview.api && window.pywebview.api.languages) start();
 else window.addEventListener("pywebviewready", start, { once: true });

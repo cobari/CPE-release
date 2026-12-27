@@ -27,7 +27,15 @@ const reviewUI = (() => {
   const pasteDialog = byId("paste-compare-dialog");
   const pasteRun = byId("paste-compare-run");
   const pasteInputs = pasteDialog ? Array.from(pasteDialog.querySelectorAll(".paste-compare-text")) : [];
+  const pasteSlots = pasteInputs.map(input => input.closest?.(".paste-compare-slot") || null);
+  const pasteEditor = byId("paste-compare-editor");
+  const pasteAddSlot = byId("paste-compare-add-slot");
   const pasteSummary = byId("paste-compare-summary");
+  const tray = byId("compare-tray");
+  // Outside the tray: a region that appears together with its text is not
+  // reliably announced, and the tray is hidden until the first text is added.
+  const trayStatus = byId("compare-tray-status");
+  const compareContinue = byId("review-compare-continue");
   const compareExportMd = byId("review-compare-export-md");
   const compareExportCsv = byId("review-compare-export-csv");
   const compareExportStatus = byId("review-compare-export-status");
@@ -56,6 +64,7 @@ const reviewUI = (() => {
   // the saved records used for filtering, comparison, backup and export.
   const candidateDrafts = new Map();
   const answers = new WeakMap();
+  let removeWarnings = 0;
   const evidenceScopes = new Set(["structural_candidate", "literal_occurrence", "provider_reference"]);
   let candidates = [];
   let pageOffset = 0;
@@ -73,11 +82,21 @@ const reviewUI = (() => {
   // run() dropped while another call was in flight. comparedIds is empty while
   // no candidate comparison is on screen (clearComparisonView).
   let comparedIds = [];
+  let comparedItems = [];
   let compareAvailable = false;
   let pasteAvailable = false;
   let compareIgnorePunct = false;
   let compareGroupVariants = false;
+  // The options each comparison on screen was made with. Its export and its
+  // own option changes start from these, not from the other dialog's choice.
+  const shownOptions = { candidates: null, pasted: null };
   let compareUserVariantLoaded = false;
+  // The bridge holds one variant table for both dialogs. A comparison made
+  // before the latest change is made again when its dialog is next in front;
+  // otherwise its options and its export would name a table no longer in use.
+  let variantTable = null;
+  let variantTableVersion = 0;
+  const shownTableVersion = { candidates: 0, pasted: 0 };
   let busy = false;
   let idle = Promise.resolve();
   // The comparison call in flight and the dialog that shows it, or null.
@@ -139,6 +158,9 @@ const reviewUI = (() => {
     if (compareExportCsv) compareExportCsv.disabled = !canCandidate;
     if (pasteExportMd) pasteExportMd.disabled = !canPaste;
     if (pasteExportCsv) pasteExportCsv.disabled = !canPaste;
+    // Nothing to save yet: the export controls appear with the first result.
+    pasteExportMd?.closest?.(".review-compare-export-controls")
+      ?.classList.toggle("is-hidden", !pasteAvailable);
   }
 
   function readFilters() {
@@ -219,6 +241,12 @@ const reviewUI = (() => {
 
   function retranslate() {
     for (const [target, render] of messageRenderers) target.textContent = render();
+    // Only this comparison outlives its dialog; the candidates' one is made again.
+    if (shownPasted) {
+      drawComparison("pasted", ...shownPasted);
+      nameVariantTable(pasteToolbarView, shownPasted[1]?.variant_table);
+    }
+    syncSlots();
   }
 
   // One bridge call at a time; a call made while another is in flight returns
@@ -229,6 +257,8 @@ const reviewUI = (() => {
     // search may report that save on the form, even for an identical query.
     const submitted = draft;
     const stale = () => target === feedback && submitted !== draft;
+    // A result reported beside the notebook button belongs to the last action.
+    if (feedback.textContent) message(feedback, "");
     busy = true;
     let settle;
     idle = new Promise(resolve => { settle = resolve; });
@@ -348,36 +378,19 @@ const reviewUI = (() => {
   }
 
   function capture(query, sources, generation) {
-    const builder = { steps: [], scope: "sentence", window: "" };
-    if (query.mode === "pattern") {
-      const exclByStepId = new Map();
-      if (typeof document.querySelectorAll === "function") {
-        document.querySelectorAll("#pattern-exclusions .pattern-exclusion-input").forEach(input => {
-          if (input.dataset?.stepId) exclByStepId.set(input.dataset.stepId, input);
-        });
-      }
-      builder.steps = [...document.querySelectorAll("#pattern-builder-steps .pattern-step")].map(
-        (step, index) => {
-          const stepId = step.dataset?.stepId || "";
-          const exclEl = (stepId && exclByStepId.get(stepId)) || byId(`pattern-exclusion-${index}`);
-          return {
-            term: step.querySelector(".pattern-term-input").value,
-            min: step.querySelector(".pattern-gap-min").value,
-            max: step.querySelector(".pattern-gap-max").value,
-            exclusion: exclEl?.value || "",
-          };
-        }
-      );
-      builder.scope = byId("pattern-scope").value;
-      builder.window = byId("pattern-window").value;
-    }
+    const builder = query.mode === "pattern"
+      ? captureCurrentPatternBuilder()
+      : { steps: [], scope: "sentence", window: "" };
     setSearchDraft({
       query: { ...query }, sources: [...sources], builder, generation,
       sort: byId("sort").value,
       options: {
-        historydb_site: historydbSite, historydb_item: historydbItem,
+        historydb_site: historydbSite,
         nahf_item: nahfItem, ships_database: shipsDatabase,
         kyudb_collection: kyudbCollection,
+        sinoryukyu_collection: sinoryukyuCollection,
+        ryuoki_collection: ryuokiCollection,
+        sinicacorp_collection: sinicacorpCollection,
       },
     });
   }
@@ -388,6 +401,14 @@ const reviewUI = (() => {
   // beyond what the card shows. The card is rebuilt, and so renamed, when the
   // language changes.
   function card(node, row, section, number) {
+    const actions = node.querySelector(".card-actions");
+    const save = saveAction(node, row, section, number);
+    if (save) actions.append(save);
+    const compare = compareAction(node, row, section, number);
+    if (compare) actions.append(compare);
+  }
+
+  function saveAction(node, row, section, number) {
     const answer = section ? answers.get(section.closest(".panel")) : null;
     if (!answer) return;
     const session = answer.session;
@@ -401,10 +422,15 @@ const reviewUI = (() => {
       save.disabled = true;
       const result = await run(() => api().save_review_candidate(pointer, id), feedback);
       if (result?.id) {
+        // The button shows only its icon, which writing the text would remove.
+        const icon = save.querySelector("svg");
         save.textContent = t("review.saved");
+        if (icon) save.prepend(icon);
         save.title = save.textContent;
         itemControl(save, item);
         message(feedback, () => t("review.saved"));
+        const entry = compareEntry(row, section.closest(".panel")?.dataset?.source || "");
+        if (entry) heldTexts.set(result.id, entry);
         // The button stays disabled and cannot hold focus; its card takes it.
         node.tabIndex = -1;
         keepFocus(node, save);
@@ -414,7 +440,7 @@ const reviewUI = (() => {
       }
     }), item);
     save.classList.add("review-card-action");
-    node.querySelector("header").append(save);
+    return save;
   }
 
   function queryLabel(query) {
@@ -460,25 +486,7 @@ const reviewUI = (() => {
     byId("second").value = query.second || "";
     byId("query").value = query.query || "";
     if (query.mode === "pattern") {
-      byId("pattern-builder-steps").replaceChildren();
-      byId("pattern-exclusions").replaceChildren();
-      for (const values of result.builder?.steps || []) {
-        const step = addPatternStep();
-        step.querySelector(".pattern-term-input").value = values.term || "";
-        step.querySelector(".pattern-gap-min").value = values.min || "";
-        step.querySelector(".pattern-gap-max").value = values.max || "";
-        const index = byId("pattern-builder-steps").children.length - 1;
-        const stepId = step.dataset?.stepId || "";
-        const exclEl = (stepId && typeof document.querySelectorAll === "function"
-          ? [...document.querySelectorAll("#pattern-exclusions .pattern-exclusion-input")]
-            .find(input => input.dataset?.stepId === stepId)
-          : null) || byId(`pattern-exclusion-${index}`);
-        if (exclEl) exclEl.value = values.exclusion || "";
-      }
-      syncPatternExclusionCount();
-      byId("pattern-scope").value = result.builder?.scope || "sentence";
-      byId("pattern-window").value = result.builder?.window ?? "";
-      syncPatternScopeWindow();
+      fillPatternBuilder(result.builder);
       patternFile = result.pattern_file;
       syncPatternFile();
     }
@@ -494,7 +502,6 @@ const reviewUI = (() => {
       docuskySelect.value = "docusky";
     }
     restoreSources();
-    if (historydbCatalog.has(historydbSite)) fillHistorydbItems(historydbCatalog.get(historydbSite));
     if ([...nahfItemSelect.options].some(option => option.value === nahfItem)) {
       nahfItemSelect.value = nahfItem;
     }
@@ -507,7 +514,18 @@ const reviewUI = (() => {
     message(feedback, () => t("review.restored"));
   }
 
+  // The window asks before it closes only while drafts exist.
+  let quitGuard = false;
+  function syncQuitGuard() {
+    const unsavedNotes = candidateDrafts.size > 0;
+    const bridge = api();
+    if (unsavedNotes === quitGuard || typeof bridge?.set_unsaved_notes !== "function") return;
+    quitGuard = unsavedNotes;
+    Promise.resolve(bridge.set_unsaved_notes(unsavedNotes)).catch(() => { quitGuard = !unsavedNotes; });
+  }
+
   function syncDraftNotice() {
+    syncQuitGuard();
     if (!unsaved || Boolean(unsaved.textContent) === Boolean(candidateDrafts.size)) return;
     message(unsaved, candidateDrafts.size ? () => t("review.unsaved_changes") : "");
   }
@@ -538,6 +556,7 @@ const reviewUI = (() => {
       excerpt.lang = "lzh";
       excerpt.append(marked(typeof displayParts === "function" ? displayParts(result).segment : result.segment));
       article.append(excerpt);
+      if (typeof foldExcerpt === "function") foldExcerpt(article, excerpt, [excerpt], name);
     }
     if (result.citation && typeof CITATION_FIELDS !== "undefined") {
       const parts = [];
@@ -553,6 +572,14 @@ const reviewUI = (() => {
     const field = element("label", t("review.note"));
     const note = element("textarea");
     const pending = candidateDrafts.get(item.id);
+    // The saved values this draft was written against. They differ from item's
+    // when another window saved the entry in the meantime.
+    let base = pending?.base ?? { note: item.note ?? "", status: item.status };
+    const conflict = element("p");
+    // Always rendered, empty until there is a conflict (style.css): a region
+    // shown together with its text is not reliably announced.
+    conflict.className = "review-conflict";
+    conflict.setAttribute("role", "status");
     // A textarea uses LF even when the saved note came from a CRLF backup.
     let savedNote = (item.note ?? "").replace(/\r\n?/g, "\n");
     note.value = pending?.note ?? savedNote;
@@ -567,13 +594,18 @@ const reviewUI = (() => {
     const discard = itemControl(button("review.discard_changes", () => {
       note.value = savedNote;
       state.value = item.status;
+      base = { note: item.note ?? "", status: item.status };
       note.focus();
       syncDraft();
     }), name);
     function syncDraft() {
       const changed = note.value !== savedNote || state.value !== item.status;
-      if (changed) candidateDrafts.set(item.id, { note: note.value, status: state.value });
+      if (changed) candidateDrafts.set(item.id, { note: note.value, status: state.value, base });
       else candidateDrafts.delete(item.id);
+      const conflicts = changed && (base.note !== (item.note ?? "") || base.status !== item.status);
+      const told = conflicts ? t(savedNote ? "review.conflict" : "review.conflict_empty",
+        { state: t(`review.${item.status}`), note: savedNote }) : "";
+      if (conflict.textContent !== told) conflict.textContent = told;
       article.classList.toggle("has-draft", changed);
       discard.classList.toggle("is-hidden", !changed);
       if (changed && status.textContent === t("review.saved")) message(status, "");
@@ -584,27 +616,56 @@ const reviewUI = (() => {
     syncDraft();
     const actions = element("div");
     actions.className = "review-item-actions";
+    const save = itemControl(button("review.save_note", async () => {
+      if (busy) return;
+      const nextStatus = state.value;
+      const nextNote = note.value;
+      discard.disabled = true;
+      const shown = { status: item.status, note: item.note ?? "" };
+      const result = await run(() => api().update_review_candidate(item.id, nextStatus, nextNote, shown));
+      discard.disabled = false;
+      if (result?.conflict) {
+        item.status = result.conflict.status;
+        item.note = result.conflict.note;
+        savedNote = item.note.replace(/\r\n?/g, "\n");
+        syncDraft();
+      }
+      if (result?.id) {
+        item.status = nextStatus;
+        item.note = nextNote;
+        savedNote = nextNote;
+        base = { note: nextNote, status: nextStatus };
+        // The reader may have kept typing while the submitted values saved.
+        syncDraft();
+        if (!candidateDrafts.has(item.id)) message(status, () => t("review.saved"));
+      }
+    }), name);
+    save.className = "open";
     actions.append(state,
-      itemControl(button("review.save_note", async () => {
-        if (busy) return;
-        const nextStatus = state.value;
-        const nextNote = note.value;
-        discard.disabled = true;
-        const result = await run(() => api().update_review_candidate(item.id, nextStatus, nextNote));
-        discard.disabled = false;
-        if (result?.id) {
-          item.status = nextStatus;
-          item.note = nextNote;
-          savedNote = nextNote;
-          // The reader may have kept typing while the submitted values saved.
-          syncDraft();
-          if (!candidateDrafts.has(item.id)) message(status, () => t("review.saved"));
-        }
+      itemControl(button("review.remove", () => {
+        if (!savedNote && item.status === "unreviewed" && !candidateDrafts.has(item.id)) return removeItem();
+        ask.classList.remove("is-hidden");
+        keep.focus();
       }), name),
       discard,
-      itemControl(button("review.remove", () => remove(item.id, article, "review-candidates", "review-candidates-heading")), name)
+      save
     );
-    article.append(field, actions);
+    // Saving the result again brings back the entry, but not what was written on it.
+    const removeItem = () => remove(item.id, article, "review-candidates", "review-candidates-heading");
+    const ask = element("div");
+    ask.className = "review-remove-ask is-hidden";
+    const keep = itemControl(button("dialog.cancel", () => {
+      ask.classList.add("is-hidden");
+      note.focus();
+    }), name);
+    const confirm = itemControl(button("review.remove_confirm", removeItem), name, t("review.remove"));
+    confirm.classList.add("danger");
+    // Focus lands on Cancel, so the warning has to come with the buttons.
+    const warning = element("p", t("review.remove_ask"));
+    warning.id = `review-remove-warning-${++removeWarnings}`;
+    for (const choice of [keep, confirm]) choice.setAttribute("aria-describedby", warning.id);
+    ask.append(warning, keep, confirm);
+    article.append(field, conflict, actions, ask);
     return article;
   }
 
@@ -720,14 +781,24 @@ const reviewUI = (() => {
     const article = element("article");
     article.className = "review-item";
     const query = queryLabel(item.query);
-    const target = item.sources.includes("kyudb") ? kyudbTarget(item.options?.kyudb_collection) : "";
-    const name = target ? joinText([query, target]) : query;
+    const targets = new Map();
+    for (const code of item.sources) {
+      if (code === "kyudb" || code === "sinoryukyu" || code === "ryuoki" || code === "sinicacorp") {
+        targets.set(code, collectionTarget(code, item.options?.[code + "_collection"]));
+      }
+    }
+    const name = targets.size ? joinText([query, ...targets.values()]) : query;
     article.append(element("strong", query));
-    article.append(element("p", joinText(item.sources.map(code => code === "kyudb" ? target : sourceName(code)))));
-    article.append(
-      itemControl(button("review.restore", () => restore(item.id)), name),
-      itemControl(button("review.remove", () => remove(item.id, article, "review-searches", "review-searches-heading")), name)
+    article.append(element("p", joinText(item.sources.map(code => targets.get(code) || sourceName(code)))));
+    const reopen = itemControl(button("review.restore", () => restore(item.id)), name);
+    reopen.className = "open";
+    const actions = element("div");
+    actions.className = "review-item-actions";
+    actions.append(
+      itemControl(button("review.remove", () => remove(item.id, article, "review-searches", "review-searches-heading")), name),
+      reopen
     );
+    article.append(actions);
     return article;
   }
 
@@ -967,8 +1038,14 @@ const reviewUI = (() => {
     view.clearVariants.classList.toggle("is-hidden", hide);
   }
 
+  function nameVariantTable({ variantName }, table) {
+    if (!variantName) return;
+    variantName.textContent = table ? t("review.compare_variant_active", table) : "";
+    variantName.classList.toggle("is-hidden", !table);
+  }
+
   function renderComparisonToolbar(comparison, count = 2, view = candidateToolbarView) {
-    const { toolbar, options, ignore, variants, variantName, clearVariants, legend, legendVariant, legendIgnored, summary: summaryEl, keys } = view;
+    const { toolbar, options, ignore, variants, legend, legendVariant, legendIgnored, summary: summaryEl, keys } = view;
     if (!comparison) {
       if (toolbar) toolbar.classList.add("is-inactive");
       return;
@@ -993,10 +1070,7 @@ const reviewUI = (() => {
       variants.disabled = !hasTable;
       variants.checked = Boolean(comparison.group_variants);
     }
-    if (variantName) {
-      variantName.textContent = hasTable ? t("review.compare_variant_active", comparison.variant_table) : "";
-      variantName.classList.toggle("is-hidden", !hasTable);
-    }
+    nameVariantTable(view, comparison.variant_table);
     syncClearVariantsButton(view);
     if (legend) legend.classList.remove("is-hidden");
     if (legendVariant) legendVariant.classList.toggle("is-hidden", !comparison.group_variants);
@@ -1052,9 +1126,14 @@ const reviewUI = (() => {
   // A change event that ends without a new comparison (failed, or dropped by
   // run()) leaves its checkbox showing a value the next request will not send
   // unless this runs; every option change on screen ends with it.
-  function syncCompareOptions(view) {
-    if (view.ignore) view.ignore.checked = compareIgnorePunct;
-    if (view.variants) view.variants.checked = compareGroupVariants;
+  function currentOptions() {
+    return { ignore_punctuation: compareIgnorePunct, group_variants: compareGroupVariants };
+  }
+
+  function syncCompareOptions(view, shown) {
+    const options = shown || currentOptions();
+    if (view.ignore) view.ignore.checked = options.ignore_punctuation;
+    if (view.variants) view.variants.checked = options.group_variants;
     syncClearVariantsButton(view);
   }
 
@@ -1070,11 +1149,10 @@ const reviewUI = (() => {
   async function loadComparison(ids, showModal = false, overrides = {}) {
     try {
       await requestComparison(ids, showModal, {
-        ignore_punctuation: overrides.ignore_punctuation ?? compareIgnorePunct,
-        group_variants: overrides.group_variants ?? compareGroupVariants,
+        ...(showModal ? currentOptions() : shownOptions.candidates || currentOptions()), ...overrides,
       });
     } finally {
-      syncCompareOptions(candidateToolbarView);
+      syncCompareOptions(candidateToolbarView, shownOptions.candidates);
     }
   }
 
@@ -1086,7 +1164,10 @@ const reviewUI = (() => {
   }
 
   function clearComparisonView() {
+    shownOptions.candidates = null;
     comparedIds = [];
+    comparedItems = [];
+    compareContinue?.classList.add("is-hidden");
     compareAvailable = false;
     byId("review-comparison").replaceChildren();
     renderComparisonSites(null, 0);
@@ -1104,6 +1185,53 @@ const reviewUI = (() => {
     compareToolbar?.classList.remove("is-inactive");
     compareOptions?.classList.add("is-hidden");
     if (!compareDialog.open) compareDialog.showModal();
+  }
+
+  // Builds the cards and the table of differing sites, and nothing else, so a
+  // language change can repeat it without touching the options or the messages.
+  function drawComparison(mode, values, comparison, setAsBase) {
+    const pasted = mode === "pasted";
+    const sites = pasted ? pasteSitesView : candidateSitesView;
+    const notes = pasted ? PASTE_NOTE_KEYS : CANDIDATE_NOTE_KEYS;
+    const witnesses = Array.isArray(comparison?.witnesses) ? comparison.witnesses : null;
+    const cards = values.map(pasted ? pasteCard : comparisonCard);
+    cards.forEach((card, index) => {
+      const witness = index > 0 && witnesses ? witnesses[index - 1] : null;
+      if (comparison?.available) {
+        if (index === 0) {
+          applySegmentDiff(card, comparison.base_spans || comparison.left_spans, sites.legend);
+        } else if (witness?.available) {
+          applySegmentDiff(card, witness.spans, sites.legend);
+        } else if (!pasted && !witnesses && index === 1 && comparison.right_spans) {
+          applySegmentDiff(card, comparison.right_spans, sites.legend);
+        }
+      }
+      const promote = pasted && !values[index] ? null : setAsBase;
+      decorateComparisonCard(card, index, witness, promote, notes);
+    });
+    byId(pasted ? "paste-comparison" : "review-comparison")?.replaceChildren(...cards);
+    renderComparisonSites(comparison, cards.length, sites);
+  }
+
+  function setVariantTable(table) {
+    variantTable = table || null;
+    variantTableVersion += 1;
+  }
+
+  const hasStaleTable = mode => Boolean(shownOptions[mode]) && shownTableVersion[mode] !== variantTableVersion;
+  const sameTable = (a, b) => a?.id === b?.id && a?.version === b?.version;
+  const tableOverrides = () => (variantTable ? {} : { group_variants: false });
+
+  function renderComparisonResult(mode, values, comparison, options, setAsBase) {
+    const pasted = mode === "pasted";
+    shownTableVersion[mode] = variantTableVersion;
+    commitCompareOptions(comparison, options);
+    shownOptions[mode] = currentOptions();
+    if (pasted) shownPasted = [values, comparison, setAsBase];
+    drawComparison(mode, values, comparison, setAsBase);
+    renderComparisonToolbar(comparison, values.length, pasted ? pasteToolbarView : candidateToolbarView);
+    setCollationStatus(pasted ? pasteExportStatus : compareExportStatus, "");
+    syncCollationExportButtons();
   }
 
   async function requestComparison(ids, showModal, options) {
@@ -1151,19 +1279,9 @@ const reviewUI = (() => {
     }
     comparedIds = [...ids];
     compareAvailable = Boolean(comparison?.available);
-    commitCompareOptions(comparison, options);
-    const cards = selected.map(comparisonCard);
-    if (comparison?.available) {
-      applySegmentDiff(cards[0], comparison.base_spans || comparison.left_spans);
-      const witnesses = Array.isArray(comparison.witnesses) ? comparison.witnesses : null;
-      for (let i = 1; i < cards.length; i++) {
-        const wInfo = witnesses ? witnesses[i - 1] : null;
-        if (wInfo?.available) applySegmentDiff(cards[i], wInfo.spans);
-        else if (!witnesses && i === 1 && comparison.right_spans) {
-          applySegmentDiff(cards[1], comparison.right_spans);
-        }
-      }
-    }
+    comparedItems = selected;
+    // An online candidate has no saved text to compare here.
+    compareContinue?.classList.toggle("is-hidden", !selected.some(item => item.reference_only));
     const setAsBase = async index => {
       if (index <= 0 || index >= comparedIds.length || busy) return;
       const reordered = [...comparedIds];
@@ -1173,37 +1291,202 @@ const reviewUI = (() => {
       // A failed request leaves the old cards and the button in place.
       if (comparedIds[0] === promoted) focusBaseCard(byId("review-comparison"));
     };
-    const witnesses = Array.isArray(comparison?.witnesses) ? comparison.witnesses : null;
-    cards.forEach((cardNode, index) => {
-      decorateComparisonCard(
-        cardNode,
-        index,
-        index > 0 && witnesses ? witnesses[index - 1] : null,
-        setAsBase
-      );
-    });
-    byId("review-comparison").replaceChildren(...cards);
-    renderComparisonToolbar(comparison, selected.length);
-    renderComparisonSites(comparison, selected.length);
-    setCollationStatus(compareExportStatus, "");
-    syncCollationExportButtons();
+    renderComparisonResult("candidates", selected, comparison, options, setAsBase);
   }
 
   // Pasted texts are compared verbatim and never saved; each box keeps its
   // slot number, so an empty box between filled ones stays an empty witness
   // instead of renumbering the texts after it.
   let pasteCompared = null;
+  // Where each compared text came from, in the order of pasteCompared.
+  let pasteComparedOrigins = [];
+  // What drawComparison() drew for it.
+  let shownPasted = null;
 
-  function pasteTexts() {
-    const texts = pasteInputs.map(input => (input.value.trim() ? input.value : ""));
+  // A result's text reaches the comparison from the answer already in this
+  // window. It stays in this window's memory: an online provider's text is not
+  // written to the notebook, the preferences or a temporary file, and closing
+  // CPE drops it. A box's origin is null for text the reader typed or pasted.
+  const pasteOrigins = pasteInputs.map(() => null);
+  // Texts of the candidates saved in this window, by candidate id. The notebook
+  // keeps only a reference for an online candidate.
+  const heldTexts = new Map();
+  const compareKeys = new WeakMap();
+  let shownSlots = 2;
+  let trayFull = false;
+
+  function compareEntry(row, source) {
+    const segment = typeof displayParts === "function" ? displayParts(row).segment : row.segment;
+    const text = segment ? marked(segment).textContent.replace(/\r\n?/g, "\n") : "";
+    if (!text.trim()) return null;
+    return {
+      key: JSON.stringify([source, row.id || "", row.title || "", text]),
+      text, source, title: row.title || row.text_id || "",
+      link: /^https?:\/\//.test(row.link || "") ? row.link : "",
+    };
+  }
+
+  // "result": the text as the search returned it; "edited": changed here;
+  // "pasted": supplied by the reader for a reference CPE holds no text of.
+  function originState(origin, value) {
+    if (!origin.text) return "pasted";
+    return value === origin.text ? "result" : "edited";
+  }
+
+  function originLabel(origin, value) {
+    const source = joinText([origin.title, candidateSourceName(origin.source)].filter(Boolean));
+    return originState(origin, value) === "edited" ? t("paste.edited", { source }) : source;
+  }
+
+  // Several texts can share a title and a source, so the number is part of the
+  // name that tells one "Open source" button from the next.
+  function nameSourceButton(node, index, origin, value) {
+    return itemControl(node, joinText([`#${index + 1}`, originLabel(origin, value)]), t("review.source"));
+  }
+
+  function slotEntries() {
+    return pasteInputs.map((input, i) => ({ value: input.value, origin: pasteOrigins[i] }))
+      .filter(({ value, origin }) => value.trim() || origin);
+  }
+
+  // Replaces every box, closing gaps. The comparison on screen belongs to the
+  // previous texts, so it goes too.
+  function setSlots(entries) {
+    pasteInputs.forEach((input, i) => {
+      input.value = entries[i]?.value || "";
+      pasteOrigins[i] = entries[i]?.origin || null;
+    });
+    shownSlots = 2;
+    trayFull = false;
+    clearPasteResult();
+    if (pasteSummary) message(pasteSummary, "");
+    syncSlots();
+  }
+
+  function syncSlots() {
+    pasteInputs.forEach((input, i) => {
+      if (input.value.trim() || pasteOrigins[i]) shownSlots = Math.max(shownSlots, i + 1);
+    });
+    pasteSlots.forEach((slot, i) => {
+      if (!slot) return;
+      const origin = pasteOrigins[i];
+      const missing = Boolean(origin && !pasteInputs[i].value.trim());
+      slot.classList.toggle("is-hidden", i >= shownSlots);
+      slot.querySelector(".paste-compare-source").textContent = origin ? originLabel(origin, pasteInputs[i].value) : "";
+      const link = slot.querySelector(".paste-compare-link");
+      link.classList.toggle("is-hidden", !missing || !origin.link);
+      if (origin) nameSourceButton(link, i, origin, pasteInputs[i].value);
+      pasteInputs[i].placeholder = missing ? t("paste.missing") : "";
+    });
+    pasteAddSlot?.classList.toggle("is-hidden", shownSlots >= pasteInputs.length);
+    if (!tray) return;
+    tray.classList.toggle("is-hidden", !pasteOrigins.some(Boolean));
+    const held = slotEntries();
+    const n = numberText(held.length);
+    const typed = held.filter(({ origin }) => !origin).length;
+    const missing = held.filter(({ value }) => !value.trim()).length;
+    const text = !pasteOrigins.some(Boolean) ? ""
+      : trayFull ? t("paste.tray_full")
+      : missing ? t("paste.tray_missing", { n, missing: numberText(missing) })
+      : typed ? t("paste.tray_typed", { n, typed: numberText(typed) })
+      : held.length < 2 ? t("paste.tray_one") : t("paste.tray_count", { n });
+    setStatusText(byId("compare-tray-text"), text);
+    setStatusText(trayStatus, text);
+    const keys = new Set(pasteOrigins.map(origin => origin?.key));
+    for (const toggle of document.querySelectorAll(".card-compare")) {
+      toggle.setAttribute("aria-pressed", String(keys.has(compareKeys.get(toggle))));
+    }
+  }
+
+  function compareAction(node, row, section, number) {
+    const source = section?.closest?.(".panel")?.dataset?.source;
+    if (!source || !tray || node.querySelector(".text")?.hidden) return null;
+    const entry = compareEntry(row, source);
+    if (!entry) return null;
+    const item = joinText([number === undefined ? "" : String(number), row.title || ""].filter(Boolean));
+    const toggle = itemControl(button("paste.add", () => toggleCompare(entry)), item);
+    toggle.classList.add("card-compare");
+    compareKeys.set(toggle, entry.key);
+    toggle.setAttribute("aria-pressed", String(pasteOrigins.some(origin => origin?.key === entry.key)));
+    return toggle;
+  }
+
+  function toggleCompare(entry) {
+    const entries = slotEntries();
+    const kept = entries.filter(({ origin }) => origin?.key !== entry.key);
+    if (kept.length === entries.length) {
+      if (entries.length >= pasteInputs.length) {
+        if (trayFull && trayStatus) {
+          // The same refusal again is announced only if its text changes.
+          trayStatus.textContent = "";
+          setTimeout(syncSlots, 100);
+          return;
+        }
+        trayFull = true;
+        syncSlots();
+        return;
+      }
+      kept.push({ value: entry.text, origin: entry });
+    }
+    setSlots(kept);
+  }
+
+  // Shows the comparison of the chosen texts at once. Only when a text is still
+  // needed do the boxes open, at the box that needs it.
+  async function openCompare() {
+    openPasteDialog();
+    const missing = pasteInputs.findIndex((input, i) => pasteOrigins[i] && !input.value.trim());
+    if (missing >= 0 || pasteInputs.filter(input => input.value.trim()).length < 2) {
+      if (pasteEditor) pasteEditor.open = true;
+      pasteInputs[missing >= 0 ? missing : pasteInputs.findIndex(input => !input.value.trim())]?.focus();
+      return;
+    }
+    if (JSON.stringify(pasteCompared) !== JSON.stringify(pasteTexts())) {
+      await whenIdle();
+      if (!pasteDialog.open) return;
+      await runPasteComparison();
+    } else await refreshPastedTable();
+    if (pasteEditor) pasteEditor.open = !pasteCompared;
+  }
+
+  // Moves the candidates of the comparison on screen into the boxes. A box that
+  // already holds one of them keeps its text, so continuing a second time does
+  // not add that candidate again beside the text pasted for it. Other text the
+  // reader typed or changed is kept too; without room for it nothing moves.
+  function continueComparison(items) {
+    const held = slotEntries().filter(({ value }) => value.trim());
+    const entries = items.map(item => {
+      const result = item.result || {};
+      const origin = heldTexts.get(item.id)
+        || (!item.reference_only && compareEntry(result, item.source_id))
+        || { key: item.id, text: "", source: item.source_id, title: result.title || result.text_id || "",
+          link: /^https?:\/\//.test(result.link || "") ? result.link : "" };
+      return held.find(entry => entry.origin?.key === origin.key) || { value: origin.text, origin };
+    });
+    const own = held.filter(entry => !entries.includes(entry)
+      && (!entry.origin || originState(entry.origin, entry.value) !== "result"));
+    // The first box is the base and cannot be empty.
+    const moved = [...entries.filter(entry => entry.value), ...entries.filter(entry => !entry.value), ...own];
+    if (moved.length > pasteInputs.length) {
+      message(compareSummary, () => t("paste.tray_full"), true);
+      return;
+    }
+    setSlots(moved);
+    void openCompare();
+  }
+
+  function pasteTexts(values = pasteInputs.map(input => input.value)) {
+    const texts = values.map(value => (value.trim() ? value : ""));
     let last = texts.length - 1;
     while (last > 0 && !texts[last]) last--;
     return texts.slice(0, last + 1);
   }
 
-  function pasteCard(text) {
+  function pasteCard(text, index) {
     const article = element("article");
     article.className = "review-item review-comparison-card";
+    const origin = pasteComparedOrigins[index];
+    if (origin) article.append(element("h3", originLabel(origin, text)));
     const excerpt = element("p");
     excerpt.className = "text review-comparison-excerpt";
     excerpt.lang = "lzh";
@@ -1211,11 +1494,21 @@ const reviewUI = (() => {
     segment.className = "segment";
     excerpt.append(segment);
     article.append(excerpt);
+    if (origin?.link) {
+      article.append(nameSourceButton(button("review.source", () => openSourceLink(origin.link)), index, origin, text));
+    }
     return article;
   }
 
+  // The next comparison uses the options its dialog shows.
   function clearPasteResult() {
+    if (pasteDialog?.open && shownOptions.pasted) {
+      ({ ignore_punctuation: compareIgnorePunct, group_variants: compareGroupVariants } = shownOptions.pasted);
+    }
+    shownOptions.pasted = null;
+    shownPasted = null;
     pasteCompared = null;
+    pasteComparedOrigins = [];
     pasteAvailable = false;
     byId("paste-comparison")?.replaceChildren();
     renderComparisonSites(null, 0, pasteSitesView);
@@ -1224,31 +1517,67 @@ const reviewUI = (() => {
     syncCollationExportButtons();
   }
 
+  // A comparison of texts that have since changed must not stay on screen: it
+  // would be read, and exported, as the comparison of the texts in the boxes.
+  function dropStalePasteResult() {
+    if (!pasteCompared || JSON.stringify(pasteCompared) === JSON.stringify(pasteTexts())) return;
+    clearPasteResult();
+    message(pasteSummary, () => t("paste.changed"));
+  }
+
   // Before the first comparison the toolbar renderer has not run, so the
   // options are set here; without this the variant toggle stays disabled
   // even when a variant table is active.
   function syncPasteOptions(variantTable) {
-    const { ignore, variants, variantName, clearVariants } = pasteToolbarView;
+    const { ignore, variants } = pasteToolbarView;
     if (ignore) ignore.checked = compareIgnorePunct;
     if (variants) {
       variants.disabled = !variantTable;
       variants.checked = Boolean(variantTable) && compareGroupVariants;
     }
-    if (variantName) {
-      variantName.textContent = variantTable ? t("review.compare_variant_active", variantTable) : "";
-      variantName.classList.toggle("is-hidden", !variantTable);
-    }
+    nameVariantTable(pasteToolbarView, variantTable);
     syncClearVariantsButton(pasteToolbarView);
   }
 
-  // overrides works as in loadComparison.
-  async function runPasteComparison(overrides = {}) {
+  async function refreshPastedTable() {
+    if (!hasStaleTable("pasted")) return;
+    await whenIdle();
+    if (pasteDialog.open && hasStaleTable("pasted")) await runPasteComparison(tableOverrides());
+  }
+
+  let pasteStatusRequest = 0;
+  async function openPasteDialog() {
+    const seq = ++pasteStatusRequest;
+    if (!pasteDialog.open) pasteDialog.showModal();
+    const bridge = api();
+    if (typeof bridge.compare_variant_status !== "function") return;
+    try {
+      const answer = await bridge.compare_variant_status();
+      if (seq !== pasteStatusRequest || !pasteDialog.open) return;
+      const table = answer?.variant_table || null;
+      if (!pasteCompared) syncPasteOptions(table);
+      // The normalization settings may have replaced the table since this
+      // result was made; its marks would then follow a table no longer in use.
+      else if (pasteAvailable && !sameTable(table, shownPasted[1].variant_table)) {
+        setVariantTable(table);
+        await refreshPastedTable();
+      }
+    } catch {
+      if (seq !== pasteStatusRequest || !pasteDialog.open) return;
+      if (!pasteCompared) syncPasteOptions(null);
+    }
+  }
+
+  // overrides works as in loadComparison. base is the box whose text becomes
+  // #1. The boxes take the new order only with the answer: moved before it,
+  // they would disagree with the cards on screen whenever the request fails.
+  async function runPasteComparison(overrides = {}, base = 0) {
     if (!pasteSummary) return;
-    const options = {
-      ignore_punctuation: overrides.ignore_punctuation ?? compareIgnorePunct,
-      group_variants: overrides.group_variants ?? compareGroupVariants,
-    };
-    const texts = pasteTexts();
+    const options = { ...(shownOptions.pasted || currentOptions()), ...overrides };
+    const promoted = list => [list[base], ...list.filter((_, i) => i !== base)];
+    const values = pasteInputs.map(input => input.value);
+    const texts = pasteTexts(promoted(values));
+    const origins = promoted(pasteOrigins).slice(0, texts.length);
     if (!texts[0] || texts.length < 2) {
       clearPasteResult();
       message(pasteSummary, () => t("paste.need_two"), true);
@@ -1267,41 +1596,26 @@ const reviewUI = (() => {
     }
     if (!answer || answer.error) return;
     const comparison = answer.comparison || null;
-    commitCompareOptions(comparison, options);
-    const cards = texts.map(pasteCard);
-    if (comparison?.available) {
-      applySegmentDiff(cards[0], comparison.base_spans, pasteSitesView.legend);
-      const witnesses = Array.isArray(comparison.witnesses) ? comparison.witnesses : [];
-      for (let i = 1; i < cards.length; i++) {
-        if (witnesses[i - 1]?.available) applySegmentDiff(cards[i], witnesses[i - 1].spans, pasteSitesView.legend);
-      }
-    }
     const setAsBase = async index => {
       if (index <= 0 || index >= texts.length || busy) return;
-      const values = pasteInputs.map(input => input.value);
-      const [promoted] = values.splice(index, 1);
-      values.unshift(promoted);
-      values.forEach((value, i) => { pasteInputs[i].value = value; });
       const shown = pasteCompared;
-      await runPasteComparison();
+      await runPasteComparison({}, index);
       // pasteCompared is replaced only by a comparison that answered; a failed
       // request leaves the old cards and the button in place.
       if (pasteCompared !== shown) focusBaseCard(byId("paste-comparison"));
     };
-    const witnesses = Array.isArray(comparison?.witnesses) ? comparison.witnesses : null;
-    cards.forEach((cardNode, index) => {
-      decorateComparisonCard(
-        cardNode, index, index > 0 && witnesses ? witnesses[index - 1] : null,
-        texts[index] ? setAsBase : null, PASTE_NOTE_KEYS
-      );
-    });
+    // A box edited during the call keeps its text and place, and
+    // dropStalePasteResult() then drops this answer.
+    if (base && pasteInputs.every((input, i) => input.value === values[i])) {
+      promoted(values).forEach((value, i) => { pasteInputs[i].value = value; });
+      pasteOrigins.splice(0, pasteOrigins.length, ...promoted(pasteOrigins));
+      syncSlots();
+    }
     pasteCompared = texts;
+    pasteComparedOrigins = origins;
     pasteAvailable = Boolean(comparison?.available);
-    byId("paste-comparison")?.replaceChildren(...cards);
-    renderComparisonToolbar(comparison, texts.length, pasteToolbarView);
-    renderComparisonSites(comparison, texts.length, pasteSitesView);
-    setCollationStatus(pasteExportStatus, "");
-    syncCollationExportButtons();
+    renderComparisonResult("pasted", texts, comparison, options, setAsBase);
+    dropStalePasteResult();
   }
 
   // With a pasted comparison on screen, an option change re-runs it and is kept
@@ -1315,7 +1629,7 @@ const reviewUI = (() => {
         compareGroupVariants = overrides.group_variants ?? compareGroupVariants;
       }
     } finally {
-      syncCompareOptions(pasteToolbarView);
+      syncCompareOptions(pasteToolbarView, shownOptions.pasted);
     }
   }
 
@@ -1451,20 +1765,13 @@ const reviewUI = (() => {
       if (prep?.cancelled) message(status, () => t("export.cancelled"));
       return;
     }
-    const res = await run(async () => {
-      let answer = await bridge.export_review_backup(prep.token, "");
-      if (answer?.error === "export_exists" && answer.overwrite_token) {
-        const confirmed = typeof askExportOverwrite === "function" && await askExportOverwrite(answer.path);
-        if (!confirmed) {
-          if (typeof bridge.cancel_export === "function") {
-            try { await bridge.cancel_export("", answer.overwrite_token); } catch {}
-          }
-          return { cancelled: true };
-        }
-        answer = await bridge.export_review_backup("", answer.overwrite_token);
-      }
-      return answer || { error: "export_failed" };
-    }, status, "export_failed");
+    const res = await run(
+      () => writePreparedExport(bridge, bridge.export_review_backup, prep.token, {
+        report: key => message(status, key ? () => t(key) : ""),
+      }),
+      status,
+      "export_failed",
+    );
     if (!res || res.error) return;
     if (res.cancelled) {
       message(status, () => t("export.cancelled"));
@@ -1486,9 +1793,11 @@ const reviewUI = (() => {
     const added = (imp.added_candidates || 0) + (imp.added_searches || 0);
     const skipped = (imp.skipped_candidates || 0) + (imp.skipped_searches || 0);
     await render(0);
-    message(status, () => t("review.backup_imported", {
-      added: numberText(added), skipped: numberText(skipped),
-    }));
+    message(status, () => joinSentences([
+      t("review.backup_imported", { added: numberText(added), skipped: numberText(skipped) }),
+      ...(imp.differing_candidates ? [t("review.backup_differs", { n: numberText(imp.differing_candidates) })] : []),
+      ...(answer.set_aside ? [t("review.backup_set_aside", { path: answer.set_aside })] : []),
+    ]));
   });
   dialog.addEventListener("close", cancelFilterChange);
   dialog.addEventListener("cancel", event => { if (busy || exportBusy) event.preventDefault(); });
@@ -1517,6 +1826,14 @@ const reviewUI = (() => {
   compareButton.addEventListener("click", async () => {
     await loadComparison([...choices], true);
   });
+  // Another call in flight (such as choosing a variant table) keeps the dialog
+  // open; the dialog's own comparison stops when it closes.
+  function guardComparisonDialog(dialogNode) {
+    const keepOpen = event => { if (busy && comparing?.dialog !== dialogNode) event.preventDefault(); };
+    dialogNode.addEventListener("cancel", keepOpen);
+    dialogNode.querySelector(".dialog-close")?.addEventListener("click", keepOpen);
+  }
+  guardComparisonDialog(compareDialog);
   compareDialog.addEventListener("close", () => stopComparison(compareDialog));
   if (ignorePunctInput) {
     ignorePunctInput.addEventListener("change", async () => {
@@ -1538,6 +1855,7 @@ const reviewUI = (() => {
       );
       if (answer?.variant_table) {
         compareUserVariantLoaded = true;
+        setVariantTable(answer.variant_table);
         await loadComparison(comparedIds, false, { group_variants: true });
       }
     });
@@ -1549,34 +1867,56 @@ const reviewUI = (() => {
       const answer = await run(() => bridge.clear_compare_variant_table(), compareSummary || status);
       if (!answer || answer.error) return;
       compareUserVariantLoaded = false;
-      await loadComparison(comparedIds, false, answer.variant_table ? {} : { group_variants: false });
+      setVariantTable(answer.variant_table);
+      await loadComparison(comparedIds, false, tableOverrides());
     });
   }
   if (pasteOpen && pasteDialog) {
-    let pasteStatusRequest = 0;
-    pasteOpen.addEventListener("click", async () => {
-      const seq = ++pasteStatusRequest;
-      if (!pasteDialog.open) pasteDialog.showModal();
+    pasteOpen.addEventListener("click", () => {
+      if (pasteEditor && !pasteCompared) pasteEditor.open = true;
+      const opened = openPasteDialog();
       pasteInputs[0]?.focus();
-      const bridge = api();
-      if (typeof bridge.compare_variant_status !== "function") return;
-      try {
-        const answer = await bridge.compare_variant_status();
-        if (seq !== pasteStatusRequest || !pasteDialog.open) return;
-        if (!pasteCompared) syncPasteOptions(answer?.variant_table || null);
-      } catch {
-        if (seq !== pasteStatusRequest || !pasteDialog.open) return;
-        syncPasteOptions(null);
+      return Promise.all([opened, refreshPastedTable()]);
+    });
+    byId("compare-tray-open")?.addEventListener("click", openCompare);
+    byId("compare-tray-clear")?.addEventListener("click", () => {
+      setSlots(slotEntries().filter(({ origin }) => !origin));
+      keepFocus(pasteOpen, byId("compare-tray-clear"));
+    });
+    compareContinue?.addEventListener("click", () => continueComparison(comparedItems));
+    pasteAddSlot?.addEventListener("click", () => {
+      shownSlots++;
+      syncSlots();
+      pasteInputs[shownSlots - 1].focus();
+    });
+    pasteInputs.forEach((input, i) => {
+      // Writing over the whole text puts another text in the box, which must
+      // not carry the source of the first one into the cards and the export.
+      input.addEventListener("beforeinput", event => {
+        if (pasteOrigins[i]?.text && event.inputType?.startsWith("insert")
+          && input.selectionStart === 0 && input.selectionEnd === input.value.length) pasteOrigins[i] = null;
+      });
+      input.addEventListener("input", () => {
+        trayFull = false;
+        // An emptied box no longer holds the result it came from.
+        if (!input.value.trim() && pasteOrigins[i]?.text) pasteOrigins[i] = null;
+        syncSlots();
+        dropStalePasteResult();
+      });
+      pasteSlots[i]?.querySelector(".paste-compare-link").addEventListener("click", () => {
+        if (pasteOrigins[i]?.link) openSourceLink(pasteOrigins[i].link);
+      });
+    });
+    guardComparisonDialog(pasteDialog);
+    pasteDialog.addEventListener("close", async () => {
+      stopComparison(pasteDialog);
+      // This dialog can open above the candidates' comparison.
+      if (!compareDialog.open || !hasStaleTable("candidates")) return;
+      await whenIdle();
+      if (compareDialog.open && hasStaleTable("candidates")) {
+        await loadComparison(comparedIds, false, tableOverrides());
       }
     });
-    // Another call in flight (such as choosing a variant table) keeps the
-    // dialog open; this dialog's comparison stops when the dialog closes.
-    const keepOpen = () => busy && comparing?.dialog !== pasteDialog;
-    pasteDialog.addEventListener("cancel", event => { if (keepOpen()) event.preventDefault(); });
-    pasteDialog.querySelector(".dialog-close")?.addEventListener("click", event => {
-      if (keepOpen()) event.preventDefault();
-    });
-    pasteDialog.addEventListener("close", () => stopComparison(pasteDialog));
     pasteRun?.addEventListener("click", () => runPasteComparison());
     const { ignore, variants } = pasteToolbarView;
     ignore?.addEventListener("change", async () => {
@@ -1593,6 +1933,7 @@ const reviewUI = (() => {
       );
       if (!answer?.variant_table) return;
       compareUserVariantLoaded = true;
+      setVariantTable(answer.variant_table);
       await applyPasteOptions({ group_variants: true });
       if (!pasteCompared) syncPasteOptions(answer.variant_table);
     });
@@ -1602,7 +1943,8 @@ const reviewUI = (() => {
       const answer = await run(() => bridge.clear_compare_variant_table(), pasteSummary);
       if (!answer || answer.error) return;
       compareUserVariantLoaded = false;
-      await applyPasteOptions(answer.variant_table ? {} : { group_variants: false });
+      setVariantTable(answer.variant_table);
+      await applyPasteOptions(tableOverrides());
       if (!pasteCompared) syncPasteOptions(answer.variant_table);
     });
   }
@@ -1617,11 +1959,16 @@ const reviewUI = (() => {
     const request = {
       mode,
       format: fmt,
-      options: {
-        ignore_punctuation: compareIgnorePunct,
-        group_variants: compareGroupVariants,
-      },
-      ...(mode === "candidates" ? { ids: [...comparedIds] } : { texts: [...(pasteCompared || [])] }),
+      options: shownOptions[mode] || currentOptions(),
+      ...(mode === "candidates" ? { ids: [...comparedIds] } : {
+        texts: [...(pasteCompared || [])],
+        origins: (pasteCompared || []).map((text, i) => {
+          const origin = pasteComparedOrigins[i];
+          return origin ? {
+            title: origin.title, source: origin.source, link: origin.link, state: originState(origin, text),
+          } : null;
+        }),
+      }),
     };
     const filetypeKey = fmt === "csv" ? "review.compare_export_csv_filetype" : "review.compare_export_md_filetype";
     setCollationStatus(statusTarget, () => t("export.working"), false);
@@ -1636,20 +1983,13 @@ const reviewUI = (() => {
       if (prep?.cancelled) setCollationStatus(statusTarget, () => t("export.cancelled"), false);
       return;
     }
-    const res = await run(async () => {
-      let answer = await bridge.export_collation(prep.token, "");
-      if (answer?.error === "export_exists" && answer.overwrite_token) {
-        const confirmed = typeof askExportOverwrite === "function" && await askExportOverwrite(answer.path);
-        if (!confirmed) {
-          if (typeof bridge.cancel_export === "function") {
-            try { await bridge.cancel_export("", answer.overwrite_token); } catch {}
-          }
-          return { cancelled: true };
-        }
-        answer = await bridge.export_collation("", answer.overwrite_token);
-      }
-      return answer || { error: "export_failed" };
-    }, statusTarget || status, "export_failed");
+    const res = await run(
+      () => writePreparedExport(bridge, bridge.export_collation, prep.token, {
+        report: key => setCollationStatus(statusTarget, key ? () => t(key) : "", false),
+      }),
+      statusTarget || status,
+      "export_failed",
+    );
     if (!res || res.error) return;
     if (res.cancelled) {
       setCollationStatus(statusTarget, () => t("export.cancelled"), false);

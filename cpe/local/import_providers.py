@@ -2,7 +2,7 @@
 
 from typing import Literal, get_args
 
-OfflineProvider = Literal["cbeta", "nikh-partial", "dunhuang"]
+OfflineProvider = Literal["cbeta", "nikh-partial", "dunhuang", "dmct", "shijing-net"]
 PreviewProvider = Literal["gutenberg", "ndl", "rise", OfflineProvider]
 
 # An offline preview reads a host path. Use the same subset in the GUI and

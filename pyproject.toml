@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "classic-pattern-explorer"
-version = "5.0"
+version = "5.1"
 description = "Pattern search and verification for Literary Sinitic source text."
 readme = "docs/package-readme.md"
 license = "MIT"

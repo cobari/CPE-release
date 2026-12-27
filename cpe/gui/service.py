@@ -15,9 +15,9 @@ import threading
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -25,15 +25,21 @@ from typing import Any, NamedTuple
 from cpe.cancellation import Checkpoint
 from cpe.export import csv_out, jsonl
 from cpe.export.deferred import DeferredOccurrenceRecord, DeferredResultRecord
+from cpe.itkc import regex_worker
 from cpe.itkc.query import QueryError
 from cpe.itkc.query import parse as parse_query
 from cpe.local.literal_index import LiteralIndex
 from cpe.local.paths import is_directory_link, is_within
 from cpe.local.search import (
     DisplayOccurrence,
+    OccurrenceDisplayFormatter,
+    PrecomputedRegex,
+    _source_mappers,
     candidate_term_groups,
+    compile_query,
     normalize_query,
     occurrence_display,
+    precompute_regex_window,
     reference_segments,
     search_text,
 )
@@ -57,6 +63,7 @@ from cpe.match.engine import (
     clause_delimiters,
     match_batches,
     prepare_pattern,
+    safe_prefilter_depth,
     sentence_delimiters,
 )
 from cpe.match.pair import pair_spec
@@ -67,6 +74,9 @@ from cpe.normalize.text import NormalizedText
 
 _ORIG_READ = read
 _ORIG_READ_BUNDLE = read_bundle
+_ORIG_OCCURRENCE_DISPLAY = occurrence_display
+_ORIG_REFERENCE_SEGMENTS = reference_segments
+_ORIG_SEARCH_TEXT = search_text
 _INCREMENTAL_STATE = threading.local()
 
 
@@ -104,6 +114,7 @@ class _FolderScan(NamedTuple):
     file_stats: dict[Path, os.stat_result]
     manifest_stats: dict[str, os.stat_result]
     manifest_unverified: set[str]
+    file_relpaths: dict[Path, str]
 
 
 def _now_ns() -> int:
@@ -351,11 +362,42 @@ _BUDGET_REASON_CODES = {
 }
 
 
+def crosses_break(reference: str, spans: Iterable[tuple[int, int]]) -> bool:
+    """Whether a source span holds a line break.
+
+    Line breaks are deleted before matching (spec 2.3) and left out of the shown
+    text (spec 11), so a card would present the characters on both sides as
+    adjacent. Importers also write one between paragraphs and after a heading.
+    """
+    return any(
+        reference.find(mark, start, end) >= 0
+        for start, end in spans
+        for mark in ("\n", "\r")
+    )
+
+
+def matched_span(result: Result) -> tuple[tuple[int, int], ...]:
+    """The source span from the first to the last fixed element of a result."""
+    if not result.fixed:
+        return ()
+    return (
+        (
+            min(hit.src.start for hit in result.fixed),
+            max(hit.src.end for hit in result.fixed),
+        ),
+    )
+
+
 def edge_flags(
-    edges: csv_out.ContextEdges, boundary_start: str, boundary_end: str
+    edges: csv_out.ContextEdges,
+    boundary_start: str,
+    boundary_end: str,
+    *,
+    crosses: bool = False,
 ) -> dict[str, bool]:
     """Distinguish added edge marks from literal ellipses and omitted sentences."""
     return {
+        **({"crosses_break": True} if crosses else {}),
         "segment_start_mark": boundary_start == "truncated",
         "segment_end_mark": boundary_end == "truncated",
         "context_start_mark": edges.start_edge,
@@ -365,7 +407,9 @@ def edge_flags(
     }
 
 
-def snippet_edges(truncated: bool, *, marked: bool) -> dict[str, Any]:
+def snippet_edges(
+    truncated: bool, *, marked: bool, omitted_before: bool = False
+) -> dict[str, Any]:
     """The ``edges`` entry of an online row whose snippet CPE cut at its limit.
 
     ``marked`` says the adapter appended `…` to the cut, which the window then
@@ -373,16 +417,16 @@ def snippet_edges(truncated: bool, *, marked: bool) -> dict[str, Any]:
     snippet the provider shortened itself carries no entry: what it cut is not
     known.
     """
-    if not truncated:
+    if not truncated and not omitted_before:
         return {}
     return {
         "edges": {
             "segment_start_mark": False,
-            "segment_end_mark": marked,
+            "segment_end_mark": truncated and marked,
             "context_start_mark": False,
             "context_end_mark": False,
-            "omitted_before": False,
-            "omitted_after": True,
+            "omitted_before": omitted_before,
+            "omitted_after": truncated,
         }
     }
 
@@ -398,22 +442,39 @@ class Text:
     settings: Settings
     # When the text dates from, as its source records it (see cpe.itkc.adapter).
     era: dict[str, Any] | None = None
+    _validated_notes: tuple[tuple[int, int, str], ...] | None = field(
+        default=None, compare=False, repr=False
+    )
 
     @cached_property
     def normalized(self) -> NormalizedText:
         return normalize(
-            self.local.reference, text_options(self.local, self.settings.normalization)
+            self.local.reference,
+            text_options(self.local, self.settings.normalization),
+            _notes=self._validated_notes,
         )
 
     @cached_property
     def view(self) -> csv_out.TextView:
         local = self.local
+        delimiters = sentence_delimiters(
+            self.settings, local.full_stop, local.halfwidth_punctuation
+        )
+        cached_input = self.__dict__.get("_matcher_input")
+        if cached_input is not None:
+            return csv_out.text_view(
+                local.reference,
+                self.normalized,
+                delimiters,
+                local.boundary_start,
+                local.boundary_end,
+                sentences=cached_input.segments(delimiters),
+                starts=cached_input.segment_starts(delimiters),
+            )
         return csv_out.text_view(
             local.reference,
             self.normalized,
-            sentence_delimiters(
-                self.settings, local.full_stop, local.halfwidth_punctuation
-            ),
+            delimiters,
             local.boundary_start,
             local.boundary_end,
         )
@@ -443,11 +504,12 @@ class Text:
         )
         # The view was split with this snapshot's settings. A caller using
         # different delimiters must retrieve a separate split from TextInput.
-        delimiters = sentence_delimiters(
-            self.settings, local.full_stop, local.halfwidth_punctuation
-        )
-        view = self.view
-        result.reuse_segments(delimiters, view.sentences, view.starts)
+        if "view" in self.__dict__:
+            delimiters = sentence_delimiters(
+                self.settings, local.full_stop, local.halfwidth_punctuation
+            )
+            view = self.view
+            result.reuse_segments(delimiters, view.sentences, view.starts)
         return result
 
     def matcher_input(self, settings: Settings | None = None) -> TextInput:
@@ -552,6 +614,23 @@ class Library:
         # or just before the scan stay inside the racy-timestamp window.
         scan_started_ns = _now_ns()
         texts: list[Text] = []
+        seen: set[str] = set()
+
+        def add(relative: str, found: Sequence[Text]) -> None:
+            """Add one file's texts, or skip the file if it repeats a text_id.
+
+            Results, notes and exports identify a text by its ID, so two texts
+            may not share one. A copied bundle in a subfolder must not keep the
+            rest of the folder from opening; it is listed as skipped.
+            """
+            ids = [text.local.text_id for text in found]
+            unique = set(ids)
+            if len(unique) != len(ids) or not seen.isdisjoint(unique):
+                skipped.append(relative)
+                return
+            seen.update(unique)
+            texts.extend(found)
+
         skipped: list[str] = []
         for path in paths:
             if not path.is_dir():
@@ -565,6 +644,7 @@ class Library:
                 files = scanned.files
                 unreadable = scanned.unreadable
                 scan_file_stats: dict[Path, os.stat_result] | None = scanned.file_stats
+                scan_file_relpaths: dict[Path, str] | None = scanned.file_relpaths
                 scan_manifest_stats: dict[str, os.stat_result] | None = (
                     scanned.manifest_stats
                 )
@@ -572,22 +652,63 @@ class Library:
             else:
                 files, unreadable = _folder_files(path)
                 scan_file_stats = None
+                scan_file_relpaths = None
                 scan_manifest_stats = None
                 scan_manifest_unverified = set()
             # Built on the first manifest miss in this folder, so a folder whose
             # texts all have exactly spelled manifests never pays for it.
             scan_manifest_caseless: set[str] | None = None
+
+            def _probe_manifest(
+                source_file: Path,
+                manifest_stats: dict[str, os.stat_result] | None = scan_manifest_stats,
+                manifest_unverified: set[str] = scan_manifest_unverified,
+                *,
+                stat_if_caseless: bool = True,
+            ) -> tuple[Path | None, os.stat_result | None, bool, bool]:
+                assert manifest_stats is not None
+                if not manifest_stats and not manifest_unverified:
+                    return None, None, True, False
+                nonlocal scan_manifest_caseless
+                sidecar = manifest_path(source_file)
+                manifest_key = os.path.normcase(str(sidecar))
+                if manifest_key in manifest_unverified:
+                    return sidecar, None, False, True
+                manifest_st = manifest_stats.get(manifest_key)
+                if manifest_st is not None:
+                    return sidecar, manifest_st, True, True
+                # A fresh load opens `manifest_path(file)` itself, so on a
+                # filesystem that ignores case (macOS by default, where normcase
+                # folds nothing) it reads a sidecar listed under another spelling.
+                # A miss here must then stat that path, or a cached "no manifest"
+                # entry is reused and the sidecar ignored.
+                if scan_manifest_caseless is None:
+                    scan_manifest_caseless = {
+                        _caseless_path_key(key)
+                        for key in (*manifest_stats, *manifest_unverified)
+                    }
+                if _caseless_path_key(manifest_key) in scan_manifest_caseless:
+                    if not stat_if_caseless:
+                        return sidecar, None, False, True
+                    st_opt, reliable = _stat_optional(sidecar)
+                    return sidecar, st_opt, reliable, True
+                return sidecar, None, True, False
+
             skipped.extend(unreadable)
             for file in files:
-                relative = file.relative_to(path).as_posix()
+                relative = (
+                    scan_file_relpaths[file]
+                    if scan_file_relpaths is not None
+                    else file.relative_to(path).as_posix()
+                )
                 try:
                     if not use_byte_cache:
                         found: list[Text] = []
                         for local in _read_file(file):
                             if not local.id_from_manifest:
-                                local = replace(local, text_id=relative)
+                                local = local.__replace__(text_id=relative)
                             found.append(text_from(local, settings))
-                        texts.extend(found)
+                        add(relative, found)
                         continue
                     is_bundle = file.name.lower().endswith(BUNDLE_SUFFIX)
                     cache_key = (file, relative)
@@ -605,43 +726,14 @@ class Library:
                             current_manifest_fp: _StatFingerprint | None = None
                             manifest_stat_reliable = True
                         elif scan_manifest_stats is not None:
-                            manifest_key = os.path.normcase(str(manifest_path(file)))
-                            if manifest_key in scan_manifest_unverified:
-                                current_manifest_fp = None
-                                manifest_stat_reliable = False
-                            else:
-                                manifest_st = scan_manifest_stats.get(manifest_key)
-                                manifest_stat_reliable = True
-                                # A fresh load opens `manifest_path(file)` itself, so
-                                # on a filesystem that ignores case (macOS by
-                                # default, where normcase folds nothing) it reads a
-                                # sidecar listed under another spelling. A miss
-                                # here must then stat that path, or the cached
-                                # "no manifest" entry is reused and the sidecar
-                                # ignored.
-                                if manifest_st is None and (
-                                    scan_manifest_stats or scan_manifest_unverified
-                                ):
-                                    if scan_manifest_caseless is None:
-                                        scan_manifest_caseless = {
-                                            _caseless_path_key(key)
-                                            for key in (
-                                                *scan_manifest_stats,
-                                                *scan_manifest_unverified,
-                                            )
-                                        }
-                                    if (
-                                        _caseless_path_key(manifest_key)
-                                        in scan_manifest_caseless
-                                    ):
-                                        manifest_st, manifest_stat_reliable = (
-                                            _stat_optional(manifest_path(file))
-                                        )
-                                current_manifest_fp = (
-                                    None
-                                    if manifest_st is None
-                                    else _stat_fingerprint(manifest_st)
-                                )
+                            _, manifest_st, manifest_stat_reliable, _ = _probe_manifest(
+                                file
+                            )
+                            current_manifest_fp = (
+                                None
+                                if manifest_st is None
+                                else _stat_fingerprint(manifest_st)
+                            )
                         else:
                             manifest_st, manifest_stat_reliable = _stat_optional(
                                 manifest_path(file)
@@ -660,7 +752,7 @@ class Library:
                             scan_started_ns=scan_started_ns,
                             strict_verify=strict_verify,
                         ):
-                            texts.extend(cached.texts)
+                            add(relative, cached.texts)
                             file_cache[cache_key] = cached
                             continue
                         # Hash by bounded chunks so an unchanged large file is never
@@ -673,7 +765,7 @@ class Library:
                             cached.file_sha == file_sha
                             and cached.manifest_sha == manifest_sha
                         ):
-                            texts.extend(cached.texts)
+                            add(relative, cached.texts)
                             refreshed_file_fp = _prefer_richer_fingerprint(
                                 cached.file_stat, current_file_fp
                             )
@@ -704,19 +796,36 @@ class Library:
                         parsed_manifest_fp: _StatFingerprint | None = None
                     else:
                         raw_bytes, parsed_file_fp = _read_bytes_with_stat(file)
-                        manifest_bytes, parsed_manifest_fp = (
-                            _read_optional_bytes_with_stat(manifest_path(file))
-                        )
+                        if scan_manifest_stats is not None:
+                            sidecar, _, _, may_exist = _probe_manifest(
+                                file, stat_if_caseless=False
+                            )
+                            if may_exist:
+                                assert sidecar is not None
+                                manifest_bytes, parsed_manifest_fp = (
+                                    _read_optional_bytes_with_stat(sidecar)
+                                )
+                                manifest_data = parse_manifest_bytes(
+                                    sidecar, manifest_bytes
+                                )
+                            else:
+                                manifest_bytes = None
+                                parsed_manifest_fp = None
+                                manifest_data = {}
+                        else:
+                            sidecar = manifest_path(file)
+                            manifest_bytes, parsed_manifest_fp = (
+                                _read_optional_bytes_with_stat(sidecar)
+                            )
+                            manifest_data = parse_manifest_bytes(
+                                sidecar, manifest_bytes
+                            )
                         manifest_sha = (
                             None
                             if manifest_bytes is None
                             else hashlib.sha256(manifest_bytes).hexdigest()
                         )
-                        parsed_text = parse_text_bytes(
-                            file,
-                            raw_bytes,
-                            parse_manifest_bytes(manifest_path(file), manifest_bytes),
-                        )
+                        parsed_text = parse_text_bytes(file, raw_bytes, manifest_data)
                         file_sha = parsed_text.sha256
                         local_texts = [parsed_text]
                         del raw_bytes
@@ -726,10 +835,10 @@ class Library:
                             # Without a manifest id, the path inside the folder names
                             # the text, so equal file names in two subfolders stay
                             # distinct.
-                            local = replace(local, text_id=relative)
+                            local = local.__replace__(text_id=relative)
                         built.append(text_from(local, settings))
                     built_tuple = tuple(built)
-                    texts.extend(built_tuple)
+                    add(relative, built_tuple)
                     assert file_sha is not None
                     file_cache[cache_key] = _FileCacheEntry(
                         file_sha,
@@ -797,6 +906,11 @@ class Library:
             index.setdefault(text.local.text_id, text)
         return index
 
+    @cached_property
+    def unique_source_paths(self) -> tuple[Path, ...]:
+        """Deduplicated local file paths across this immutable library snapshot."""
+        return tuple(dict.fromkeys(Path(text.local.path) for text in self.texts))
+
     def candidates(
         self,
         terms: Iterable[str] | Iterable[Sequence[str]],
@@ -810,11 +924,85 @@ class Library:
         )
         return self.texts if indices is None else [self.texts[i] for i in indices]
 
+    @cached_property
+    def _texts_by_len_desc(self) -> tuple[tuple[int, int], ...]:
+        return tuple(
+            sorted(
+                ((len(text.normalized.text), i) for i, text in enumerate(self.texts)),
+                reverse=True,
+            )
+        )
+
+    def _plan_candidate_indices(
+        self, plan: PreparedPattern, checkpoint: Checkpoint
+    ) -> tuple[int, ...] | None:
+        pattern = plan.pattern
+        count = len(self.texts)
+        normalized = lambda index: self.texts[index].normalized.text  # noqa: E731
+        if len(pattern.fixed) <= 1:
+            return self._index.candidates(
+                pattern.fixed[0].options, count, normalized, checkpoint
+            )
+        state_limit = self.settings.state_limit
+        if pattern.scope.mode == "window" and pattern.scope.window is not None:
+            depth = safe_prefilter_depth(
+                pattern, plan, pattern.scope.window, state_limit, window=True
+            )
+            groups = tuple(fixed.options for fixed in pattern.fixed[: depth + 1])
+            return self._index.candidates(groups, count, normalized, checkpoint)
+        max_len = self._texts_by_len_desc[0][0] if self._texts_by_len_desc else 0
+        depth_all = safe_prefilter_depth(
+            pattern, plan, max_len, state_limit, window=False
+        )
+        if depth_all >= 1:
+            groups = tuple(fixed.options for fixed in pattern.fixed[: depth_all + 1])
+            return self._index.candidates(groups, count, normalized, checkpoint)
+        divisor = len(plan.branches) * len(pattern.fixed[0].options)
+        safe_len_1 = state_limit // divisor if divisor > 0 else 0
+        if safe_len_1 <= 0:
+            return self._index.candidates(
+                pattern.fixed[0].options, count, normalized, checkpoint
+            )
+        narrowed = self._index.candidates(
+            (pattern.fixed[0].options, pattern.fixed[1].options),
+            count,
+            normalized,
+            checkpoint,
+        )
+        if narrowed is None:
+            return None
+        first_options = pattern.fixed[0].options
+        oversized: list[int] = []
+        for step, (length, idx) in enumerate(self._texts_by_len_desc):
+            if length <= safe_len_1:
+                break
+            if checkpoint and step % 64 == 0:
+                checkpoint()
+            text = self.texts[idx].normalized.text
+            if any(option in text for option in first_options):
+                oversized.append(idx)
+        if not oversized:
+            return narrowed
+        return tuple(sorted(set(narrowed).union(oversized)))
+
     def pattern_candidates(
         self, plans: Sequence[PreparedPattern], checkpoint: Checkpoint
     ) -> Sequence[Text]:
-        # Only the first fixed element is always necessary. Filtering on later
-        # elements can drop budget diagnostics (engine._safe_prefilter_depth).
+        if not plans:
+            return self.texts
+        if len(plans) == 1:
+            indices = self._plan_candidate_indices(plans[0], checkpoint)
+            return self.texts if indices is None else [self.texts[i] for i in indices]
+        if len(plans) <= 16:
+            union: set[int] = set()
+            for plan in plans:
+                indices = self._plan_candidate_indices(plan, checkpoint)
+                if indices is None:
+                    return self.texts
+                union.update(indices)
+            return [self.texts[i] for i in sorted(union)]
+        # Many-pattern files fall back to the first fixed elements to bound
+        # index lookups while preserving exact budget diagnostics.
         return self.candidates(
             (term for plan in plans for term in plan.pattern.fixed[0].options),
             checkpoint,
@@ -884,31 +1072,33 @@ def _scan_library_folder_with_stats(
     file_stats: dict[Path, os.stat_result] = {}
     manifest_stats: dict[str, os.stat_result] = {}
     manifest_unverified: set[str] = set()
+    file_relpaths: dict[Path, str] = {}
     try:
         root_resolved = folder.resolve()
     except (OSError, RuntimeError):
         root_resolved = folder.absolute()
-    pending = [folder]
+    pending: list[tuple[Path, str]] = [(folder, "")]
     while pending:
-        directory = pending.pop()
+        directory, prefix = pending.pop()
         try:
             # scandir returns each entry's type with the listing (and, on Windows,
             # its stat data), so a large or network folder is not stat-ed per test.
             with os.scandir(directory) as listing:
                 entries = list(listing)
         except OSError:
-            unreadable.append(directory.relative_to(folder).as_posix())
+            unreadable.append(prefix or ".")
             continue
         for entry in entries:
             if entry.name.startswith("."):
                 continue
             path = Path(entry.path)
+            rel = entry.name if not prefix else f"{prefix}/{entry.name}"
             is_manifest_name = entry.name.lower().endswith(MANIFEST_SUFFIX)
             try:
                 # Follows symlinks, so a broken link is reported as unreadable.
                 st = entry.stat()
             except OSError:
-                unreadable.append(path.relative_to(folder).as_posix())
+                unreadable.append(rel)
                 if is_manifest_name:
                     manifest_unverified.add(os.path.normcase(str(path)))
                 continue
@@ -921,17 +1111,18 @@ def _scan_library_folder_with_stats(
                 try:
                     link_stat = entry.stat(follow_symlinks=False)
                 except OSError:
-                    unreadable.append(path.relative_to(folder).as_posix())
+                    unreadable.append(rel)
                     continue
                 if is_directory_link(path, link_stat) or not is_within(
                     root_resolved, path
                 ):
                     continue
-                pending.append(path)
+                pending.append((path, rel))
             elif entry.is_file():
                 if is_library_input(entry.name):
                     files.append(path)
                     file_stats[path] = st
+                    file_relpaths[path] = rel
                 elif is_manifest_name:
                     manifest_stats[os.path.normcase(str(path))] = st
                     if include_manifests:
@@ -945,6 +1136,7 @@ def _scan_library_folder_with_stats(
         file_stats,
         manifest_stats,
         manifest_unverified,
+        file_relpaths,
     )
 
 
@@ -983,14 +1175,45 @@ def text_from(
             "to": local.year_end,
             "year": local.year,
         }
-    text = Text(local, settings, era)
     if local.path.name.lower().endswith(BUNDLE_SUFFIX):
-        # Invalid note boundaries reject the whole bundle at load time. Build
-        # position maps and sentence views only when a search needs them.
-        note_spans(local.reference, text_options(local, settings.normalization))
-    else:
-        _ = text.normalized
+        # Invalid note boundaries reject the whole bundle at load time. Keep
+        # validated spans so the first search skips a second note scan while
+        # deferring position maps and sentence views until needed.
+        opts = text_options(local, settings.normalization)
+        spans = note_spans(local.reference, opts)
+        validated: tuple[tuple[int, int, str], ...] | None = (
+            tuple(spans) if len(spans) <= 64 else None
+        )
+        return Text(local, settings, era, validated)
+    text = Text(local, settings, era)
+    _ = text.normalized
     return text
+
+
+class ResultsTooLargeError(Exception):
+    """The rows found so far already exceed what the window can keep."""
+
+
+class RowBudget:
+    """Stop a local search once its rows can no longer be retained.
+
+    The count must never exceed the size ResultSnapshotStore.prepare measures,
+    or a result that fits would be refused. It adds up the long strings and a
+    floor for the keys and offsets every row and its record carry.
+    """
+
+    ROW_FLOOR = 600
+
+    def __init__(self, limit: int) -> None:
+        self._left = limit
+
+    def add(self, row: Mapping[str, Any]) -> None:
+        self._left -= self.ROW_FLOOR
+        for key in ("before", "segment", "after"):
+            # Every encoded character takes at least one byte.
+            self._left -= len(row.get(key, ""))
+        if self._left < 0:
+            raise ResultsTooLargeError
 
 
 def search_pair(
@@ -1002,6 +1225,7 @@ def search_pair(
     include_records: bool = False,
     defer_records: bool = False,
     references_only: bool = False,
+    budget: RowBudget | None = None,
 ) -> dict[str, Any]:
     """Two-box search (spec 14.1): FIRST {A} SECOND {B}, FIRST always first."""
     if references_only and include_records:
@@ -1040,6 +1264,8 @@ def search_pair(
                     defer_records=defer_records,
                 )
             for row in rows:
+                if budget:
+                    budget.add(row)
                 (less if row["reasons"] else likely).append(row)
             del results
     except PatternFileError:
@@ -1121,18 +1347,28 @@ def _pair_rows(
     marks = clause_delimiters(
         settings, text.local.punctuation, text.local.halfwidth_punctuation
     )
+    view: csv_out.TextView | None = None
+    no_escape = False
+    src_start_fn = None
+    src_end_fn = None
     for result in results:
         if checkpoint:
             checkpoint()
         key = (result.segment.start, result.segment.end)
         if key not in rendered:
-            view = text.view
+            if view is None:
+                view = text.view
+                no_escape = csv_out.has_no_escape_chars(view.reference)
+                _, src_start_fn, src_end_fn = _source_mappers(view.normalized)
             before, after, edges = csv_out.context_with_edges(
                 view,
                 result.segment.start,
                 result.segment.end,
                 result.segment_src.start,
                 result.segment_src.end,
+                no_escape=no_escape,
+                src_start_fn=src_start_fn,
+                src_end_fn=src_end_fn,
             )
             rendered[key] = (
                 before,
@@ -1142,6 +1378,7 @@ def _pair_rows(
                     paired_sets[key],
                     view.hidden,
                     paired_includes_fixed=True,
+                    no_escape=no_escape,
                 ),
                 after,
                 edges,
@@ -1211,7 +1448,10 @@ def _pair_row(
         "segment": segment_shown,
         "after": after,
         "edges": edge_flags(
-            edges, result.segment.boundary_start, result.segment.boundary_end
+            edges,
+            result.segment.boundary_start,
+            result.segment.boundary_end,
+            crosses=crosses_break(view.reference, matched_span(result)),
         ),
         "a": a_shown,
         "b": b_shown,
@@ -1227,6 +1467,7 @@ def search_words(
     include_records: bool = False,
     defer_records: bool = False,
     references_only: bool = False,
+    budget: RowBudget | None = None,
 ) -> dict[str, Any]:
     """One-box word search (spec 14.2): every sentence that satisfies the query."""
     if references_only and include_records:
@@ -1239,20 +1480,57 @@ def search_words(
     except QueryError:
         return {"error": "bad_query"}
     rows: list[dict[str, Any]] = []
+    from cpe.itkc.query import Term
+
+    compiled_query = None if isinstance(tree, Term) else compile_query(tree)
+    groups = (
+        compiled_query.required_groups
+        if compiled_query is not None
+        else candidate_term_groups(tree)
+    )
     # Convert one text's records before searching the next, so record metadata
     # for the entire library is not retained beside the finished display rows.
-    try:
-        for text in library.candidates(candidate_term_groups(tree), checkpoint):
-            if checkpoint:
-                checkpoint()
-            view = text.view
-            title = text.title
-            link = text.link
-            era = text.era
-            records: Iterable[
-                DisplayOccurrence | DeferredOccurrenceRecord | dict[str, Any] | None
-            ]
-            if references_only:
+    use_window = (
+        compiled_query is not None
+        and compiled_query.has_regex
+        and regex_worker.spans is regex_worker._ORIG_SPANS
+        and (
+            reference_segments is _ORIG_REFERENCE_SEGMENTS
+            if references_only
+            else search_text is _ORIG_SEARCH_TEXT
+        )
+    )
+    max_items = regex_worker._BATCH_MAX_ITEMS
+    max_chars = regex_worker._BATCH_MAX_CHARS
+    window: list[Text] = []
+    window_items = 0
+    window_chars = 0
+
+    def _emit_text(
+        text: Text, precomputed_regex: PrecomputedRegex | None = None
+    ) -> None:
+        view = text.view
+        title = text.title
+        link = text.link
+        era = text.era
+        records: Iterable[
+            DisplayOccurrence | DeferredOccurrenceRecord | dict[str, Any] | None
+        ]
+        if references_only:
+            if reference_segments is _ORIG_REFERENCE_SEGMENTS:
+                records = (
+                    None
+                    for _ in reference_segments(
+                        tree,
+                        text.normalized,
+                        view.sentences,
+                        checkpoint=checkpoint,
+                        segment_starts=view.starts,
+                        compiled=compiled_query,
+                        precomputed_regex=precomputed_regex,
+                    )
+                )
+            else:
                 records = (
                     None
                     for _ in reference_segments(
@@ -1262,6 +1540,26 @@ def search_words(
                         checkpoint=checkpoint,
                         segment_starts=view.starts,
                     )
+                )
+        else:
+            if search_text is _ORIG_SEARCH_TEXT:
+                records = search_text(
+                    tree,
+                    query,
+                    text.local,
+                    text.normalized,
+                    library.settings,
+                    "sentence",
+                    checkpoint=checkpoint,
+                    segments=view.sentences,
+                    segment_starts=view.starts,
+                    display_only=not include_records,
+                    defer_records=include_records and defer_records,
+                    result_id_start=(
+                        len(rows) + 1 if include_records and defer_records else None
+                    ),
+                    compiled=compiled_query,
+                    precomputed_regex=precomputed_regex,
                 )
             else:
                 records = search_text(
@@ -1277,46 +1575,112 @@ def search_words(
                     display_only=not include_records,
                     defer_records=include_records and defer_records,
                 )
-            for record in records:
-                result_id = f"r{len(rows) + 1:06d}"
-                row: dict[str, Any] = {
-                    "id": result_id,
-                    "text_id": text.local.text_id,
-                    "title": title,
-                    "link": link,
-                    "era": era,
-                    "kind": "occurrence",
-                }
-                stored_record: Any = None
-                if record is not None:
-                    if isinstance(record, DisplayOccurrence):
-                        boundary_start = record.boundary_start
-                        boundary_end = record.boundary_end
-                    elif isinstance(record, DeferredOccurrenceRecord):
-                        boundary_start = record.boundary_start
-                        boundary_end = record.boundary_end
-                        stored_record = record.with_result_id(result_id)
-                    else:
-                        record["result_id"] = result_id
-                        seg_info = record["segment"]
-                        boundary_start = seg_info["boundary_start"]
-                        boundary_end = seg_info["boundary_end"]
-                        stored_record = record
-                    before, segment_shown, after, edges = occurrence_display(
-                        record, view
+        formatter = (
+            OccurrenceDisplayFormatter(view)
+            if not references_only and occurrence_display is _ORIG_OCCURRENCE_DISPLAY
+            else None
+        )
+        for record in records:
+            result_id = f"r{len(rows) + 1:06d}"
+            row: dict[str, Any] = {
+                "id": result_id,
+                "text_id": text.local.text_id,
+                "title": title,
+                "link": link,
+                "era": era,
+                "kind": "occurrence",
+            }
+            stored_record: Any = None
+            if record is not None:
+                if isinstance(record, dict):
+                    hit_spans = [tuple(hit["src"]) for hit in record["hits"]]
+                else:
+                    hit_spans = list(record.hit_src_spans)
+                if isinstance(record, DisplayOccurrence):
+                    boundary_start = record.boundary_start
+                    boundary_end = record.boundary_end
+                elif isinstance(record, DeferredOccurrenceRecord):
+                    boundary_start = record.boundary_start
+                    boundary_end = record.boundary_end
+                    stored_record = (
+                        record
+                        if record.result_id == result_id
+                        else record.with_result_id(result_id)
                     )
-                    row.update(
-                        before=before,
-                        segment=segment_shown,
-                        after=after,
-                        edges=edge_flags(edges, boundary_start, boundary_end),
-                        a="",
-                        b=[],
-                    )
-                row["reasons"] = []
-                if include_records:
-                    row["record"] = stored_record
-                rows.append(row)
+                else:
+                    record["result_id"] = result_id
+                    seg_info = record["segment"]
+                    boundary_start = seg_info["boundary_start"]
+                    boundary_end = seg_info["boundary_end"]
+                    stored_record = record
+                before, segment_shown, after, edges = (
+                    formatter(record)
+                    if formatter is not None
+                    else occurrence_display(record, view)
+                )
+                row.update(
+                    before=before,
+                    segment=segment_shown,
+                    after=after,
+                    edges=edge_flags(
+                        edges,
+                        boundary_start,
+                        boundary_end,
+                        crosses=crosses_break(text.local.reference, hit_spans),
+                    ),
+                    a="",
+                    b=[],
+                )
+            row["reasons"] = []
+            if include_records:
+                row["record"] = stored_record
+            if budget:
+                budget.add(row)
+            rows.append(row)
+
+    def _flush_window() -> None:
+        nonlocal window_items, window_chars
+        assert compiled_query is not None
+        precomputed = precompute_regex_window(
+            compiled_query,
+            [(item.normalized, item.view.sentences) for item in window],
+            checkpoint,
+            include_hits=not references_only,
+        )
+        for item, pre in zip(window, precomputed, strict=True):
+            _emit_text(item, pre)
+        window.clear()
+        window_items = 0
+        window_chars = 0
+
+    try:
+        for text in library.candidates(groups, checkpoint):
+            if checkpoint:
+                checkpoint()
+            if groups:
+                doc_text = text.normalized.text
+                if not all(any(term in doc_text for term in group) for group in groups):
+                    continue
+            if use_window:
+                seg_count = len(text.view.sentences)
+                char_count = len(text.normalized.text)
+                if seg_count == 0 or seg_count >= max_items or char_count >= max_chars:
+                    if window:
+                        _flush_window()
+                    _emit_text(text)
+                else:
+                    if window and (
+                        window_items + seg_count > max_items
+                        or window_chars + char_count > max_chars
+                    ):
+                        _flush_window()
+                    window.append(text)
+                    window_items += seg_count
+                    window_chars += char_count
+            else:
+                _emit_text(text)
+        if window:
+            _flush_window()
     except QueryError:
         return {"error": "query_limit"}
     return {"mode": "words", "likely": rows, "less": []}

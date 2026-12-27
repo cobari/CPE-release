@@ -59,10 +59,25 @@ class LiteralIndex:
             )
         ordered = sorted(
             (tuple(dict.fromkeys(group)) for group in groups),
-            key=len,
+            key=lambda group: (0 if self._all_cached(group) else 1, len(group)),
         )
         result: tuple[int, ...] | None = None
         for literals in ordered:
+            if (
+                result is not None
+                and len(result) * 16 < count
+                and not self._all_cached(literals)
+            ):
+                if not literals or len(literals) > _MAX_ALTERNATIVES:
+                    continue
+                if any(not term or len(term) > 256 for term in literals):
+                    continue
+                result = self._filter_candidates(
+                    result, literals, normalized, checkpoint
+                )
+                if not result:
+                    return ()
+                continue
             positions = self._group_postings(literals, count, normalized, checkpoint)
             if positions is None:
                 continue
@@ -81,6 +96,31 @@ class LiteralIndex:
                 if not result:
                     return ()
         return result
+
+    def _all_cached(self, literals: tuple[str, ...]) -> bool:
+        if not literals:
+            return False
+        with self._lock:
+            return all(term in self._entries for term in literals)
+
+    def _filter_candidates(
+        self,
+        result: tuple[int, ...],
+        literals: tuple[str, ...],
+        normalized: Callable[[int], str],
+        checkpoint: Checkpoint,
+    ) -> tuple[int, ...]:
+        """Filter an already narrowed candidate set without polluting _entries."""
+        with self._lock:
+            documents = self._documents
+        kept: list[int] = []
+        for offset, index in enumerate(result):
+            if checkpoint and offset % 128 == 0:
+                checkpoint()
+            doc = documents[index] if documents is not None else normalized(index)
+            if any(term in doc for term in literals):
+                kept.append(index)
+        return tuple(kept)
 
     def _group_postings(
         self,

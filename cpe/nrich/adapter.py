@@ -24,9 +24,11 @@ from cpe.http import (
     DEFAULT_USER_AGENT,
     RequestBudget,
     RequestBudgetMixin,
+    SourceError,
     fetch_bounded_get,
     has_xml_dtd_or_entity,
     parse_xml_bounded,
+    received_error_code,
 )
 from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
 from cpe.nrich import portal
@@ -50,7 +52,7 @@ class NrichCapReached(RuntimeError):
     """The session request cap was reached; no further page is sent."""
 
 
-class NrichError(RuntimeError):
+class NrichError(SourceError):
     pass
 
 
@@ -125,53 +127,61 @@ def _safe_link(raw: str, stable_id: str) -> str | None:
 
 def _page(raw: bytes, start: int, end: int) -> list[NrichRow]:
     if len(raw) > MAX_BYTES:
-        raise NrichError("response exceeded size limit")
+        raise NrichError("response exceeded size limit", code="source_large")
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise NrichError(f"malformed XML UTF-8: {error}") from None
+        raise NrichError(
+            f"malformed XML UTF-8: {error}", code="source_layout"
+        ) from None
     if "\x00" in text:
-        raise NrichError("malformed XML: NUL bytes are forbidden")
+        raise NrichError("malformed XML: NUL bytes are forbidden", code="source_layout")
     if has_xml_dtd_or_entity(text):
-        raise NrichError("DOCTYPE and entity declarations are forbidden")
+        raise NrichError(
+            "DOCTYPE and entity declarations are forbidden", code="source_layout"
+        )
     try:
         root = parse_xml_bounded(text)
     except (ET.ParseError, ValueError) as error:
-        raise NrichError(f"malformed XML: {error}") from None
+        raise NrichError(f"malformed XML: {error}", code="source_layout") from None
     if root.tag != "list" or root.attrib:
-        raise NrichError("unexpected root element")
+        raise NrichError("unexpected root element", code="source_layout")
     if (root.text or "").strip():
-        raise NrichError("unexpected text outside data")
+        raise NrichError("unexpected text outside data", code="source_layout")
     data = list(root)
     if any(item.tag != "data" or item.attrib for item in data):
-        raise NrichError("unexpected list child")
+        raise NrichError("unexpected list child", code="source_layout")
     if any((item.text or "").strip() for item in data):
-        raise NrichError("unexpected text inside data")
+        raise NrichError("unexpected text inside data", code="source_layout")
     if any((item.tail or "").strip() for item in data):
-        raise NrichError("unexpected text between data")
+        raise NrichError("unexpected text between data", code="source_layout")
     if len(data) > end - start + 1:
-        raise NrichError("page exceeds the requested row range")
+        raise NrichError("page exceeds the requested row range", code="source_layout")
     expected = [f"md_data{number}" for number in range(1, 25)]
     rows: list[NrichRow] = []
     seen: set[str] = set()
     for offset, item in enumerate(data):
         if [child.tag for child in item] != expected:
-            raise NrichError("unexpected md_data order or count")
+            raise NrichError("unexpected md_data order or count", code="source_layout")
         if any(child.attrib or len(child) for child in item):
-            raise NrichError("unexpected md_data structure")
+            raise NrichError("unexpected md_data structure", code="source_layout")
         if any((child.tail or "").strip() for child in item):
-            raise NrichError("unexpected text between md_data fields")
+            raise NrichError(
+                "unexpected text between md_data fields", code="source_layout"
+            )
         values = [child.text or "" for child in item]
         row_number = values[0].strip()
         if not _ROW.fullmatch(row_number) or int(row_number) != start + offset:
-            raise NrichError("unexpected row identity")
+            raise NrichError("unexpected row identity", code="source_layout")
         stable_id = values[1].strip()
         if not _ID.fullmatch(stable_id) or stable_id in seen:
-            raise NrichError("unexpected stable identity")
+            raise NrichError("unexpected stable identity", code="source_layout")
         seen.add(stable_id)
         url = _safe_link(values[23], stable_id)
         if url is None:
-            raise NrichError("item URL does not match the stable identity")
+            raise NrichError(
+                "item URL does not match the stable identity", code="source_layout"
+            )
         raw_transcription = values[19]
         transcription = (
             None if raw_transcription.strip() in ("", "null") else raw_transcription
@@ -231,7 +241,9 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
         require_https=True,
         headers={"User-Agent": AGENT},
         redirect_handler=SafeRedirectHandler,
-        on_overflow=lambda _: NrichError("response exceeded size limit"),
+        on_overflow=lambda _: NrichError(
+            "response exceeded size limit", code="source_large"
+        ),
         on_http_error=lambda error: NrichError(str(error)),
         on_value_error=lambda error: NrichError(str(error)),
         on_os_error=lambda error: NrichError(str(error)),
@@ -301,13 +313,17 @@ class NrichClient(RequestBudgetMixin):
                         ValueError,
                         OverflowError,
                     ) as error:
-                        raise NrichError(str(error)) from None
+                        raise NrichError(
+                            str(error), code=received_error_code(error)
+                        ) from None
                 page = _page(raw, start, end)
                 if any(row.stable_id in progress.seen for row in page):
                     # The server's paging no longer matches the stored pages
                     # (rows moved between requests), so none of them is kept.
                     self._progress = None
-                    raise NrichError("duplicate stable identity across pages")
+                    raise NrichError(
+                        "duplicate stable identity across pages", code="source_layout"
+                    )
                 # A page is stored only whole and validated, and before the
                 # checkpoint, so a cancel here does not discard a paid call.
                 progress.seen.update(row.stable_id for row in page)

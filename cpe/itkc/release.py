@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -35,7 +36,12 @@ from cpe.itkc.search_cli import make_link
 from cpe.local.releases import (
     ReleaseDocument,
     ReleaseError,
+    ValidatedBundle,
+    ValidatedBundleWriter,
+    bundle_name,
     save_bundles,
+    save_streamed_bundles,
+    strip_note_brackets,
     strip_xml_indentation,
     unpack_document,
 )
@@ -120,9 +126,10 @@ def _inline(element: ET.Element) -> str:
     parts = [element.text or ""]
     for child in element:
         if child.tag == "원주":
-            note = _inline(child).strip(" \t\r\n")
-            if note.startswith("【") and note.endswith("】"):
-                note = note[1:-1]
+            note = strip_note_brackets(_inline(child).strip(" \t\r\n"))
+            # Note markers do not nest. An inner note keeps its place in other
+            # brackets, as in the NIKH releases.
+            note = note.replace(NOTE_OPEN, "〔").replace(NOTE_CLOSE, "〕")
             parts.append(NOTE_OPEN + note + NOTE_CLOSE)
         elif child.tag in _SILENT:
             pass
@@ -164,6 +171,15 @@ def _pieces(
             ]
             if unknown:
                 raise _UnknownElementError(unknown[0], "unsupported_body_element")
+            for paragraph in body:
+                if any(
+                    mark in part
+                    for part in paragraph.itertext()
+                    for mark in (NOTE_OPEN, NOTE_CLOSE)
+                ):
+                    # The markers would turn source text into a note, or leave a
+                    # note open and keep the whole volume from loading.
+                    raise _UnknownElementError(paragraph.tag, "note_marker_in_source")
             paragraphs = [_inline(p).strip(" \t\r\n") for p in body]
             text = "\n".join(p for p in paragraphs if p)
             if text:
@@ -245,6 +261,54 @@ def read_documents(found: Iterable[ReleaseDocument]) -> Release:
     )
 
 
+def _resolve_author(
+    piece_author: Author | None, work_author: Author | None
+) -> Author | None:
+    if work_author is not None and (
+        piece_author is None or piece_author.name == work_author.name
+    ):
+        return work_author
+    return piece_author
+
+
+def _piece_record(
+    piece: Piece, book: str, edition: str, work_author: Author | None = None
+) -> dict[str, Any]:
+    titles = piece.titles
+    if book and not (titles and titles[0].startswith(book)):
+        titles = [book, *titles]
+    record: dict[str, Any] = {
+        "text_id": "itkc:" + piece.piece_id,
+        "title": " · ".join(titles),
+        "source": make_link({FIELD_DATA_ID: piece.piece_id}),
+        "edition": edition,
+        "note_open": NOTE_OPEN,
+        "note_close": NOTE_CLOSE,
+    }
+    if any(mark in piece.text for mark in HALFWIDTH_MARKS):
+        # Some editions punctuate with halfwidth , and ｡ (嶺南人物考); they are
+        # read as punctuation like the NIKH releases (spec 3.9).
+        record["halfwidth_punctuation"] = True
+    author = _resolve_author(piece.author, work_author)
+    if author is not None and (author.born or author.died):
+        # The writer's life, the only date these releases give a piece.
+        record["era"] = author.name
+        record["year"] = author.born or author.died
+        if author.born and author.died:
+            record["year_end"] = author.died
+    record["text"] = piece.text
+    return record
+
+
+def _work_edition(collection: str) -> str:
+    return " ".join(part for part in ("한국고전번역원", collection) if part)
+
+
+def _target_dir(folder: Path, work_id: str) -> Path:
+    slug = re.sub(r"[^a-z0-9]+", "-", work_id.removeprefix("ITKC_").lower()).strip("-")
+    return folder / f"itkc-{slug}"
+
+
 def save(
     work_id: str,
     book: str,
@@ -255,40 +319,16 @@ def save(
     report: str | None = None,
 ) -> Path:
     """One text bundle per volume under folder/itkc-<work>/ (spec 7.1)."""
-    slug = re.sub(r"[^a-z0-9]+", "-", work_id.removeprefix("ITKC_").lower()).strip("-")
-    target = folder / f"itkc-{slug}"
-    edition = " ".join(part for part in ("한국고전번역원", collection) if part)
+    target = _target_dir(folder, work_id)
+    edition = _work_edition(collection)
     groups: dict[str, list[dict[str, Any]]] = {}
     for piece in pieces:
-        titles = piece.titles
-        if book and not (titles and titles[0].startswith(book)):
-            titles = [book, *titles]
-        record: dict[str, Any] = {
-            "text_id": "itkc:" + piece.piece_id,
-            "title": " · ".join(titles),
-            "source": make_link({FIELD_DATA_ID: piece.piece_id}),
-            "edition": edition,
-            "note_open": NOTE_OPEN,
-            "note_close": NOTE_CLOSE,
-        }
-        if any(mark in piece.text for mark in HALFWIDTH_MARKS):
-            # Some editions punctuate with halfwidth , and ｡ (嶺南人物考); they are
-            # read as punctuation like the NIKH releases (spec 3.9).
-            record["halfwidth_punctuation"] = True
-        author = piece.author
-        if author is not None and (author.born or author.died):
-            # The writer's life, the only date these releases give a piece.
-            record["era"] = author.name
-            record["year"] = author.born or author.died
-            if author.born and author.died:
-                record["year_end"] = author.died
-        record["text"] = piece.text
-        groups.setdefault(piece.volume, []).append(record)
+        groups.setdefault(piece.volume, []).append(_piece_record(piece, book, edition))
     save_bundles(target, groups, "itkc:", report=report)
     return target
 
 
-def _report_content(release: Release) -> str:
+def _report_content(book: str, accepted: int, skipped: list[dict[str, str]]) -> str:
     """The import report beside the bundles: counts and the pieces left out.
 
     It holds no source text, absolute path or time, so importing the same release
@@ -297,34 +337,179 @@ def _report_content(release: Release) -> str:
     report = {
         "schema": 1,
         "importer": "itkc",
-        "book": release.book,
-        "accepted": len(release.pieces),
-        "skipped": len(release.skipped),
+        "book": book,
+        "accepted": accepted,
+        "skipped": len(skipped),
         "skipped_articles": [
             {**item, "source": make_link({FIELD_DATA_ID: item["id"]})}
-            for item in release.skipped
+            for item in skipped
         ],
     }
     return json.dumps(report, ensure_ascii=False, indent=1) + "\n"
 
 
+def _rebuild_record(
+    old: dict[str, Any],
+    titles: list[str],
+    piece_author: Author | None,
+    book: str,
+    work_author: Author | None,
+    edition: str,
+) -> dict[str, Any]:
+    effective_titles = (
+        [book, *titles]
+        if book and not (titles and titles[0].startswith(book))
+        else titles
+    )
+    record: dict[str, Any] = {
+        "text_id": old["text_id"],
+        "title": " · ".join(effective_titles),
+        "source": old["source"],
+        "edition": edition,
+        "note_open": NOTE_OPEN,
+        "note_close": NOTE_CLOSE,
+    }
+    if old.get("halfwidth_punctuation"):
+        record["halfwidth_punctuation"] = True
+    author = _resolve_author(piece_author, work_author)
+    if author is not None and (author.born or author.died):
+        record["era"] = author.name
+        record["year"] = author.born or author.died
+        if author.born and author.died:
+            record["year_end"] = author.died
+    record["text"] = old["text"]
+    return record
+
+
 def import_documents(
     found: Iterable[ReleaseDocument], folder: Path
 ) -> dict[str, object]:
-    release = read_documents(found)
-    target = save(
-        release.work_id,
-        release.book,
-        release.collection,
-        release.pieces,
-        folder,
-        report=_report_content(release),
-    )
+    """Stream pieces per XML document into spooled volume bundles."""
+    works: dict[str, tuple[str, Author | None]] = {}
+    skipped: list[dict[str, str]] = []
+    collection = ""
+    accepted = 0
+    volume_ids: dict[str, set[str]] = {}
+    volume_meta: dict[str, list[tuple[list[str], Author | None]]] = {}
+    # The one metadata every record of a volume was written with, or None once two
+    # documents disagreed: such a volume is always rewritten, since comparing only
+    # its first document with the final values would keep the others' metadata.
+    written_meta: dict[str, tuple[str, Author | None, str] | None] = {}
+    with tempfile.TemporaryDirectory(prefix="cpe-itkc-") as temporary:
+        spool = Path(temporary)
+        volume_files: dict[str, Path] = {}
+        writers: dict[str, ValidatedBundleWriter] = {}
+        try:
+            for document in found:
+                _, root = unpack_document(document)
+                del document
+                if root.tag != "아이템":
+                    raise ReleaseError("release_unknown")
+                collection = collection or root.get("name", "")
+                edition = _work_edition(collection)
+                for work in root:
+                    if not _LEVEL.match(work.tag):
+                        continue
+                    work_id = work.get("id", "")
+                    title = _title(work, "한자서명") or _title(work)
+                    if title:
+                        works[work_id] = (title, _author(work))
+                    book, author = works.setdefault(work_id, ("", None))
+                    doc_pieces: list[Piece] = []
+                    for volume in work:
+                        if _LEVEL.match(volume.tag):
+                            _pieces(
+                                volume,
+                                [],
+                                author,
+                                doc_pieces,
+                                skipped,
+                                volume.get("id", ""),
+                            )
+                    for piece in doc_pieces:
+                        vol = piece.volume
+                        writer = writers.get(vol)
+                        if writer is None:
+                            path = spool / f"volume-{len(volume_files)}.texts.jsonl"
+                            volume_files[vol] = path
+                            writer = ValidatedBundleWriter(
+                                path, bundle_name(vol), "itkc:"
+                            )
+                            writers[vol] = writer
+                            written_meta[vol] = (book, author, edition)
+                        elif written_meta[vol] != (book, author, edition):
+                            written_meta[vol] = None
+                        writer.write_record(_piece_record(piece, book, edition, author))
+                        volume_meta.setdefault(vol, []).append(
+                            (piece.titles, piece.author)
+                        )
+                        volume_ids.setdefault(vol, set()).add("itkc:" + piece.piece_id)
+                        accepted += 1
+                    del doc_pieces
+                for writer in writers.values():
+                    writer.release_fd()
+                del root
+            if len(works) > 1:
+                raise ReleaseError("release_multiple_works")
+            if not accepted:
+                raise ReleaseError("release_empty")
+            work_id = next(iter(works), "itkc")
+            final_book, final_author = works.get(work_id, ("", None))
+            final_edition = _work_edition(collection)
+            final_meta = (final_book, final_author, final_edition)
+            publish_files: dict[str, Path | ValidatedBundle] = {}
+            for vol, path in list(volume_files.items()):
+                if written_meta[vol] == final_meta:
+                    publish_files[vol] = writers[vol].close()
+                    continue
+                writers[vol].release_fd()
+                destination = spool / f"{path.stem}.rewritten.texts.jsonl"
+                metas = volume_meta[vol]
+                with (
+                    path.open(encoding="utf-8", newline="") as source,
+                    ValidatedBundleWriter(
+                        destination, bundle_name(vol), "itkc:"
+                    ) as writer,
+                ):
+                    for index, line in enumerate(source):
+                        old = json.loads(line)
+                        titles, piece_author = metas[index]
+                        writer.write_record(
+                            _rebuild_record(
+                                old,
+                                titles,
+                                piece_author,
+                                final_book,
+                                final_author,
+                                final_edition,
+                            )
+                        )
+                    validated = writer.close()
+                path.unlink(missing_ok=True)
+                destination.replace(path)
+                publish_files[vol] = ValidatedBundle(
+                    path,
+                    validated.ordered_ids,
+                    validated.sha256,
+                    validated.size,
+                    validated.flat,
+                )
+            target = _target_dir(folder, work_id)
+            save_streamed_bundles(
+                target,
+                publish_files,
+                "itkc:",
+                volume_ids=volume_ids,
+                report=_report_content(final_book, accepted, skipped),
+            )
+        finally:
+            for writer in writers.values():
+                writer.release_fd()
     return {
-        "book": release.book,
-        "articles": len(release.pieces),
+        "book": final_book,
+        "articles": accepted,
         "folder": str(target),
         # Pieces left out; distinct from a batch's count of files skipped.
-        "skipped_articles": len(release.skipped),
+        "skipped_articles": len(skipped),
         "report": str(target / REPORT_NAME),
     }

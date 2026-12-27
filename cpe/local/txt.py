@@ -7,9 +7,10 @@ import json
 import re
 import tomllib
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple, cast
 
 from cpe.match.segment import FullStop, Punctuation, Range, TextEdge
 from cpe.normalize.options import NormalizationError, Options
@@ -29,14 +30,17 @@ _BOM = "\ufeff"
 # JavaScript receives these years as numbers. Rounding a year silently changes
 # its displayed value and can collapse distinct dates into the same sort key.
 _MAX_SAFE_YEAR = 2**53 - 1
+_MISSING = object()
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result: dict[str, object] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"duplicate JSON key: {key!r}")
-        result[key] = value
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        seen: set[str] = set()
+        for key, _ in pairs:
+            if key in seen:
+                raise ValueError(f"duplicate JSON key: {key!r}")
+            seen.add(key)
     return result
 
 
@@ -62,7 +66,7 @@ class InputError(ValueError):
     """An input file or manifest that cannot be used as evidence."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True, init=False)
 class LocalText:
     path: Path
     text_id: str
@@ -76,7 +80,7 @@ class LocalText:
     title: str
     source: str
     edition: str
-    sha256: str
+    _sha256: str | None = field(repr=False, compare=False)
     bom: bool
     # When the text dates from, as the researcher records it in the manifest:
     # an era name and the first and last years (negative before the common era).
@@ -93,6 +97,94 @@ class LocalText:
     # Whether the manifest sets text_id itself; comparing the id with the file stem
     # would misjudge a manifest that sets the id to exactly the stem.
     id_from_manifest: bool = False
+
+    def __init__(
+        self,
+        path: Path,
+        text_id: str,
+        reference: str,
+        range: Range,
+        boundary_start: TextEdge,
+        boundary_end: TextEdge,
+        punctuation: Punctuation,
+        full_stop: FullStop,
+        text_type: str,
+        title: str,
+        source: str,
+        edition: str,
+        sha256: str | None = None,
+        bom: bool = False,
+        era: str = "",
+        year: int | None = None,
+        year_end: int | None = None,
+        note_open: str | None = None,
+        note_close: str | None = None,
+        halfwidth_punctuation: bool = False,
+        id_from_manifest: bool = False,
+        # dataclasses.replace passes every field by its own name; without this
+        # parameter it raises TypeError. It also carries a hash not computed yet.
+        _sha256: str | None = None,
+    ) -> None:
+        _SET_PATH(self, path)
+        _SET_TEXT_ID(self, text_id)
+        _SET_REFERENCE(self, reference)
+        _SET_RANGE(self, range)
+        _SET_BOUNDARY_START(self, boundary_start)
+        _SET_BOUNDARY_END(self, boundary_end)
+        _SET_PUNCTUATION(self, punctuation)
+        _SET_FULL_STOP(self, full_stop)
+        _SET_TEXT_TYPE(self, text_type)
+        _SET_TITLE(self, title)
+        _SET_SOURCE(self, source)
+        _SET_EDITION(self, edition)
+        _SET_SHA256(self, _sha256 if sha256 is None else sha256)
+        _SET_BOM(self, bom)
+        _SET_ERA(self, era)
+        _SET_YEAR(self, year)
+        _SET_YEAR_END(self, year_end)
+        _SET_NOTE_OPEN(self, note_open)
+        _SET_NOTE_CLOSE(self, note_close)
+        _SET_HALFWIDTH_PUNCTUATION(self, halfwidth_punctuation)
+        _SET_ID_FROM_MANIFEST(self, id_from_manifest)
+
+    @property
+    def sha256(self) -> str:
+        cached = self._sha256
+        if cached is not None:
+            return cached
+        digest = hashlib.sha256(self.reference.encode("utf-8")).hexdigest()
+        _SET_SHA256(self, digest)
+        return digest
+
+    def __replace__(self, /, **changes: Any) -> LocalText:
+        return replace(self, **changes)
+
+
+def _slot_setter(name: str) -> Callable[[LocalText, Any], None]:
+    return cast(Callable[[LocalText, Any], None], getattr(LocalText, name).__set__)
+
+
+_SET_PATH = _slot_setter("path")
+_SET_TEXT_ID = _slot_setter("text_id")
+_SET_REFERENCE = _slot_setter("reference")
+_SET_RANGE = _slot_setter("range")
+_SET_BOUNDARY_START = _slot_setter("boundary_start")
+_SET_BOUNDARY_END = _slot_setter("boundary_end")
+_SET_PUNCTUATION = _slot_setter("punctuation")
+_SET_FULL_STOP = _slot_setter("full_stop")
+_SET_TEXT_TYPE = _slot_setter("text_type")
+_SET_TITLE = _slot_setter("title")
+_SET_SOURCE = _slot_setter("source")
+_SET_EDITION = _slot_setter("edition")
+_SET_SHA256 = _slot_setter("_sha256")
+_SET_BOM = _slot_setter("bom")
+_SET_ERA = _slot_setter("era")
+_SET_YEAR = _slot_setter("year")
+_SET_YEAR_END = _slot_setter("year_end")
+_SET_NOTE_OPEN = _slot_setter("note_open")
+_SET_NOTE_CLOSE = _slot_setter("note_close")
+_SET_HALFWIDTH_PUNCTUATION = _slot_setter("halfwidth_punctuation")
+_SET_ID_FROM_MANIFEST = _slot_setter("id_from_manifest")
 
 
 def parse_text_bytes(path: Path, data: bytes, manifest: dict[str, object]) -> LocalText:
@@ -180,8 +272,8 @@ def read_bundle(
             if parsed is None:
                 continue
             entry, reference, where = parsed
-            digest = hashlib.sha256(reference.encode("utf-8")).hexdigest()
-            texts.append(_local_text(path, reference, digest, False, entry, where))
+            # Defer per-entry UTF-8 hashing until .sha256 is requested.
+            texts.append(_local_text(path, reference, None, False, entry, where))
     return texts
 
 
@@ -206,10 +298,20 @@ def parse_bundle_entries(
         if parsed is None:
             continue
         entry, reference, where = parsed
-        digest = hashlib.sha256(reference.encode("utf-8")).hexdigest()
-        texts.append(_local_text(path, reference, digest, False, entry, where))
+        texts.append(_local_text(path, reference, None, False, entry, where))
         entries.append(entry)
     return texts, entries
+
+
+def parse_bundle_id_line(
+    path: Path, number: int, raw: bytes, decoder: json.JSONDecoder
+) -> str | None:
+    """Validate one raw JSONL bundle line and return its text_id, or None if blank."""
+    parsed = _decode_and_parse_bundle_line(path, number, raw, decoder)
+    if parsed is None:
+        return None
+    entry, _, where = parsed
+    return _validate_manifest_id(entry, where)
 
 
 def iter_bundle_ids(
@@ -225,11 +327,9 @@ def iter_bundle_ids(
         for number, raw in enumerate(stream, 1):
             if on_bytes is not None:
                 on_bytes(raw)
-            parsed = _decode_and_parse_bundle_line(path, number, raw, decoder)
-            if parsed is None:
-                continue
-            entry, _, where = parsed
-            yield _validate_manifest_id(entry, where)
+            text_id = parse_bundle_id_line(path, number, raw, decoder)
+            if text_id is not None:
+                yield text_id
 
 
 def _manifest_year(value: object, key: str, label: Path | str) -> int | None:
@@ -245,73 +345,231 @@ def _manifest_year(value: object, key: str, label: Path | str) -> int | None:
     return value
 
 
-def _validate_manifest_id(manifest: Mapping[str, object], label: Path | str) -> str:
-    """Validate a bundle record and return text_id without building a LocalText."""
+class _ValidatedManifest(NamedTuple):
+    range: Range
+    boundary_start: TextEdge
+    boundary_end: TextEdge
+    punctuation: Punctuation
+    full_stop: FullStop
+    text_id: str
+    text_type: str
+    title: str
+    source: str
+    edition: str
+    era: str
+    year: int | None
+    year_end: int | None
+    note_open: str | None
+    note_close: str | None
+    halfwidth_punctuation: bool
+
+
+def _validate_manifest(
+    manifest: Mapping[str, object],
+    label: Path | str,
+    *,
+    default_id: str = "",
+) -> _ValidatedManifest:
     get = manifest.get
-    range_ = get("range", "excerpt")
-    if not isinstance(range_, str) or range_ not in _RANGES_SET:
+    missing = _MISSING
+    raw = get("range", missing)
+    if raw is missing:
+        range_: object = "excerpt"
+    elif not isinstance(raw, str) or raw not in _RANGES_SET:
+        raise InputError(f"{label}: manifest range must be one of {_RANGES}: {raw!r}")
+    else:
+        range_ = raw
+    raw = get("boundary_start", missing)
+    if raw is missing:
+        start: object = "truncated"
+    elif not isinstance(raw, str) or raw not in _TEXT_EDGES_SET:
         raise InputError(
-            f"{label}: manifest range must be one of {_RANGES}: {range_!r}"
+            f"{label}: manifest boundary_start must be one of {_TEXT_EDGES}: {raw!r}"
         )
-    start = get("boundary_start", "truncated")
-    if not isinstance(start, str) or start not in _TEXT_EDGES_SET:
+    else:
+        start = raw
+    raw = get("boundary_end", missing)
+    if raw is missing:
+        end: object = "truncated"
+    elif not isinstance(raw, str) or raw not in _TEXT_EDGES_SET:
         raise InputError(
-            f"{label}: manifest boundary_start must be one of {_TEXT_EDGES}: {start!r}"
+            f"{label}: manifest boundary_end must be one of {_TEXT_EDGES}: {raw!r}"
         )
-    end = get("boundary_end", "truncated")
-    if not isinstance(end, str) or end not in _TEXT_EDGES_SET:
+    else:
+        end = raw
+    raw = get("punctuation", missing)
+    if raw is missing:
+        punctuation: object = "modern"
+    elif not isinstance(raw, str) or raw not in _PUNCTUATIONS_SET:
         raise InputError(
-            f"{label}: manifest boundary_end must be one of {_TEXT_EDGES}: {end!r}"
+            f"{label}: manifest punctuation must be one of {_PUNCTUATIONS}: {raw!r}"
         )
-    punctuation = get("punctuation", "modern")
-    if not isinstance(punctuation, str) or punctuation not in _PUNCTUATIONS_SET:
+    else:
+        punctuation = raw
+    raw = get("full_stop", missing)
+    if raw is missing:
+        full_stop: object = "sentence"
+    elif not isinstance(raw, str) or raw not in _FULL_STOPS_SET:
         raise InputError(
-            f"{label}: manifest punctuation must be one of "
-            f"{_PUNCTUATIONS}: {punctuation!r}"
+            f"{label}: manifest full_stop must be one of {_FULL_STOPS}: {raw!r}"
         )
-    full_stop = get("full_stop", "sentence")
-    if not isinstance(full_stop, str) or full_stop not in _FULL_STOPS_SET:
-        raise InputError(
-            f"{label}: manifest full_stop must be one of {_FULL_STOPS}: {full_stop!r}"
-        )
-    text_id = get("text_id", "")
+    else:
+        full_stop = raw
+    text_id = get("text_id", default_id)
     if not isinstance(text_id, str):
         raise InputError(f"{label}: manifest text_id must be a string: {text_id!r}")
     if not text_id:
         raise InputError(f"{label}: manifest text_id must not be empty")
-    text_type = get("text_type", "original")
-    if not isinstance(text_type, str):
-        raise InputError(f"{label}: manifest text_type must be a string: {text_type!r}")
-    title = get("title", "")
-    if not isinstance(title, str):
-        raise InputError(f"{label}: manifest title must be a string: {title!r}")
-    source = get("source", "")
-    if not isinstance(source, str):
-        raise InputError(f"{label}: manifest source must be a string: {source!r}")
-    edition = get("edition", "")
-    if not isinstance(edition, str):
-        raise InputError(f"{label}: manifest edition must be a string: {edition!r}")
-    era = get("era", "")
-    if not isinstance(era, str):
-        raise InputError(f"{label}: manifest era must be a string: {era!r}")
-    _manifest_year(get("year"), "year", label)
-    _manifest_year(get("year_end"), "year_end", label)
-    note_open = get("note_open")
-    if note_open is not None and (not isinstance(note_open, str) or not note_open):
+    raw = get("text_type", missing)
+    if raw is missing:
+        text_type: object = "original"
+    elif not isinstance(raw, str):
+        raise InputError(f"{label}: manifest text_type must be a string: {raw!r}")
+    else:
+        text_type = raw
+    raw = get("title", missing)
+    if raw is missing:
+        title: object = ""
+    elif not isinstance(raw, str):
+        raise InputError(f"{label}: manifest title must be a string: {raw!r}")
+    else:
+        title = raw
+    raw = get("source", missing)
+    if raw is missing:
+        source: object = ""
+    elif not isinstance(raw, str):
+        raise InputError(f"{label}: manifest source must be a string: {raw!r}")
+    else:
+        source = raw
+    raw = get("edition", missing)
+    if raw is missing:
+        edition: object = ""
+    elif not isinstance(raw, str):
+        raise InputError(f"{label}: manifest edition must be a string: {raw!r}")
+    else:
+        edition = raw
+    raw = get("era", missing)
+    if raw is missing:
+        era: object = ""
+    elif not isinstance(raw, str):
+        raise InputError(f"{label}: manifest era must be a string: {raw!r}")
+    else:
+        era = raw
+    raw = get("year", missing)
+    year = None if raw is missing else _manifest_year(raw, "year", label)
+    raw = get("year_end", missing)
+    year_end = None if raw is missing else _manifest_year(raw, "year_end", label)
+    raw = get("note_open", missing)
+    if raw is missing or raw is None:
+        note_open: str | None = None
+    elif not isinstance(raw, str) or not raw:
         raise InputError(
-            f"{label}: manifest note_open must be a non-empty string: {note_open!r}"
+            f"{label}: manifest note_open must be a non-empty string: {raw!r}"
         )
-    note_close = get("note_close")
-    if note_close is not None and (not isinstance(note_close, str) or not note_close):
+    else:
+        note_open = raw
+    raw = get("note_close", missing)
+    if raw is missing or raw is None:
+        note_close: str | None = None
+    elif not isinstance(raw, str) or not raw:
         raise InputError(
-            f"{label}: manifest note_close must be a non-empty string: {note_close!r}"
+            f"{label}: manifest note_close must be a non-empty string: {raw!r}"
         )
-    halfwidth = get("halfwidth_punctuation", False)
-    if not isinstance(halfwidth, bool):
+    else:
+        note_close = raw
+    raw = get("halfwidth_punctuation", missing)
+    if raw is missing:
+        halfwidth: object = False
+    elif not isinstance(raw, bool):
         raise InputError(
-            f"{label}: manifest halfwidth_punctuation must be true or false: "
-            f"{halfwidth!r}"
+            f"{label}: manifest halfwidth_punctuation must be true or false: {raw!r}"
         )
+    else:
+        halfwidth = raw
+    return _ValidatedManifest(
+        range=cast(Range, range_),
+        boundary_start=cast(TextEdge, start),
+        boundary_end=cast(TextEdge, end),
+        punctuation=cast(Punctuation, punctuation),
+        full_stop=cast(FullStop, full_stop),
+        text_id=text_id,
+        text_type=cast(str, text_type),
+        title=cast(str, title),
+        source=cast(str, source),
+        edition=cast(str, edition),
+        era=cast(str, era),
+        year=year,
+        year_end=year_end,
+        note_open=note_open,
+        note_close=note_close,
+        halfwidth_punctuation=cast(bool, halfwidth),
+    )
+
+
+def _validate_manifest_id(manifest: Mapping[str, object], label: Path | str) -> str:
+    """Validate all manifest fields and return text_id without building a tuple."""
+    get = manifest.get
+    missing = _MISSING
+    raw = get("range", missing)
+    if raw is not missing and (not isinstance(raw, str) or raw not in _RANGES_SET):
+        return _validate_manifest(manifest, label).text_id
+    raw = get("boundary_start", missing)
+    if raw is not missing and (not isinstance(raw, str) or raw not in _TEXT_EDGES_SET):
+        return _validate_manifest(manifest, label).text_id
+    raw = get("boundary_end", missing)
+    if raw is not missing and (not isinstance(raw, str) or raw not in _TEXT_EDGES_SET):
+        return _validate_manifest(manifest, label).text_id
+    raw = get("punctuation", missing)
+    if raw is not missing and (
+        not isinstance(raw, str) or raw not in _PUNCTUATIONS_SET
+    ):
+        return _validate_manifest(manifest, label).text_id
+    raw = get("full_stop", missing)
+    if raw is not missing and (not isinstance(raw, str) or raw not in _FULL_STOPS_SET):
+        return _validate_manifest(manifest, label).text_id
+    text_id = get("text_id", "")
+    if not isinstance(text_id, str) or not text_id:
+        return _validate_manifest(manifest, label).text_id
+    raw = get("text_type", missing)
+    if raw is not missing and not isinstance(raw, str):
+        return _validate_manifest(manifest, label).text_id
+    raw = get("title", missing)
+    if raw is not missing and not isinstance(raw, str):
+        return _validate_manifest(manifest, label).text_id
+    raw = get("source", missing)
+    if raw is not missing and not isinstance(raw, str):
+        return _validate_manifest(manifest, label).text_id
+    raw = get("edition", missing)
+    if raw is not missing and not isinstance(raw, str):
+        return _validate_manifest(manifest, label).text_id
+    raw = get("era", missing)
+    if raw is not missing and not isinstance(raw, str):
+        return _validate_manifest(manifest, label).text_id
+    raw = get("year", missing)
+    if raw is not missing and raw is not None:
+        if (
+            isinstance(raw, bool)
+            or not isinstance(raw, int)
+            or not -_MAX_SAFE_YEAR <= raw <= _MAX_SAFE_YEAR
+        ):
+            return _validate_manifest(manifest, label).text_id
+    raw = get("year_end", missing)
+    if raw is not missing and raw is not None:
+        if (
+            isinstance(raw, bool)
+            or not isinstance(raw, int)
+            or not -_MAX_SAFE_YEAR <= raw <= _MAX_SAFE_YEAR
+        ):
+            return _validate_manifest(manifest, label).text_id
+    raw = get("note_open", missing)
+    if raw is not missing and raw is not None and (not isinstance(raw, str) or not raw):
+        return _validate_manifest(manifest, label).text_id
+    raw = get("note_close", missing)
+    if raw is not missing and raw is not None and (not isinstance(raw, str) or not raw):
+        return _validate_manifest(manifest, label).text_id
+    raw = get("halfwidth_punctuation", missing)
+    if raw is not missing and not isinstance(raw, bool):
+        return _validate_manifest(manifest, label).text_id
     return text_id
 
 
@@ -325,7 +583,7 @@ def validate_bundle_record(record: Mapping[str, object], label: str) -> None:
 def _local_text(
     path: Path,
     reference: str,
-    sha256: str,
+    sha256: str | None,
     bom: bool,
     manifest: dict[str, object],
     where: str | None = None,
@@ -333,95 +591,173 @@ def _local_text(
     """A text with its manifest keys checked; `where` (a bundle line) names it in
     errors instead of the file."""
     label = where or path
-    get = manifest.get
-    range_ = get("range", "excerpt")
-    if not isinstance(range_, str) or range_ not in _RANGES_SET:
-        raise InputError(
-            f"{label}: manifest range must be one of {_RANGES}: {range_!r}"
-        )
-    start = get("boundary_start", "truncated")
-    if not isinstance(start, str) or start not in _TEXT_EDGES_SET:
-        raise InputError(
-            f"{label}: manifest boundary_start must be one of {_TEXT_EDGES}: {start!r}"
-        )
-    end = get("boundary_end", "truncated")
-    if not isinstance(end, str) or end not in _TEXT_EDGES_SET:
-        raise InputError(
-            f"{label}: manifest boundary_end must be one of {_TEXT_EDGES}: {end!r}"
-        )
-    punctuation = get("punctuation", "modern")
-    if not isinstance(punctuation, str) or punctuation not in _PUNCTUATIONS_SET:
-        raise InputError(
-            f"{label}: manifest punctuation must be one of "
-            f"{_PUNCTUATIONS}: {punctuation!r}"
-        )
-    full_stop = get("full_stop", "sentence")
-    if not isinstance(full_stop, str) or full_stop not in _FULL_STOPS_SET:
-        raise InputError(
-            f"{label}: manifest full_stop must be one of {_FULL_STOPS}: {full_stop!r}"
-        )
     default_id = path.stem if where is None else ""
-    text_id = get("text_id", default_id)
-    if not isinstance(text_id, str):
-        raise InputError(f"{label}: manifest text_id must be a string: {text_id!r}")
-    if not text_id:
-        raise InputError(f"{label}: manifest text_id must not be empty")
-    text_type = get("text_type", "original")
-    if not isinstance(text_type, str):
-        raise InputError(f"{label}: manifest text_type must be a string: {text_type!r}")
-    title = get("title", "")
-    if not isinstance(title, str):
-        raise InputError(f"{label}: manifest title must be a string: {title!r}")
-    source = get("source", "")
-    if not isinstance(source, str):
-        raise InputError(f"{label}: manifest source must be a string: {source!r}")
-    edition = get("edition", "")
-    if not isinstance(edition, str):
-        raise InputError(f"{label}: manifest edition must be a string: {edition!r}")
-    era = get("era", "")
-    if not isinstance(era, str):
-        raise InputError(f"{label}: manifest era must be a string: {era!r}")
-    year = _manifest_year(get("year"), "year", label)
-    year_end = _manifest_year(get("year_end"), "year_end", label)
-    note_open = get("note_open")
-    if note_open is not None and (not isinstance(note_open, str) or not note_open):
-        raise InputError(
-            f"{label}: manifest note_open must be a non-empty string: {note_open!r}"
-        )
-    note_close = get("note_close")
-    if note_close is not None and (not isinstance(note_close, str) or not note_close):
-        raise InputError(
-            f"{label}: manifest note_close must be a non-empty string: {note_close!r}"
-        )
-    halfwidth = get("halfwidth_punctuation", False)
-    if not isinstance(halfwidth, bool):
-        raise InputError(
-            f"{label}: manifest halfwidth_punctuation must be true or false: "
-            f"{halfwidth!r}"
-        )
-    return LocalText(
-        path=path,
-        text_id=text_id,
-        reference=reference,
-        range=range_,
-        boundary_start=start,
-        boundary_end=end,
-        punctuation=punctuation,
-        full_stop=full_stop,
-        text_type=text_type,
-        title=title,
-        source=source,
-        edition=edition,
-        sha256=sha256,
-        bom=bom,
-        era=era,
-        year=year,
-        year_end=year_end,
-        note_open=note_open,
-        note_close=note_close,
-        halfwidth_punctuation=halfwidth,
-        id_from_manifest="text_id" in manifest,
-    )
+    get = manifest.get
+    missing = _MISSING
+    raw = get("range", missing)
+    if raw is missing:
+        range_: object = "excerpt"
+    elif isinstance(raw, str) and raw in _RANGES_SET:
+        range_ = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("boundary_start", missing)
+    if raw is missing:
+        start: object = "truncated"
+    elif isinstance(raw, str) and raw in _TEXT_EDGES_SET:
+        start = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("boundary_end", missing)
+    if raw is missing:
+        end: object = "truncated"
+    elif isinstance(raw, str) and raw in _TEXT_EDGES_SET:
+        end = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("punctuation", missing)
+    if raw is missing:
+        punctuation: object = "modern"
+    elif isinstance(raw, str) and raw in _PUNCTUATIONS_SET:
+        punctuation = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("full_stop", missing)
+    if raw is missing:
+        full_stop: object = "sentence"
+    elif isinstance(raw, str) and raw in _FULL_STOPS_SET:
+        full_stop = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw_id = get("text_id", missing)
+    id_from_manifest = raw_id is not missing
+    text_id = raw_id if id_from_manifest else default_id
+    if not isinstance(text_id, str) or not text_id:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("text_type", missing)
+    if raw is missing:
+        text_type: object = "original"
+    elif isinstance(raw, str):
+        text_type = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("title", missing)
+    if raw is missing:
+        title: object = ""
+    elif isinstance(raw, str):
+        title = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("source", missing)
+    if raw is missing:
+        source: object = ""
+    elif isinstance(raw, str):
+        source = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("edition", missing)
+    if raw is missing:
+        edition: object = ""
+    elif isinstance(raw, str):
+        edition = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("era", missing)
+    if raw is missing:
+        era: object = ""
+    elif isinstance(raw, str):
+        era = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("year", missing)
+    if raw is missing or raw is None:
+        year: int | None = None
+    elif (
+        not isinstance(raw, bool)
+        and isinstance(raw, int)
+        and -_MAX_SAFE_YEAR <= raw <= _MAX_SAFE_YEAR
+    ):
+        year = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("year_end", missing)
+    if raw is missing or raw is None:
+        year_end: int | None = None
+    elif (
+        not isinstance(raw, bool)
+        and isinstance(raw, int)
+        and -_MAX_SAFE_YEAR <= raw <= _MAX_SAFE_YEAR
+    ):
+        year_end = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("note_open", missing)
+    if raw is missing or raw is None:
+        note_open: str | None = None
+    elif isinstance(raw, str) and raw:
+        note_open = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("note_close", missing)
+    if raw is missing or raw is None:
+        note_close: str | None = None
+    elif isinstance(raw, str) and raw:
+        note_close = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    raw = get("halfwidth_punctuation", missing)
+    if raw is missing:
+        halfwidth: object = False
+    elif isinstance(raw, bool):
+        halfwidth = raw
+    else:
+        _validate_manifest(manifest, label, default_id=default_id)
+        raise AssertionError("unreachable")
+    item = object.__new__(LocalText)
+    _SET_PATH(item, path)
+    _SET_TEXT_ID(item, text_id)
+    _SET_REFERENCE(item, reference)
+    _SET_RANGE(item, range_)
+    _SET_BOUNDARY_START(item, start)
+    _SET_BOUNDARY_END(item, end)
+    _SET_PUNCTUATION(item, punctuation)
+    _SET_FULL_STOP(item, full_stop)
+    _SET_TEXT_TYPE(item, text_type)
+    _SET_TITLE(item, title)
+    _SET_SOURCE(item, source)
+    _SET_EDITION(item, edition)
+    _SET_SHA256(item, sha256)
+    _SET_BOM(item, bom)
+    _SET_ERA(item, era)
+    _SET_YEAR(item, year)
+    _SET_YEAR_END(item, year_end)
+    _SET_NOTE_OPEN(item, note_open)
+    _SET_NOTE_CLOSE(item, note_close)
+    _SET_HALFWIDTH_PUNCTUATION(item, halfwidth)
+    _SET_ID_FROM_MANIFEST(item, id_from_manifest)
+    return item
+
+
+@lru_cache(maxsize=64)
+def _text_options_with_markers(
+    options: Options, note_open: str, note_close: str
+) -> Options:
+    return replace(options, note_open=note_open, note_close=note_close)
 
 
 def text_options(text: LocalText, options: Options) -> Options:
@@ -430,8 +766,10 @@ def text_options(text: LocalText, options: Options) -> Options:
         return options
     if text.note_open is None or text.note_close is None:
         raise InputError(f"{text.path}: manifest needs both note_open and note_close")
+    if options.note_open == text.note_open and options.note_close == text.note_close:
+        return options
     try:
-        return replace(options, note_open=text.note_open, note_close=text.note_close)
+        return _text_options_with_markers(options, text.note_open, text.note_close)
     except NormalizationError as error:
         raise InputError(f"{text.path}: {error}") from None
 

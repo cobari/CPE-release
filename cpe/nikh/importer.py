@@ -46,8 +46,8 @@ import json
 import re
 import tempfile
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Iterable
-from contextlib import ExitStack, closing
+from collections.abc import Iterable
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
@@ -57,10 +57,13 @@ from cpe.cancellation import Checkpoint
 from cpe.local.releases import (
     ReleaseDocument,
     ReleaseError,
-    documents,
+    ValidatedBundle,
+    ValidatedBundleWriter,
+    bundle_name,
     parse,
     save_bundles,
     save_streamed_bundles,
+    strip_note_brackets,
     strip_xml_indentation,
     unpack_document,
 )
@@ -358,8 +361,7 @@ def _note_text(note: ET.Element | None, *, saryo: bool = False) -> str:
     text = strip_xml_indentation("".join(parts)).strip(" \t\r\n")
     # Some releases (고종·순종실록) also write the note's own 【 】 inside it; the note
     # markers replace them.
-    if text.startswith("【") and text.endswith("】"):
-        text = text[1:-1]
+    text = strip_note_brackets(text)
     return text.replace(NOTE_OPEN, NESTED_NOTE_OPEN).replace(
         NOTE_CLOSE, NESTED_NOTE_CLOSE
     )
@@ -396,6 +398,14 @@ def _articles(
     text = level.find("text")
     if text is not None and not _EDITION_MATTER.search(level_id):
         try:
+            if any(
+                mark in part
+                for part in text.itertext()
+                for mark in (NOTE_OPEN, NOTE_CLOSE)
+            ):
+                # The markers would turn source text into a note, or leave a
+                # note open and keep the whole volume from loading.
+                raise _Unsupported("note_marker_in_source")
             if strict:
                 _strict_text(text, saryo=saryo)
             paragraphs = [
@@ -469,18 +479,6 @@ def _read_document(
             raise ReleaseError("duplicate_text_id")
         seen.add(article_id)
     return release
-
-
-def read_release(path: Path) -> tuple[str, str, list[Article]]:
-    """The id prefix, book name and articles of a release ZIP, or of one XML file."""
-    return read_documents(documents(path))
-
-
-def read_documents(
-    found: Iterable[bytes], *, saryo: bool = False
-) -> tuple[str, str, list[Article]]:
-    release = read_all(found, saryo=saryo)
-    return release.prefix, release.book, release.articles
 
 
 def read_all(
@@ -609,21 +607,6 @@ def import_documents(
     }
 
 
-def import_zip(
-    path: Path,
-    folder: Path,
-    *,
-    saryo: bool = False,
-    checkpoint: Checkpoint = None,
-    progress: Callable[[int, int, str], None] | None = None,
-) -> dict[str, object]:
-    """Convert a ZIP or XML using bounded document reads and per-volume spools."""
-    with closing(documents(path, checkpoint=checkpoint, progress=progress)) as found:
-        return import_documents_streamed(
-            found, folder, saryo=saryo, checkpoint=checkpoint
-        )
-
-
 def import_documents_streamed(
     found: Iterable[ReleaseDocument],
     folder: Path,
@@ -641,6 +624,7 @@ def import_documents_streamed(
     with tempfile.TemporaryDirectory(prefix="cpe-nikh-") as temporary:
         spool = Path(temporary)
         volume_files: dict[str, Path] = {}
+        writers: dict[str, ValidatedBundleWriter] = {}
         written_book: dict[str, str] = {}
         needs_titles_rewrite: set[str] = set()
         for document in found:
@@ -653,6 +637,7 @@ def import_documents_streamed(
             skipped.extend(release.skipped)
             with ExitStack() as streams_stack:
                 open_streams: dict[str, IO[str]] = {}
+                released: set[str] = set()
                 for article in release.articles:
                     if checkpoint:
                         checkpoint()
@@ -671,18 +656,30 @@ def import_documents_streamed(
                                 spool / f"volume-{len(volume_files)}.jsonl"
                             )
                             needs_titles_rewrite.add(vol)
-                    stream = open_streams.get(vol)
-                    if stream is None:
-                        stream = streams_stack.enter_context(
-                            volume_files[vol].open("a", encoding="utf-8", newline="")
-                        )
-                        open_streams[vol] = stream
                     if vol in needs_titles_rewrite:
+                        stream = open_streams.get(vol)
+                        if stream is None:
+                            stream = streams_stack.enter_context(
+                                volume_files[vol].open(
+                                    "a", encoding="utf-8", newline=""
+                                )
+                            )
+                            open_streams[vol] = stream
                         record = _article_record(article, "")
                         record["_titles"] = article.titles
+                        stream.write(json.dumps(record, ensure_ascii=False) + "\n")
                     else:
+                        writer = writers.get(vol)
+                        if writer is None:
+                            writer = ValidatedBundleWriter(
+                                volume_files[vol], bundle_name(vol), "nikh:"
+                            )
+                            writers[vol] = writer
+                        if vol not in released:
+                            streams_stack.callback(writer.release_fd)
+                            released.add(vol)
                         record = _article_record(article, written_book[vol])
-                    stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+                        writer.write_record(record)
                     volume_ids.setdefault(vol, set()).add(text_id)
                     accepted += 1
             # Release the last parsed XML tree and article bodies before reading
@@ -691,47 +688,62 @@ def import_documents_streamed(
         del article_ids
         if not accepted:
             raise ReleaseError("release_new_character" if skipped else "release_empty")
+        publish_files: dict[str, Path | ValidatedBundle] = {}
         for volume, path in list(volume_files.items()):
             has_titles = volume in needs_titles_rewrite
             prior_book = written_book.get(volume, "")
             if not has_titles and prior_book == book:
+                publish_files[volume] = writers[volume].close()
                 continue
+            if volume in writers:
+                writers[volume].release_fd()
             destination = path.with_suffix(".texts.jsonl")
             if destination == path:
                 destination = spool / f"{path.stem}.rewritten.texts.jsonl"
-            with path.open(encoding="utf-8", newline="") as source:
-                with destination.open("w", encoding="utf-8", newline="") as output:
-                    for line in source:
-                        if checkpoint:
-                            checkpoint()
-                        record = json.loads(line)
-                        if has_titles:
-                            titles = record.pop("_titles")
-                            record["title"] = " · ".join(
-                                [book, *titles] if book else titles
-                            )
-                        else:
-                            title_val = record["title"]
-                            if prior_book:
-                                if title_val == prior_book:
-                                    titles = []
-                                elif title_val.startswith(prior_book + " · "):
-                                    titles = [title_val[len(prior_book) + 3 :]]
-                                else:
-                                    titles = [title_val] if title_val else []
+            with (
+                path.open(encoding="utf-8", newline="") as source,
+                ValidatedBundleWriter(
+                    destination, bundle_name(volume), "nikh:"
+                ) as writer,
+            ):
+                for line in source:
+                    if checkpoint:
+                        checkpoint()
+                    record = json.loads(line)
+                    if has_titles:
+                        titles = record.pop("_titles")
+                        record["title"] = " · ".join(
+                            [book, *titles] if book else titles
+                        )
+                    else:
+                        title_val = record["title"]
+                        if prior_book:
+                            if title_val == prior_book:
+                                titles = []
+                            elif title_val.startswith(prior_book + " · "):
+                                titles = [title_val[len(prior_book) + 3 :]]
                             else:
                                 titles = [title_val] if title_val else []
-                            record["title"] = " · ".join(
-                                [book, *titles] if book else titles
-                            )
-                        output.write(json.dumps(record, ensure_ascii=False) + "\n")
+                        else:
+                            titles = [title_val] if title_val else []
+                        record["title"] = " · ".join(
+                            [book, *titles] if book else titles
+                        )
+                    writer.write_record(record)
+                validated = writer.close()
             path.unlink(missing_ok=True)
             if destination.name.endswith(".rewritten.texts.jsonl"):
                 final_path = path
                 destination.replace(final_path)
-                volume_files[volume] = final_path
+                publish_files[volume] = ValidatedBundle(
+                    final_path,
+                    validated.ordered_ids,
+                    validated.sha256,
+                    validated.size,
+                    validated.flat,
+                )
             else:
-                volume_files[volume] = destination
+                publish_files[volume] = validated
         target = target_folder(folder, prefix)
         report = (
             json.dumps(
@@ -757,7 +769,7 @@ def import_documents_streamed(
         )
         save_streamed_bundles(
             target,
-            volume_files,
+            publish_files,
             "nikh:",
             volume_ids=volume_ids,
             excluded_ids=_excluded_ids(skipped),

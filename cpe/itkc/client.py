@@ -17,11 +17,14 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
 from cpe.cancellation import Checkpoint, pause
 from cpe.http import (
+    SourceError,
     UnsafeRedirectError,
     fetch_bounded_get,
     has_unsafe_query_chars,
@@ -47,7 +50,7 @@ class CallCapReached(RuntimeError):
     """The run reached its call cap; no further request is sent (plan 7.1)."""
 
 
-class ApiError(RuntimeError):
+class ApiError(SourceError):
     pass
 
 
@@ -58,6 +61,9 @@ class LocalStorageError(RuntimeError):
 MAX_PAGES = 5
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 MAX_XML_DEPTH = 16
+# A longer wait than this is not spent inside a search: the search ends with
+# source_busy, and no request leaves before the time the server named.
+MAX_SERVER_WAIT = 30.0
 
 
 @dataclass(frozen=True)
@@ -78,9 +84,26 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
         allowed_hosts=("db.itkc.or.kr",),
         max_bytes=MAX_RESPONSE_BYTES,
         require_https=False,
-        on_overflow=lambda _: ApiError("ITKC response exceeds the size limit"),
+        on_overflow=lambda _: ApiError(
+            "ITKC response exceeds the size limit", code="source_large"
+        ),
         on_value_error=lambda _: ApiError("invalid Content-Length in ITKC response"),
     )
+
+
+def _server_wait(error: urllib.error.HTTPError) -> float:
+    """Seconds asked for by Retry-After (a number or an HTTP date), or 0."""
+    value = (error.headers.get("Retry-After") or "").strip() if error.headers else ""
+    if value.isascii() and value.isdecimal():
+        # Longer digit strings would overflow the clock arithmetic.
+        return float(value[:9])
+    try:
+        until = parsedate_to_datetime(value)
+    except ValueError:
+        return 0.0
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=UTC)
+    return max(0.0, (until - datetime.now(UTC)).total_seconds())
 
 
 def _parse_xml(content: bytes) -> ET.Element:
@@ -117,7 +140,9 @@ def _parse_xml(content: bytes) -> ET.Element:
 
 def parse_response(content: bytes) -> tuple[int, list[dict[str, str]]]:
     if b"\x00" in content or has_xml_dtd_or_entity(content):
-        raise ApiError("disallowed XML declaration in ITKC response")
+        raise ApiError(
+            "disallowed XML declaration in ITKC response", code="source_layout"
+        )
     root = _parse_xml(content)
     headers = root.findall("header")
     if len(headers) != 1:
@@ -186,6 +211,7 @@ class ITKCClient:
     calls: int = 0
     stopped: bool = False
     _last_start: float | None = None
+    _resume_at: float | None = None
     _counts: dict[str, int] = field(default_factory=dict)
     _lock: Any = field(default_factory=threading.RLock, repr=False)
 
@@ -250,9 +276,27 @@ class ITKCClient:
                 raise
             except (ET.ParseError, UnsafeRedirectError) as error:
                 self._log({"event": "error", "params": params, "error": str(error)})
-                raise ApiError(f"API call failed ({params!r}): {error}") from None
+                raise ApiError(
+                    f"API call failed ({params!r}): {error}",
+                    code="source_layout"
+                    if isinstance(error, ET.ParseError)
+                    else "source_failed",
+                ) from None
             except urllib.error.HTTPError as error:
-                self._log({"event": "error", "params": params, "error": str(error)})
+                wait = _server_wait(error)
+                entry: dict[str, Any] = {
+                    "event": "error",
+                    "params": params,
+                    "error": str(error),
+                }
+                if wait:
+                    self._resume_at = self.clock() + wait
+                    entry["retry_after"] = wait
+                self._log(entry)
+                if wait > MAX_SERVER_WAIT:
+                    raise ApiError(
+                        f"ITKC asked for a wait of {wait:.0f} s", code="source_busy"
+                    ) from None
                 if 400 <= error.code < 500 and error.code not in (408, 429):
                     raise ApiError(f"API call failed ({params!r}): {error}") from None
                 last_error = error
@@ -274,7 +318,11 @@ class ITKCClient:
                 }
             )
             return total, docs
-        raise ApiError(f"API call failed ({params!r}): {last_error}")
+        busy = isinstance(last_error, urllib.error.HTTPError) and last_error.code == 429
+        raise ApiError(
+            f"API call failed ({params!r}): {last_error}",
+            code="source_busy" if busy else "source_failed",
+        )
 
     def count(self, keyword: str) -> int:
         """`rows=1` hit count, cached per keyword (plan 7.1 default action)."""
@@ -330,6 +378,17 @@ class ITKCClient:
             checkpoint()
         if self.stopped or self.calls >= self.safeguards.max_calls:
             raise CallCapReached(f"call cap {self.safeguards.max_calls} reached")
+        if self._resume_at is not None:
+            # Kept on the client, so a new search or the retry button cannot
+            # send a request that the server asked CPE to hold back.
+            wait = self._resume_at - self.clock()
+            if wait > MAX_SERVER_WAIT:
+                raise ApiError(
+                    f"ITKC asked for a wait of {wait:.0f} s", code="source_busy"
+                )
+            if wait > 0:
+                pause(wait, self.sleep, checkpoint)
+            self._resume_at = None
         if self._last_start is not None:
             wait = self.safeguards.min_interval - (self.clock() - self._last_start)
             if wait > 0:

@@ -7,6 +7,7 @@ import json
 import sqlite3
 import stat
 import threading
+import time
 import weakref
 from collections.abc import Generator, Iterator, Mapping
 from contextlib import closing, contextmanager
@@ -64,11 +65,17 @@ def fingerprint(value: Any) -> str:
 
 def library_fingerprint(library: Library) -> str:
     entries = inputs_section([text.local for text in library.texts])
+    resolved: dict[Path, str] = {}
     for entry, text in zip(entries, library.texts, strict=True):
-        try:
-            entry["path"] = resolve_path(text.local.path).as_posix()
-        except OSError:
-            entry["path"] = text.local.path.as_posix()
+        path = text.local.path
+        posix = resolved.get(path)
+        if posix is None:
+            try:
+                posix = resolve_path(path).as_posix()
+            except OSError:
+                posix = path.as_posix()
+            resolved[path] = posix
+        entry["path"] = posix
         entry["era"] = text.era
     return fingerprint({"texts": entries, "skipped": library.skipped})
 
@@ -88,26 +95,24 @@ def restore_settings(data: dict[str, Any]) -> Settings:
     )
 
 
+def _reference_result(row: Mapping[str, Any]) -> dict[str, Any]:
+    result = {key: row[key] for key in REFERENCE_FIELDS if key in row}
+    citation = result.pop("citation", None)
+    if isinstance(citation, Mapping):
+        cleaned = {
+            key: value
+            for key, value in citation.items()
+            if isinstance(key, str) and isinstance(value, (str, int, float, bool))
+        }
+        if cleaned:
+            result["citation"] = cleaned
+    return result
+
+
 def candidate(
     snapshot: Mapping[str, Any], row: dict[str, Any], *, local: bool
 ) -> dict[str, Any]:
-    if local:
-        result = row
-    else:
-        result = {key: row[key] for key in REFERENCE_FIELDS if key in row}
-        citation = result.get("citation")
-        if isinstance(citation, Mapping):
-            cleaned = {
-                key: value
-                for key, value in citation.items()
-                if isinstance(key, str) and isinstance(value, (str, int, float, bool))
-            }
-            if cleaned:
-                result["citation"] = cleaned
-            else:
-                result.pop("citation", None)
-        elif "citation" in result:
-            result.pop("citation", None)
+    result = row if local else _reference_result(row)
     query = {
         key: snapshot["query"][key]
         for key in (
@@ -150,6 +155,51 @@ def candidate(
     }
 
 
+def is_reference_only(item: Mapping[str, Any]) -> bool:
+    """Default an absent reference flag to full text only for known local slots."""
+    value = item.get("reference_only")
+    if isinstance(value, bool):
+        return value
+    return item.get("source_id") not in LOCAL_SOURCE_IDS
+
+
+def project_candidate(item: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a read copy enforcing reference-only fields without mutating storage."""
+    reference_only = is_reference_only(item)
+    projected = dict(item)
+    projected["reference_only"] = reference_only
+    if reference_only:
+        raw_result = item.get("result")
+        projected["result"] = (
+            _reference_result(raw_result) if isinstance(raw_result, Mapping) else {}
+        )
+    return projected
+
+
+def candidate_export_panel(item: Mapping[str, Any]) -> dict[str, Any]:
+    """Project one saved candidate without modifying the restored notebook."""
+    # Older backups can omit the snapshot ID and reference flag. Leave the
+    # ID blank and infer a full row only for a known local slot.
+    source = item["source_id"]
+    reference_only = is_reference_only(item)
+    result = item["result"]
+    row = _reference_result(result) if reference_only else dict(result)
+    row["review"] = {
+        "id": item["id"],
+        "status": item["status"],
+        "note": item["note"],
+        "reference_only": reference_only,
+    }
+    return {
+        # Entries saved by the first versions have no provenance.
+        **(item.get("provenance") or {}),
+        "source_id": source,
+        "snapshot_id": item.get("snapshot_id", ""),
+        "query": item["query"],
+        "rows": [row],
+    }
+
+
 def _saved_input(item: Mapping[str, Any], text_id: Any) -> dict[str, str]:
     """Project only the recorded path and source of one identified local text."""
     if (
@@ -180,16 +230,14 @@ def _saved_input(item: Mapping[str, Any], text_id: Any) -> dict[str, str]:
 def candidate_summary(item: dict[str, Any]) -> dict[str, Any]:
     """Strip heavy record/provenance payloads for paginated list rendering."""
     raw_result = item.get("result")
-    reference_only = bool(item.get("reference_only", False))
-    result = (
-        {
-            key: raw_result[key]
-            for key in SUMMARY_RESULT_FIELDS
-            if key in raw_result and (not reference_only or key in REFERENCE_FIELDS)
+    reference_only = is_reference_only(item)
+    if isinstance(raw_result, Mapping):
+        filtered = _reference_result(raw_result) if reference_only else raw_result
+        result = {
+            key: filtered[key] for key in SUMMARY_RESULT_FIELDS if key in filtered
         }
-        if isinstance(raw_result, Mapping)
-        else {}
-    )
+    else:
+        result = {}
     summary = {
         "id": item["id"],
         "source_id": item.get("source_id", ""),
@@ -260,6 +308,24 @@ def _close_connection_box(box: list[sqlite3.Connection | None]) -> None:
 
 def _fts5_phrase(needle: str) -> str:
     return '"' + needle.replace('"', '""') + '"'
+
+
+def is_damaged_error(error: BaseException) -> bool:
+    """True when SQLite could read the file but not as a sound database."""
+    code = getattr(error, "sqlite_errorcode", None)
+    return isinstance(code, int) and code & 0xFF in (
+        sqlite3.SQLITE_CORRUPT,
+        sqlite3.SQLITE_NOTADB,
+    )
+
+
+class ReviewConflict(Exception):
+    """The entry holds a status or note the caller has not shown."""
+
+    def __init__(self, status: str, note: str) -> None:
+        super().__init__("review entry changed")
+        self.status = status
+        self.note = note
 
 
 class ReviewStore:
@@ -821,7 +887,12 @@ class ReviewStore:
             fragments.append(source)
         result = payload.get("result")
         if isinstance(result, Mapping):
-            for key in ("title", "text_id", "segment"):
+            fields = (
+                ("title", "text_id")
+                if is_reference_only(payload)
+                else ("title", "text_id", "segment")
+            )
+            for key in fields:
                 val = result.get(key)
                 if isinstance(val, str) and val:
                     fragments.append(val)
@@ -1219,6 +1290,49 @@ class ReviewStore:
         with closing(review_backup.read_file(path)) as parts:
             return self._import_parts(parts, mode)
 
+    def _damaged(self) -> bool:
+        """Read every stored entry; a file that cannot give them is damaged."""
+        try:
+            with self._connect() as connection:
+                if connection is not None:
+                    for _ in connection.execute(
+                        "SELECT id, kind, payload, status, note FROM review"
+                    ):
+                        pass
+        except sqlite3.DatabaseError as error:
+            return is_damaged_error(error)
+        return False
+
+    def restore_backup_file(
+        self, path: Path, *, mode: str = "merge"
+    ) -> tuple[dict[str, int], Path | None]:
+        """Import a backup, first moving a damaged notebook aside.
+
+        The damaged file is renamed, never deleted: part of it may still be
+        recoverable. It goes back in place if the backup cannot be read.
+        """
+        if not self._damaged():
+            return self.import_backup_file(path, mode=mode), None
+        with self._lock:
+            self._close_unlocked()
+            aside = self.path.with_name(
+                f"{self.path.stem}.damaged-{time.time_ns()}{self.path.suffix}"
+            )
+            moved: list[tuple[Path, Path]] = []
+            try:
+                for suffix in ("", "-wal", "-shm", "-journal"):
+                    old = self.path.with_name(self.path.name + suffix)
+                    if old.exists():
+                        new = aside.with_name(aside.name + suffix)
+                        old.rename(new)
+                        moved.append((old, new))
+                return self.import_backup_file(path, mode=mode), aside
+            except BaseException:
+                self._close_unlocked()
+                for old, new in moved:
+                    new.replace(old)
+                raise
+
     def import_backup(self, data: Any, *, mode: str = "merge") -> dict[str, int]:
         return self._import_parts(review_backup.mapping_parts(data), mode)
 
@@ -1230,6 +1344,7 @@ class ReviewStore:
         first = next(rows, None)
         added_candidates = 0
         skipped_candidates = 0
+        differing_candidates = 0
         added_searches = 0
         skipped_searches = 0
         with self._connect(write=True, create=True, filters=True) as connection:
@@ -1283,6 +1398,11 @@ class ReviewStore:
                         added_candidates += 1
                     else:
                         skipped_candidates += 1
+                        kept = connection.execute(
+                            "SELECT status, note FROM review WHERE id = ?", (id_,)
+                        ).fetchone()
+                        if kept != (st, note):
+                            differing_candidates += 1
                 else:
                     if inserted:
                         added_searches += 1
@@ -1293,29 +1413,64 @@ class ReviewStore:
         return {
             "added_candidates": added_candidates,
             "skipped_candidates": skipped_candidates,
+            "differing_candidates": differing_candidates,
             "added_searches": added_searches,
             "skipped_searches": skipped_searches,
         }
 
-    def update(self, id_: str, status: str, note: str) -> bool:
+    def update(
+        self,
+        id_: str,
+        status: str,
+        note: str,
+        expected: tuple[str, str] | None = None,
+    ) -> bool:
+        """Save a candidate's status and note.
+
+        ``expected`` is the status and note the caller last showed. Another
+        window may have saved the entry since; its values must not be replaced
+        unseen, so ReviewConflict reports them and nothing is written.
+        """
         with self._connect(write=True, create=False, filters=True) as connection:
             if connection is None:
                 return False
             row = connection.execute(
-                "SELECT rowid, payload, source_id, search_terms FROM review"
-                " WHERE id = ? AND kind = 'candidate'",
+                "SELECT rowid, payload, source_id, search_terms, note_folded,"
+                " fts_synced, status, note"
+                " FROM review WHERE id = ? AND kind = 'candidate'",
                 (id_,),
             ).fetchone()
             if row is None:
                 return False
-            rowid, payload_json, source_id, search_terms = row
+            (
+                rowid,
+                payload_json,
+                source_id,
+                search_terms,
+                indexed_note,
+                fts_synced,
+                *current,
+            ) = row
+            if expected is not None and tuple(current) not in (
+                expected,
+                (status, note),
+            ):
+                raise ReviewConflict(current[0], current[1])
+            note_folded = note.casefold()
+            # fts_synced <= 0 or a missing derived column marks a row whose
+            # index entry may be absent or stale; it must be replaced even when
+            # the note is unchanged, or a search keeps missing the row.
+            index_current = (
+                fts_synced > 0
+                and search_terms is not None
+                and indexed_note == note_folded
+            )
             if source_id is None or search_terms is None:
                 payload_obj = json.loads(payload_json)
                 if source_id is None:
                     source_id = self._source_id(payload_obj)
                 if search_terms is None:
                     search_terms = self._terms(payload_obj)
-            note_folded = note.casefold()
             # Toggling fts_synced distinguishes updates from this store from
             # older clients that leave fts_synced unchanged so legacy triggers
             # only fire for external writes.
@@ -1327,15 +1482,18 @@ class ReviewStore:
                     " WHERE rowid = ?",
                     (status, note, note_folded, source_id, search_terms, rowid),
                 )
-                connection.execute("DELETE FROM review_fts WHERE rowid = ?", (rowid,))
-                connection.execute(
-                    "INSERT INTO review_fts (rowid, terms, note) VALUES (?, ?, ?)",
-                    (
-                        rowid,
-                        self._fts_terms_from_fragments(json.loads(search_terms)),
-                        _fts_index_text(note_folded),
-                    ),
-                )
+                if not index_current:
+                    connection.execute(
+                        "DELETE FROM review_fts WHERE rowid = ?", (rowid,)
+                    )
+                    connection.execute(
+                        "INSERT INTO review_fts (rowid, terms, note) VALUES (?, ?, ?)",
+                        (
+                            rowid,
+                            self._fts_terms_from_fragments(json.loads(search_terms)),
+                            _fts_index_text(note_folded),
+                        ),
+                    )
             else:
                 connection.execute(
                     "UPDATE review SET status = ?, note = ?, note_folded = ?,"

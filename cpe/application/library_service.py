@@ -20,6 +20,9 @@ from cpe.kyudb.search import COLLECTIONS as KYUDB_COLLECTIONS
 from cpe.local.txt import InputError
 from cpe.match.engine import Settings
 from cpe.normalize.options import NormalizationError, Options
+from cpe.ryuoki.search import COLLECTIONS as RYUOKI_COLLECTIONS
+from cpe.sinicacorp.search import COLLECTIONS as SINICACORP_COLLECTIONS
+from cpe.sinoryukyu.search import COLLECTIONS as SINORYUKYU_COLLECTIONS
 from cpe.sources import LOCAL_SOURCE_IDS as LOCAL_SOURCES
 from cpe.sources import is_online_source as online_source
 
@@ -29,6 +32,12 @@ def _saved_source_option(key: str, value: object) -> str | None:
     if not isinstance(value, str) or len(value) > SOURCE_OPTION_MAX_LENGTH:
         return None
     if key == "kyudb_collection" and value and value not in KYUDB_COLLECTIONS:
+        return None
+    if key == "sinoryukyu_collection" and value and value not in SINORYUKYU_COLLECTIONS:
+        return None
+    if key == "ryuoki_collection" and value and value not in RYUOKI_COLLECTIONS:
+        return None
+    if key == "sinicacorp_collection" and value and value not in SINICACORP_COLLECTIONS:
         return None
     return value
 
@@ -84,12 +93,17 @@ class NormalizationPlan:
         return NormalizedLibraries(current, loaded)
 
 
+def is_path_input(value: object) -> bool:
+    """Reject malformed bridge paths before platform-specific filesystem calls."""
+    return isinstance(value, str) and bool(value) and "\x00" not in value
+
+
 def same_folder(first: Path, second: Path) -> bool:
     try:
         if first.resolve() == second.resolve():
             return True
         return first.samefile(second)
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError, ValueError):
         return False
 
 
@@ -110,6 +124,8 @@ def load_folder(
     Explicit rescans and saved search restores require current content. Where a
     restored mtime can hide edits, verify_contents hashes every cached input.
     """
+    if not is_path_input(path):
+        raise OSError("invalid folder path")
     strict_verify = verify_contents and STAT_MISSES_RESTORED_MTIME
     with incremental_previous(previous, strict_verify=strict_verify):
         library = Library.load([Path(path)], settings)
@@ -215,10 +231,13 @@ class LibraryService:
             # A folder given on the command line keeps its slot; the check is of
             # the path the slot holds, not of the stale saved one it replaced.
             held = self.paths.setdefault(code, path)
-            try:
-                is_directory = Path(held).is_dir()
-            except OSError:
+            if not is_path_input(held):
                 is_directory = False
+            else:
+                try:
+                    is_directory = Path(held).is_dir()
+                except (OSError, ValueError):
+                    is_directory = False
             if not is_directory:
                 self.errors[code] = "load_failed"
         if self.active not in self.loaded:
@@ -339,7 +358,7 @@ class LibraryService:
                 ):
                     if code not in self.loaded:
                         self.loaded[code] = Library([], settings)
-                        self.errors[code] = "load_failed"
+                        self._record_unread_slot(code)
             return None
         while True:
             with self.lock:
@@ -374,9 +393,21 @@ class LibraryService:
                     ):
                         if code not in self.loaded:
                             self.loaded[code] = Library([], current_settings)
-                            self.errors[code] = "load_failed"
+                            self._record_unread_slot(code)
                 return None
             settings = current_settings
+
+    def _record_unread_slot(self, code: str) -> None:
+        """Mark a slot that holds no library because its folder could not be read.
+
+        ``self.folder`` is where imports and reports are written, so it must not
+        name such a folder. A failed refresh of an open library is different: the
+        window keeps that library and its folder, and ``destination_error``
+        refuses writes there.
+        """
+        self.errors[code] = "load_failed"
+        if code == self.active:
+            self.folder = ""
 
     def reconcile(self, code: str, loaded: Library | None) -> Library | None:
         """Keep a late read aligned with the active settings and its file cache."""
@@ -393,7 +424,7 @@ class LibraryService:
             with self.lock:
                 if self.snapshot(code) == slot and self.current.settings is settings:
                     self.loaded[code] = Library([], settings)
-                    self.errors[code] = "load_failed"
+                    self._record_unread_slot(code)
             return None
         with self.lock:
             current = self.snapshot(code)
@@ -548,12 +579,12 @@ class LibraryService:
             revision = self.revisions.get(source, 0)
             settings = self.current.settings
         try:
-            if not Path(path).is_dir():
+            if not is_path_input(path) or not Path(path).is_dir():
                 return {"error": "load_failed", "path": path}
             library = load_folder(
                 path, settings, previous=previous, verify_contents=True
             )
-        except (InputError, OSError, NormalizationError):
+        except (InputError, OSError, NormalizationError, ValueError):
             return {"error": "load_failed", "path": path}
         with self.lock:
             # A slow rescan must not overwrite a newer open, retry or import,
@@ -575,56 +606,66 @@ class LibraryService:
             return self.local_libraries()
 
     def remove_local(self, source: str) -> dict[str, Any]:
-        """Remove one saved slot from search and import without touching its files."""
-        with self.lock:
-            if source not in LOCAL_SOURCES or not self.configured(source):
-                return {"error": "bad_request"}
-            if self.busy:
-                return {"error": "local_busy"}
-            paths = {code: path for code, path in self.paths.items() if code != source}
-            selected = [code for code in self.selected if code != source]
-            active = self.active
-            if active == source:
-                active = next(
-                    (
-                        code
-                        for code in LOCAL_SOURCES
-                        if code in paths and code not in self.errors
-                    ),
-                    next((code for code in LOCAL_SOURCES if code in paths), ""),
-                )
-            settings = self.current.settings
-            active_folder = "" if active in self.errors else paths.get(active, "")
-            try:
-                self._preferences.update(
-                    {
-                        "local_folders": paths,
-                        "active_local": active,
-                        "folder": active_folder,
-                        "sources": selected,
-                    }
-                )
-            except OSError:
-                return {"error": "preferences_write_failed"}
-            self.paths = paths
-            self.loaded.pop(source, None)
-            self.errors.pop(source, None)
-            # Keep a monotonic per-slot epoch across removal so a read that
-            # started before this removal cannot install after a later re-add
-            # of the same path (the ABA case).
-            self.revisions[source] = self.revisions.get(source, 0) + 1
-            self.selected = selected
-            self.active = active
-            self.folder = active_folder
-            self.current = self.loaded.get(active) or Library([], settings)
-            need_load = bool(
-                active and active not in self.errors and active not in self.loaded
+        """Remove one saved slot from search and import without touching its files.
+
+        A fallback slot is read before the switch, so ``self.folder`` never names
+        a folder that no read has checked while an import can start.
+        """
+        while True:
+            with self.lock:
+                if source not in LOCAL_SOURCES or not self.configured(source):
+                    return {"error": "bad_request"}
+                if self.busy:
+                    return {"error": "local_busy"}
+                paths = {
+                    code: path for code, path in self.paths.items() if code != source
+                }
+                active = self.active
+                if active == source:
+                    active = next(
+                        (
+                            code
+                            for code in LOCAL_SOURCES
+                            if code in paths and code not in self.errors
+                        ),
+                        next((code for code in LOCAL_SOURCES if code in paths), ""),
+                    )
+                settings = self.current.settings
+                if not active or active in self.errors or active in self.loaded:
+                    return self._drop_slot(source, paths, active)
+            # Either outcome is recorded, and an import that starts meanwhile
+            # makes the next turn answer local_busy.
+            self.load_slot(active, settings)
+
+    def _drop_slot(
+        self, source: str, paths: dict[str, str], active: str
+    ) -> dict[str, Any]:
+        """Commit a removal; the caller holds the lock and has read ``active``."""
+        selected = [code for code in self.selected if code != source]
+        active_folder = "" if active in self.errors else paths.get(active, "")
+        try:
+            self._preferences.update(
+                {
+                    "local_folders": paths,
+                    "active_local": active,
+                    "folder": active_folder,
+                    "sources": selected,
+                }
             )
-            if not need_load:
-                return self.local_libraries()
-        self.load_slot(active, settings)
-        with self.lock:
-            return self.local_libraries()
+        except OSError:
+            return {"error": "preferences_write_failed"}
+        self.paths = paths
+        self.loaded.pop(source, None)
+        self.errors.pop(source, None)
+        # Keep a monotonic per-slot epoch across removal so a read that
+        # started before this removal cannot install after a later re-add
+        # of the same path (the ABA case).
+        self.revisions[source] = self.revisions.get(source, 0) + 1
+        self.selected = selected
+        self.active = active
+        self.folder = active_folder
+        self.current = self.loaded.get(active) or Library([], self.current.settings)
+        return self.local_libraries()
 
     @staticmethod
     def source_preferences(
@@ -709,7 +750,7 @@ class LibraryService:
         return self._open_folder(folder, chosen)
 
     def _open_folder(self, folder: str, source: str) -> dict[str, Any]:
-        if source not in LOCAL_SOURCES or not isinstance(folder, str) or not folder:
+        if source not in LOCAL_SOURCES or not is_path_input(folder):
             return {"error": "bad_request"}
         stored = str(Path(folder).absolute())
         try:

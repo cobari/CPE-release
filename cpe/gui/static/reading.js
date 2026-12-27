@@ -10,8 +10,6 @@
   const dialog = byId("local-context-dialog");
   const wide = matchMedia("(min-width: 1100px)");
   const nav = document.querySelector(".top-nav");
-  const entry = document.querySelector(".review-entry");
-  const actions = [byId("review-open"), byId("paste-compare-open")];
 
   // Keep the submitted query separate from the draft the user may already be editing.
   const search = byId("search");
@@ -125,7 +123,7 @@
       if (pending !== run) return;
       pending = null;
       if (keep.checked || currentView !== "search" || run.stopRequested || run.cleared ||
-          run.presentationFailed || run.version !== searchVersion || document.querySelector("dialog[open]")) return;
+          run.presentationFailed || run.version !== searchVersion || document.querySelector("dialog:modal")) return;
       if (!hasResults(run.entries)) return;
       const focused = search.contains(document.activeElement);
       setFolded(true);
@@ -141,6 +139,9 @@
           byId("pattern-toggle-exclusions").click();
         }
       }
+    },
+    closePane() {
+      if (area.contains(dialog)) dialog.close();
     },
     prepareCard(node) {
       // A missing excerpt boundary is evidence even when surrounding text is hidden.
@@ -165,7 +166,7 @@
         item: [node.dataset.number, node.querySelector(".src").textContent].join(" "),
         action: toggle.title,
       }));
-      for (const button of node.querySelectorAll(".review-card-action, .card-context-open")) {
+      for (const button of node.querySelectorAll(".review-card-action, .card-compare, .card-context-open")) {
         button.title = button.textContent;
         const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         icon.setAttribute("viewBox", "0 0 24 24");
@@ -173,6 +174,8 @@
         const path = document.createElementNS(icon.namespaceURI, "path");
         path.setAttribute("d", button.matches(".review-card-action")
           ? "M6 3h12v18l-6-4-6 4Z"
+          : button.matches(".card-compare")
+          ? "M3 5h7v14H3ZM14 5h7v14h-7Z"
           : "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14");
         path.setAttribute("stroke", "currentColor");
         path.setAttribute("stroke-width", "1.7");
@@ -214,15 +217,9 @@
     }
   }, true);
 
-  function resize() {
-    if (wide.matches) nav.querySelector('[data-view="language"]').before(...actions);
-    else {
-      entry.prepend(...actions);
-      if (area.contains(dialog)) dialog.close();
-    }
-  }
-  resize();
-  wide.addEventListener("change", resize);
+  wide.addEventListener("change", () => {
+    if (!wide.matches && area.contains(dialog)) dialog.close();
+  });
   globalThis.openReadingPane = () => {
     if (!wide.matches || !byId("reading-split").checked) return false;
     area.append(dialog);
@@ -346,7 +343,12 @@
     if (!hasWord) disclose(previewToggle, false);
     const save = byId("pattern-preset-save-toggle");
     if (patternFile && expanded(save)) showPresetSaveRow(false);
-    save.hidden = !hasWord && !expanded(save);
+    const hideSave = !hasWord && !expanded(save);
+    // Closing the row can return focus to Save after the first word was cleared.
+    if (hideSave && document.activeElement === save) {
+      byId(manual ? "pattern-term-0" : "pattern-library-toggle")?.focus();
+    }
+    save.hidden = hideSave;
     byId("pattern-preset-start").hidden = !manual || hasWord || expanded(save);
     feedback.textContent = "";
     if (preview.hidden) return;
@@ -384,25 +386,22 @@
 
   document.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
-        currentView !== "search" || document.querySelector("dialog[open]:not(#reading-area > dialog)")) return;
+        currentView !== "search" || document.querySelector("dialog:modal")) return;
     if (event.key === "Escape" && event.repeat) return;
-    if (event.key === "Escape" && area.contains(dialog)) {
-      dialog.close();
-      return;
-    }
-    if (event.key === "Escape" && !event.repeat) {
-      if (inReader()) reader(false);
+    if (event.key === "Escape") {
+      // The pattern group being edited closes before anything open elsewhere.
+      const group = search.contains(event.target) && mode() === "pattern" && patternTools.find(expanded);
+      if (group) {
+        showPatternPanel(null);
+        group.focus();
+      } else if (area.contains(dialog)) dialog.close();
+      else if (inReader()) reader(false);
       else if (settings.open) {
         settings.open = false;
         settings.querySelector("summary").focus();
       } else if (expanded(view) || expanded(more)) {
         const trigger = expanded(view) ? view : more;
         showTools(null);
-        trigger.focus();
-      } else if (search.contains(event.target) && mode() === "pattern") {
-        const trigger = patternTools.find(expanded);
-        if (!trigger) return;
-        showPatternPanel(null);
         trigger.focus();
       } else return;
       event.preventDefault();

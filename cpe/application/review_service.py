@@ -16,6 +16,11 @@ from cpe.local.paths import resolve_path
 from cpe.match.engine import Settings
 from cpe.sources import LOCAL_SOURCE_IDS, is_online_source
 
+# Filters that published versions wrote into every saved search and backup but
+# no source accepts now. A key retired from SOURCE_OPTION_KEYS must be listed
+# here, or searches that carry it can no longer be restored.
+RETIRED_SOURCE_OPTION_KEYS = frozenset({"historydb_item"})
+
 
 def valid_draft(draft: Any) -> bool:
     if not isinstance(draft, dict) or not isinstance(draft.get("query"), dict):
@@ -33,6 +38,17 @@ def valid_draft(draft: Any) -> bool:
     )
 
 
+def _current_options(options: Any) -> Any:
+    """Drop retired filters only; unknown keys still reach validation."""
+    if not isinstance(options, dict):
+        return options
+    return {
+        key: value
+        for key, value in options.items()
+        if key not in RETIRED_SOURCE_OPTION_KEYS
+    }
+
+
 def _query(request: Mapping[str, Any]) -> dict[str, Any]:
     keys = ("mode", "first", "second", "query", "expression", "pattern_token")
     return {key: request[key] for key in keys if key in request}
@@ -45,11 +61,11 @@ def _binding(library: Library, folder: str) -> dict[str, Any]:
     }
     if not folder:
         files: list[str] = []
-        for text in library.texts:
+        for path in dict.fromkeys(text.local.path for text in library.texts):
             try:
-                files.append(str(resolve_path(text.local.path)))
+                files.append(str(resolve_path(path)))
             except OSError:
-                files.append(str(text.local.path))
+                files.append(str(path))
         binding["files"] = list(dict.fromkeys(files))
     return binding
 
@@ -194,9 +210,15 @@ class ReviewService:
     @staticmethod
     def _same_file_list(first: Sequence[Path], second: Sequence[str]) -> bool:
         try:
-            first_resolved = list(dict.fromkeys(p.resolve() for p in first))
-            second_resolved = list(dict.fromkeys(Path(p).resolve() for p in second))
-        except (OSError, RuntimeError):
+            first_resolved = list(
+                dict.fromkeys(resolve_path(path) for path in dict.fromkeys(first))
+            )
+            second_resolved = list(
+                dict.fromkeys(
+                    resolve_path(Path(path)) for path in dict.fromkeys(second)
+                )
+            )
+        except (OSError, RuntimeError, ValueError):
             return False
         return first_resolved == second_resolved
 
@@ -454,7 +476,7 @@ class ReviewService:
             libraries = {**plan.loaded, **plan.fresh}
             values = service.source_preferences(
                 saved["sources"],
-                saved["options"],
+                _current_options(saved["options"]),
                 lambda code: code in libraries or bool(paths.get(code)),
             )
             if values is None:

@@ -10,7 +10,6 @@ grammatical evidence. See docs/research/woodslip-search-window.md.
 from __future__ import annotations
 
 import re
-import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -23,6 +22,7 @@ from cpe.http import (
     RateLimitedSearchClient,
     has_unsafe_query_chars,
 )
+from cpe.http import Transport as Transport
 from cpe.http import open_url as open_url
 
 BASE = "https://wcd-ihp.ascdc.sinica.edu.tw/woodslip"
@@ -30,7 +30,6 @@ SEARCH_URL = BASE + "/result.php"
 PAGE_ITEMS = 10
 MAX_BYTES = 2 * 1024 * 1024
 AGENT = "classic-pattern-explorer (personal non-commercial research)"
-Transport = Callable[[urllib.request.Request, float], bytes]
 
 _ITEM_HREF = re.compile(r"item\.php\?id1=([A-Za-z][A-Za-z0-9_-]{1,39})\Z")
 _TOTAL_RE = re.compile(r"(?<![\d,.+−-])([0-9,]{1,11})個符合的項目")
@@ -237,25 +236,6 @@ class WoodslipClient(RateLimitedSearchClient):
     _max_redirects = 0
     _redirect_handler = _NoRedirect
     _supports_opener = True
-
-    def __init__(
-        self,
-        transport: Transport | None = None,
-        *,
-        min_interval: float = 1.0,
-        max_calls: int = 30,
-        timeout: float = 30.0,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self._init_session(
-            transport,
-            min_interval=min_interval,
-            max_calls=max_calls,
-            timeout=timeout,
-            clock=clock,
-            sleep=sleep,
-        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None

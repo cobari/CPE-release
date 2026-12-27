@@ -8,7 +8,6 @@ match. Scope and observed request fields: docs/research/csid-search-window.md.
 from __future__ import annotations
 
 import re
-import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -20,6 +19,7 @@ from cpe.http import (
     RateLimitedSearchClient,
     has_unsafe_query_chars,
 )
+from cpe.http import Transport as Transport
 from cpe.http import open_url as open_url
 
 BASE = "http://csid.zju.edu.cn/tomb/"
@@ -36,7 +36,6 @@ COLLECTIONS = (
     "女性墓誌",
     "石刻美術",
 )
-Transport = Callable[[urllib.request.Request, float], bytes]
 _OPEN = re.compile(r"\s*window\.parent\.open\(\s*'([^']+)'\s*\)\s*;?\s*\Z")
 _ID = re.compile(r"[a-fA-F0-9]{32}\Z")
 
@@ -231,25 +230,6 @@ class CsidClient(RateLimitedSearchClient):
     _max_redirects = 0
     _redirect_handler = _NoRedirect
     _supports_opener = True
-
-    def __init__(
-        self,
-        transport: Transport | None = None,
-        *,
-        min_interval: float = 1.0,
-        max_calls: int = 30,
-        timeout: float = 30.0,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self._init_session(
-            transport,
-            min_interval=min_interval,
-            max_calls=max_calls,
-            timeout=timeout,
-            clock=clock,
-            sleep=sleep,
-        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None

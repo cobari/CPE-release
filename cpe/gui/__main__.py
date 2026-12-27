@@ -35,8 +35,9 @@ def _emit_stderr(text: str) -> None:
 
 def run_gui(args: argparse.Namespace) -> int:
     """Load initial texts or remembered folders and open the desktop GUI."""
+    from cpe.diagnostics import log_to_file
     from cpe.gui.app import open_window, start_library
-    from cpe.gui.preferences import Preferences
+    from cpe.gui.preferences import Preferences, config_dir
     from cpe.local.txt import InputError
     from cpe.match.engine import Settings
     from cpe.normalize.options import NormalizationError, Options
@@ -57,6 +58,11 @@ def run_gui(args: argparse.Namespace) -> int:
         _emit_stderr(f"error: {error}")
         return 1
     _emit_stderr(f"{len(library.texts)} texts loaded; opening the window")
+    try:
+        config_dir().mkdir(parents=True, exist_ok=True)
+        log_to_file(config_dir() / "errors.log")
+    except OSError:
+        pass  # The window must open even when nothing can be recorded.
     open_window(library, folder)
     return 0
 

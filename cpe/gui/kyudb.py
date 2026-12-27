@@ -48,7 +48,10 @@ def search_kyudb(
         text_id = f"kyudb:{item.book_id}"
         citation = {f"kyudb_{key}": value for key, value in item.citation.items()}
         citation["kyudb_collection"] = collection
-        if collection != "GMS":
+        if item.day_id:
+            text_id = f"kyudb:{collection}:{item.book_id}:{item.day_id}"
+            citation["kyudb_item_cd"] = item.item_cd
+        elif collection != "GMS":
             text_id = f"kyudb:{collection}:{item.item_cd}:{item.book_id}:{item.vol_no}"
             citation.update(kyudb_item_cd=item.item_cd, kyudb_volume=item.vol_no)
         rows.append(
@@ -59,7 +62,9 @@ def search_kyudb(
                 link=item.url,
                 era=recorded_year(item.citation.get("date", "")),
                 segment=mark_occurrences(item.snippet, [query]),
-                edges=snippet_edges(item.truncated, marked=False),
+                edges=snippet_edges(
+                    item.truncated, marked=False, omitted_before=item.omitted_before
+                ),
                 citation=citation,
             )
         )

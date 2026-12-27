@@ -21,6 +21,7 @@ class OnlineMatch:
     note_key: str
     site: str = ""
     database: str = ""
+    collection: str = ""
 
     def to_dict(self) -> dict[str, str]:
         data = {"source": self.source, "note_key": self.note_key}
@@ -28,6 +29,8 @@ class OnlineMatch:
             data["site"] = self.site
         if self.database:
             data["database"] = self.database
+        if self.collection:
+            data["collection"] = self.collection
         return data
 
 
@@ -165,6 +168,21 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         category_key="work_finder.category.korean_chronicles",
         title_key="work_finder.work.ilseongnok.title",
         summary_key="work_finder.work.ilseongnok.summary",
+        online=(OnlineMatch("kyudb", "source.kyudb.collection.ILS", collection="ILS"),),
+    ),
+    WorkFinderEntry(
+        work_id="naegak_illyeok",
+        category_key="work_finder.category.korean_chronicles",
+        title_key="work_finder.work.naegak_illyeok.title",
+        summary_key="work_finder.work.naegak_illyeok.summary",
+        online=(OnlineMatch("kyudb", "source.kyudb.collection.NGK", collection="NGK"),),
+    ),
+    WorkFinderEntry(
+        work_id="diary",
+        category_key="work_finder.category.korean_chronicles",
+        title_key="work_finder.work.diary.title",
+        summary_key="work_finder.work.diary.summary",
+        online=(OnlineMatch("diary", "work_finder.match.diary"),),
     ),
     WorkFinderEntry(
         work_id="gojongsidaesa",
@@ -253,6 +271,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         releases=("15052764",),
     ),
     WorkFinderEntry(
+        work_id="aks_old_book_diaries",
+        category_key="work_finder.category.korean_registers",
+        title_key="work_finder.work.aks_old_book_diaries.title",
+        summary_key="work_finder.work.aks_old_book_diaries.summary",
+        releases=("15172682",),
+    ),
+    WorkFinderEntry(
         work_id="jangyongyeong_gosa",
         category_key="work_finder.category.korean_registers",
         title_key="work_finder.work.jangyongyeong_gosa.title",
@@ -279,6 +304,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         title_key="work_finder.work.kyujanggak_archives.title",
         summary_key="work_finder.work.kyujanggak_archives.summary",
         online=(OnlineMatch("kyudb", "work_finder.match.kyudb_archives"),),
+    ),
+    WorkFinderEntry(
+        work_id="regional",
+        category_key="work_finder.category.korean_registers",
+        title_key="work_finder.work.regional.title",
+        summary_key="work_finder.work.regional.summary",
+        online=(OnlineMatch("regional", "work_finder.match.regional"),),
     ),
     WorkFinderEntry(
         work_id="oegyujanggak_uigwe",
@@ -487,6 +519,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         external_imports=("release_local",),
     ),
     WorkFinderEntry(
+        work_id="huidian",
+        category_key="work_finder.category.east_asian_classics",
+        title_key="work_finder.work.huidian.title",
+        summary_key="work_finder.work.huidian.summary",
+        online=(OnlineMatch("huidian", "work_finder.match.huidian"),),
+    ),
+    WorkFinderEntry(
         work_id="nrich_epigraphy",
         category_key="work_finder.category.east_asian_classics",
         title_key="work_finder.work.nrich_epigraphy.title",
@@ -506,6 +545,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         title_key="work_finder.work.juyan_han_slips.title",
         summary_key="work_finder.work.juyan_han_slips.summary",
         online=(OnlineMatch("woodslip", "work_finder.match.woodslip_slips"),),
+    ),
+    WorkFinderEntry(
+        work_id="sinica_tagged_corpora",
+        category_key="work_finder.category.east_asian_classics",
+        title_key="work_finder.work.sinica_tagged_corpora.title",
+        summary_key="work_finder.work.sinica_tagged_corpora.summary",
+        online=(OnlineMatch("sinicacorp", "work_finder.match.sinicacorp_corpora"),),
     ),
     # --- Chinese Buddhist canon & literature ---
     WorkFinderEntry(
@@ -530,6 +576,20 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
                 database="佛寺志靈應故事",
             ),
         ),
+    ),
+    WorkFinderEntry(
+        work_id="jozen",
+        category_key="work_finder.category.buddhist_canons",
+        title_key="work_finder.work.jozen.title",
+        summary_key="work_finder.work.jozen.summary",
+        online=(OnlineMatch("jozen", "work_finder.match.jozen"),),
+    ),
+    WorkFinderEntry(
+        work_id="shinshu",
+        category_key="work_finder.category.buddhist_canons",
+        title_key="work_finder.work.shinshu.title",
+        summary_key="work_finder.work.shinshu.summary",
+        online=(OnlineMatch("shinshu", "work_finder.match.shinshu"),),
     ),
     WorkFinderEntry(
         work_id="buddhist_temple_gazetteers",
@@ -565,7 +625,23 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         category_key="work_finder.category.japanese_taiwan_vietnam",
         title_key="work_finder.work.rekidai_hoan.title",
         summary_key="work_finder.work.rekidai_hoan.summary",
-        online=(OnlineMatch("ryuoki", "work_finder.match.rekidai_hoan"),),
+        online=(
+            OnlineMatch("ryuoki", "work_finder.match.rekidai_hoan", collection="01"),
+        ),
+    ),
+    WorkFinderEntry(
+        work_id="jurin",
+        category_key="work_finder.category.japanese_taiwan_vietnam",
+        title_key="work_finder.work.jurin.title",
+        summary_key="work_finder.work.jurin.summary",
+        online=(OnlineMatch("jurin", "work_finder.match.jurin"),),
+    ),
+    WorkFinderEntry(
+        work_id="sinoryukyu",
+        category_key="work_finder.category.japanese_taiwan_vietnam",
+        title_key="work_finder.work.sinoryukyu.title",
+        summary_key="work_finder.work.sinoryukyu.summary",
+        online=(OnlineMatch("sinoryukyu", "work_finder.match.sinoryukyu"),),
     ),
     WorkFinderEntry(
         work_id="japanese_classical_books",
@@ -603,6 +679,13 @@ CURATED_WORKS: tuple[WorkFinderEntry, ...] = (
         summary_key="work_finder.work.nahf_japanese_ancient_sources.summary",
         online=(OnlineMatch("nahf", "work_finder.match.nahf_collections"),),
         external_imports=("release_local",),
+    ),
+    WorkFinderEntry(
+        work_id="waks_outcomes",
+        category_key="work_finder.category.korean_series",
+        title_key="work_finder.work.waks_outcomes.title",
+        summary_key="work_finder.work.waks_outcomes.summary",
+        online=(OnlineMatch("waks", "work_finder.match.waks"),),
     ),
 )
 

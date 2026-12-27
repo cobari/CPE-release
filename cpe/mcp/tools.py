@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable
 from functools import partial
+from threading import Event
 from typing import Annotated, Any, Literal
 
 import anyio
@@ -12,8 +13,12 @@ from mcp.server import MCPServer
 from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field
 
+from cpe.gui.compare import MAX_COMPARE_CANDIDATES, MIN_COMPARE_CANDIDATES
+from cpe.gui.local_context import DEFAULT_LOCAL_CONTEXT_RADIUS
 from cpe.gui.sort_scope import SortOrder
 from cpe.local.import_providers import PreviewProvider
+from cpe.mcp import comparison
+from cpe.mcp.comparison import Witness
 from cpe.mcp.disclosure import DisclosurePolicy
 from cpe.mcp.response import (
     RESPONSE_LIMIT,
@@ -32,6 +37,13 @@ Sort = SortOrder
 # the CLI's --a/--b accept at most six digits per bound (cpe.cli _pair). A wider
 # schema lets MCP run a pair search the CLI refuses.
 SlotBound = Annotated[int, Field(strict=True, ge=1, le=999_999)]
+# Two sides of 10,000 four-byte characters, sent as text and as structured
+# content, stay within RESPONSE_LIMIT beside an ordinary matched passage.
+ContextChars = Annotated[int, Field(strict=True, ge=0, le=10_000)]
+Witnesses = Annotated[
+    list[Witness],
+    Field(min_length=MIN_COMPARE_CANDIDATES, max_length=MAX_COMPARE_CANDIDATES),
+]
 BUDGET = RESPONSE_LIMIT
 
 
@@ -156,7 +168,15 @@ def page(
     key = next(
         (
             name
-            for name in ("items", "databases", "books", "datasets", "sections", "units")
+            for name in (
+                "items",
+                "databases",
+                "books",
+                "datasets",
+                "sections",
+                "units",
+                "sites",
+            )
             if isinstance(payload.get(name), list)
         ),
         None,
@@ -232,17 +252,20 @@ def register(
     present: Callable[[dict[str, Any]], CallToolResult] = _result,
     present_page: Callable[[dict[str, Any]], CallToolResult] | None = None,
     present_compact: Callable[[dict[str, Any]], CallToolResult] | None = None,
+    present_compact_page: Callable[[dict[str, Any]], CallToolResult] | None = None,
 ) -> None:
     """Register the workspace tools.
 
-    ``present_page`` presents a payload whose rows SearchService built for this
-    call alone (server.create_server ``present_page``); it defaults to
-    ``present``.
+    ``present_page`` and ``present_compact_page`` present payloads whose rows
+    SearchService built for this call alone (server.create_server); they
+    default to ``present`` and ``present_compact``.
     """
     if present_page is None:
         present_page = present
     if present_compact is None:
         present_compact = present
+    if present_compact_page is None:
+        present_compact_page = present_compact
     read = ToolAnnotations(
         read_only_hint=True,
         destructive_hint=False,
@@ -307,6 +330,27 @@ def register(
         """
         return await respond(await call(workspace.describe))
 
+    @server.tool(annotations=read)
+    async def find_work_sources(
+        query: str = "", start: Start = 0, page_size: PageSize = 20
+    ) -> CallToolResult:
+        """Find which source or import holds a work, by title. No network access.
+
+        Use the title in traditional characters, Korean or romanization. A
+        simplified Chinese title usually matches nothing. Each online entry gives
+        the source_id and options to pass to search_pattern and whether the host
+        enabled that source. releases name the identifier for
+        import_remote_release. An empty query lists the whole guide. It covers
+        selected works only: never report a work as unavailable because this guide
+        does not list it.
+        """
+        from cpe.mcp.work_finder import find_works
+
+        return await respond(
+            await call(find_works, query, service.registry.enabled),
+            partial(page, start=start, limit=page_size),
+        )
+
     @server.tool(annotations=mutate)
     async def manage_library(
         action: Literal["list", "open", "load", "reload", "activate", "remove"],
@@ -334,8 +378,11 @@ def register(
         """Set up to four sources, provider filters, sorting or core normalization.
 
         source_options replaces saved filters. Keys are historydb_site,
-        historydb_item, nahf_item, ships_database and kyudb_collection
-        (GMS, GDS, GAE or MGO, or an empty string to clear). Normalization
+        nahf_item, ships_database, kyudb_collection
+        (GMS, GDS, GAE, MGO, ILS or NGK), sinoryukyu_collection (all or
+        exclude_rekidai), ryuoki_collection (01 or 05) and
+        sinicacorp_collection (akiwi or dkiwi). Use an empty string
+        to clear a filter. Normalization
         uses existing variation_selectors/whitespace/line_breaks keep/delete,
         notes barrier/join, paired note/annotation markers and researcher-supplied
         variants {id,version,map}. Apply only researcher-selected rules; never
@@ -361,12 +408,17 @@ def register(
         catalog_id: str = "",
         refresh: bool = False,
     ) -> CallToolResult:
-        """Read choices for DocuSky, HistoryDB, NAHF, SHIPS or Kyujanggak.
+        """Read DocuSky, HistoryDB, NAHF, SHIPS, Kyujanggak, Sino-Ryukyu, Ryuoki/Sinica.
 
         Network catalogs require host source opt-in and use the persistent source
         client cap. start pages this returned catalog, not source search results.
         Pass a SHIPS item ID as options.ships_database when searching that source.
+        Pass a HistoryDB era ID as options.historydb_site (default: joseon).
         For kyudb pass one item ID as options.kyudb_collection. The default is GMS.
+        For sinoryukyu use options.sinoryukyu_collection (all or exclude_rekidai).
+        For ryuoki use options.ryuoki_collection (01 or 05). The default is 01.
+        For sinicacorp use options.sinicacorp_collection (akiwi or dkiwi).
+        Use only public keywords on itkc, csid, sinoryukyu and huidian (plain HTTP).
         """
         return await respond(
             await call(
@@ -395,12 +447,17 @@ def register(
     ) -> CallToolResult:
         """Search up to four selected local/online sources as separate result panels.
 
+        Check the selected sources before sending. Use only public keywords for
+        itkc, csid, sinoryukyu and huidian. They send queries and results over
+        plain HTTP.
+
         Omitting source_ids uses workspace selection. Each successful panel has
         its own search_id and source limits. If the combined response cannot fit,
         panel metadata remains and cursor="" retrieves its first page separately;
         if even that cannot fit, each panel keeps only source_id and search_id
         (or error) and panel_metadata_omitted is true.
-        Navigation-only SHIPS and Digital Engishiki panels have no claimed hit count.
+        Navigation-only HistoryDB, SHIPS, Digital Engishiki, Jicheng and AKS
+        Manuscript Archive panels have no claimed hit count.
         sort applies to each panel as in search_pattern; read each sort_scope.
         compact=true shares repeated evidence descriptions within each panel.
         """
@@ -445,7 +502,27 @@ def register(
             _present_sources,
             results,
             present,
-            present_compact if compact else present_page,
+            present_compact_page if compact else present_page,
+        )
+
+    @server.tool(annotations=download)
+    async def continue_docusky_search(
+        search_id: str, page_size: PageSize = 20, compact: bool = False
+    ) -> CallToolResult:
+        """Request the next DocuSky page of a search, one provider request per call.
+
+        Call it only when the researcher wants more than the received records, not
+        to collect a database. It works while continuation.has_more is true:
+        reviewed databases allow up to 5 pages in total, unreviewed ones only
+        page 1. The answer is a new search_id with the earlier rows and the added
+        ones. Row ids of the earlier rows stay the same. Other sources return
+        continuation_unsupported.
+        """
+        return await anyio.to_thread.run_sync(
+            present_compact_page if compact else present_page,
+            await _search_call(
+                service, partial(service.continue_docusky_search, search_id, page_size)
+            ),
         )
 
     @server.tool(annotations=snapshot)
@@ -463,7 +540,7 @@ def register(
         compact=true shares repeated evidence descriptions in row_defaults.
         """
         return await anyio.to_thread.run_sync(
-            lambda: (present_compact if compact else present_page)(
+            lambda: (present_compact_page if compact else present_page)(
                 service.reorder(search_id, sort, page_size, sort_received)
             )
         )
@@ -506,7 +583,7 @@ def register(
         """
         _, _, default_sort = await anyio.to_thread.run_sync(workspace.search_defaults)
         return await anyio.to_thread.run_sync(
-            present_compact if compact else present_page,
+            present_compact_page if compact else present_page,
             await _search_call(
                 service,
                 partial(
@@ -643,9 +720,15 @@ def register(
         """Start a cancellable preview for selected original-text import.
 
         Each provider requires host import opt-in. Gutenberg/NDL/RISE use
-        provider addresses. CBETA, NIKH-partial and Dunhuang use one local
-        XML file under a read root. Dunhuang accepts an unchanged manuscript
-        file from Zenodo 1133490 and returns discontinuous witness fragments.
+        provider addresses. CBETA, NIKH-partial, Dunhuang, DMCT and shijing-net
+        use one local XML file under a read root. Dunhuang accepts an unchanged
+        manuscript file from Zenodo 1133490 and returns discontinuous witness
+        fragments. DMCT accepts CC BY-SA 4.0 witnesses from Ghent University /
+        DILA (publicationStmt) while rejecting Zutang_ji_xmls.zip
+        (CC BY-NC-ND 4.0), XInclude wrappers, and the 40 Zenodo 1133490
+        blocklist filenames. shijing-net accepts Maoshi Zhengyi
+        TEI P5 XML (212 of 305 poems, CC-BY-SA-4.0) with separated poem,
+        preface and commentary layers.
         A job ID is not a preview token; poll manage_import(progress) until done.
         Previewing never confirms original-vs-translation review or imports text.
         """
@@ -709,6 +792,109 @@ def register(
             }
         return await respond(answer, partial(page, start=start, limit=page_size))
 
+    @server.tool(annotations=read)
+    async def read_local_context(
+        search_id: str,
+        row_id: str,
+        before_chars: ContextChars = DEFAULT_LOCAL_CONTEXT_RADIUS,
+        after_chars: ContextChars = DEFAULT_LOCAL_CONTEXT_RADIUS,
+    ) -> CallToolResult:
+        """Read more of the original text around one local search result.
+
+        row_id is the id of a row in that search. The text is returned verbatim,
+        with positions in the source file, and requires the source-text grant of
+        the local slot. Online results have no longer text to read: open their
+        link instead. local_context_stale means the file changed after the search.
+        Search again.
+        """
+        return await respond(
+            await call(
+                workspace.read_local_context,
+                service,
+                search_id,
+                row_id,
+                before_chars,
+                after_chars,
+            )
+        )
+
+    async def compared(function: Any, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        # The alignment runs in worker processes for long texts. A cancelled
+        # request must stop them instead of leaving them to finish.
+        cancel = Event()
+        try:
+            answer: dict[str, Any] = await anyio.to_thread.run_sync(
+                partial(function, workspace, service, *args, cancel=cancel, **kwargs),
+                abandon_on_cancel=True,
+            )
+        except BaseException:
+            cancel.set()
+            raise
+        return answer
+
+    @server.tool(annotations=read)
+    async def compare_texts(
+        witnesses: Witnesses,
+        ignore_punctuation: bool = False,
+        group_variants: bool = False,
+        variant_table: str = "",
+        start: Start = 0,
+        page_size: PageSize = 50,
+    ) -> CallToolResult:
+        """Compare 2 to 4 texts character by character against the first one.
+
+        Give each witness as search_id and row_id of a search result, or as text
+        of your own (up to 20,000 characters). Results can come from different
+        searches and sources, and each source needs its source-text grant. sites
+        lists every difference with its position in the base and the reading of
+        each witness: diff, omit, insert, variant or equal. Follow next_start.
+
+        ignore_punctuation skips punctuation and spaces. group_variants reports
+        characters paired by a variant table separately, using variant_table (a
+        TOML file under a read root) or the table of the workspace normalization.
+        A result supplies only the passage it shows: compare the same passage
+        before calling a difference a variant reading.
+        """
+        answer = await compared(
+            comparison.compare_texts,
+            witnesses,
+            ignore_punctuation=ignore_punctuation,
+            group_variants=group_variants,
+            variant_table=variant_table,
+        )
+        return await respond(answer, partial(page, start=start, limit=page_size))
+
+    @server.tool(annotations=export)
+    async def export_comparison(
+        witnesses: Witnesses,
+        output_prefix: str,
+        format: Literal["md", "csv"] = "md",
+        ignore_punctuation: bool = False,
+        group_variants: bool = False,
+        variant_table: str = "",
+        force: bool = False,
+    ) -> CallToolResult:
+        """Write a character comparison to PREFIX.md or PREFIX.csv.
+
+        Takes the same witnesses and options as compare_texts and writes the
+        desktop's comparison table with the source, title and link of each result.
+        md also holds the compared texts. Writes require a host write root.
+        Existing outputs are refused with export_exists; force may replace them
+        only on explicit user instruction.
+        """
+        return await respond(
+            await compared(
+                comparison.export_comparison,
+                witnesses,
+                output_prefix,
+                format,
+                ignore_punctuation=ignore_punctuation,
+                group_variants=group_variants,
+                variant_table=variant_table,
+                force=force,
+            )
+        )
+
     @server.tool(annotations=export)
     async def run_cli_export(
         mode: Literal["pair", "words", "dsl"],
@@ -729,10 +915,13 @@ def register(
     ) -> CallToolResult:
         """Run the existing CLI search/export pipeline on approved input files.
 
+        Inputs are text files or bundles; a folder returns inputs_not_files.
+
         Writes canonical CSV, JSONL and .run.json using shared Spec 11 formatting,
         CSV formula guards, normalization and source provenance. Host read/write
-        roots apply. Existing outputs are refused unless force=True was explicitly
-        requested by the user. A DSL file and expression are mutually exclusive.
+        roots apply. Existing outputs are refused with export_exists unless
+        force=True was explicitly requested by the user. A DSL file and
+        expression are mutually exclusive.
         This executes a new local search; use export_search_snapshot for an
         already-retained local/online result instead.
         """
@@ -767,8 +956,9 @@ def register(
 
         Uses snapshot CSV/JSONL schema plus metadata, preserving reference-only
         rows as references (no invented cpe.result grade/positions). This differs
-        from canonical CLI export. Writes require a host write root; force may
-        replace existing outputs only on explicit user instruction.
+        from canonical CLI export. Writes require a host write root.
+        Existing outputs are refused with export_exists; force may replace them
+        only on explicit user instruction.
         """
         return await respond(
             await call(

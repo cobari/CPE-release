@@ -42,17 +42,24 @@ const searchLifecycle = (() => {
       && (answer?.error || answer?.session?.advanceError || answer?.continuation?.advanceError)).length;
   }
 
+  // The source works; it does not take this search as it was entered.
+  function onlyQueryErrors(run) {
+    return run.entries.every(({ answer }) => answer?.stopped
+      || !(answer?.session?.advanceError || answer?.continuation?.advanceError)
+        && (!answer?.error || /^(empty|bad_query)$|_(query|short)$/.test(answer.error)));
+  }
+
   function terminalStatus(run, version) {
     if (run.stopRequested) return run.cleared ? "" : "results.stopped";
     if (run.version !== version) return "";
     if (run.presentationFailed) return "error.source_internal";
-    if (errorCount(run)) return "results.complete_errors";
+    if (errorCount(run)) return onlyQueryErrors(run) ? "results.complete_query" : "results.complete_errors";
     return run.entries.some(entry => entry.source === "itkc" && entry.answer?.session?.state === "paused")
       ? "results.itkc_paused" : "results.complete";
   }
 
   function retryable(answer) {
-    return ["network", "source_failed", "source_internal"].includes(answer?.error);
+    return ["network", "source_failed", "source_busy", "source_layout", "source_internal"].includes(answer?.error);
   }
 
   function canResume(run, entry, version, entries, busy) {

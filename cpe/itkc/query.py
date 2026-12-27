@@ -240,6 +240,8 @@ def spans(leaf: Leaf, text: str) -> list[tuple[int, int]]:
         return found
     try:
         return regex_worker.spans(leaf.pattern, text)
+    except regex_worker.WorkerStartError:
+        raise
     except (OSError, EOFError, TimeoutError, ValueError) as error:
         raise QueryError(str(error)) from None
 

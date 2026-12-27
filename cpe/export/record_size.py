@@ -240,14 +240,27 @@ def occurrence_size(
         + _boolean(record.long_segment_warning)
     )
     if record.hits_detail is None:
-        assert record.hits_norm is not None and record.hit_text is not None
+        assert record.hits_norm is not None
         count = len(record.hits_norm)
-        fixed = _HIT + measure(record.hit_text) + len("[true,true][][][]")
+        if count == 0:
+            return size + 2
+        if record.hit_text is not None:
+            text_bytes = count * measure(record.hit_text)
+        else:
+            assert record.hit_texts is not None
+            text_bytes = sum(measure(text) for text in record.hit_texts)
+        if record.hits_norm is record.hit_src_spans:
+            span_bytes = 2 * sum(_pair(start, end) for start, end in record.hits_norm)
+        else:
+            span_bytes = sum(_pair(ns, ne) for ns, ne in record.hits_norm) + sum(
+                _pair(ss, se) for ss, se in record.hit_src_spans
+            )
         return (
             size
             + _array(count)
-            + count * fixed
-            + 2 * sum(_pair(start, end) for start, end in record.hits_norm)
+            + count * (_HIT + len("[true,true][][][]"))
+            + text_bytes
+            + span_bytes
         )
     size += _array(len(record.hits_detail))
     for (

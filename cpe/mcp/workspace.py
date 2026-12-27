@@ -9,7 +9,6 @@ import os
 import re
 import secrets
 import stat
-import tempfile
 import threading
 import time
 from collections import deque
@@ -20,8 +19,15 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from cpe import atomic
 from cpe.application.library_service import LibrarySlot
+from cpe.diagnostics import log_failure
 from cpe.gui.app import LANGUAGES, LOCAL_SOURCES, MAX_PATTERN_FILE_BYTES, Api
+from cpe.gui.local_context import (
+    DEFAULT_LOCAL_CONTEXT_RADIUS,
+    excerpt,
+    matched_span,
+)
 from cpe.gui.preferences import Preferences
 from cpe.gui.search_session import ItkcSearchSession
 from cpe.gui.service import Library, is_library_input
@@ -129,6 +135,23 @@ def _external_history_signature(folder: Path) -> tuple[Any, ...] | None:
         return None
 
 
+def _export_error(error: OSError, outputs: Sequence[Path], *, force: bool) -> str:
+    """Name an export failure the caller can act on.
+
+    A parent folder that is really a file also raises FileExistsError. Without
+    the check of the outputs it would invite a retry with force, which fails.
+    """
+    if isinstance(error, IsADirectoryError):
+        return "export_path_invalid"
+    if (
+        isinstance(error, FileExistsError)
+        and not force
+        and any(path.exists() or path.is_symlink() for path in outputs)
+    ):
+        return "export_exists"
+    return "export_failed"
+
+
 class WorkspacePreferences(Preferences):
     """MCP-owned preferences; never consult or write the desktop GUI profile."""
 
@@ -136,6 +159,9 @@ class WorkspacePreferences(Preferences):
         self._state_path = path
         self._state_lock = threading.RLock()
         self._data: dict[str, Any] = {}
+        # Library settings of the file that this start could not fully open.
+        # They stay in the file until a library action writes new ones.
+        self._unopened: dict[str, Any] = {}
         if path is not None and path.exists():
             try:
                 value = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -173,31 +199,30 @@ class WorkspacePreferences(Preferences):
     def update(self, values: dict[str, Any]) -> None:
         with self._state_lock:
             candidate = {**self._data, **copy.deepcopy(values)}
+            unopened = {} if "local_folders" in values else self._unopened
             if self._state_path is not None:
                 path = self._state_path
+                stored = {**candidate, **unopened, **values}
                 content = (
                     json.dumps(
-                        {k: v for k, v in candidate.items() if k != "ctp_key"},
+                        {k: v for k, v in stored.items() if k != "ctp_key"},
                         ensure_ascii=False,
                         indent=2,
                     )
                     + "\n"
                 )
                 path.parent.mkdir(parents=True, exist_ok=True)
-                handle, name = tempfile.mkstemp(prefix=".mcp-state-", dir=path.parent)
-                temporary = Path(name)
-                try:
-                    with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
-                        stream.write(content)
-                    os.replace(temporary, path)
-                finally:
-                    temporary.unlink(missing_ok=True)
+                atomic.write_text(path, content, prefix=".mcp-state-")
+            # Only after the write: a failed one leaves the saved folders in the
+            # file, and the next unrelated setting must still carry them over.
             self._data = candidate
+            self._unopened = unopened
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
         with self._state_lock:
             before = copy.deepcopy(self._data)
+            unopened = self._unopened
             path = self._state_path
             self._state_path = None
             try:
@@ -206,6 +231,7 @@ class WorkspacePreferences(Preferences):
                 self.update({})
             except BaseException:
                 self._data = before
+                self._unopened = unopened
                 raise
             finally:
                 self._state_path = path
@@ -273,6 +299,11 @@ class Workspace:
                 # Do not let Api restore a saved slot that the current host
                 # roots do not open. Keep the blocked path only as status.
                 data = self.preferences.load()
+                self.preferences._unopened = {
+                    key: data[key]
+                    for key in ("local_folders", "active_local", "folder")
+                    if key in data
+                }
                 data["local_folders"] = clean_folders
                 active = data.get("active_local")
                 if active not in clean_folders:
@@ -858,6 +889,9 @@ class Workspace:
             except PolicyError as error:
                 return {"error": error.code}
             if background:
+                # A job could only fail later with the same answer.
+                if refused := self.libraries.destination_error(str(dest)):
+                    return refused
                 run = (
                     (
                         lambda control: self.api._import_release_directory(
@@ -906,6 +940,8 @@ class Workspace:
             except PolicyError as error:
                 return {"error": error.code}
             if provider == "portal" and background:
+                if refused := self.libraries.destination_error(str(dest)):
+                    return refused
                 return self._start_release_job(
                     lambda control: self.api._import_dataset(
                         identifier, str(dest), control=control
@@ -1132,16 +1168,20 @@ class Workspace:
     ) -> dict[str, Any]:
         from cpe.export.safe import check_input_collisions
         from cpe.itkc.query import QueryError
+        from cpe.itkc.regex_worker import WorkerStartError
         from cpe.local.search import search_files
         from cpe.match.dsl import DslError
         from cpe.match.pair import pair_spec
         from cpe.match.pattern_file import PatternFileError, from_mapping
         from cpe.match.run import match_files, match_specs, outputs_for
 
+        written: tuple[Path, ...] = ()
         try:
             paths = [self.policy.check_library(path) for path in inputs]
             if not paths:
                 return {"error": "inputs_required"}
+            if not all(path.is_file() for path in paths):
+                return {"error": "inputs_not_files"}
             prefix = self.policy.check(output_prefix, write=True)
             outputs: Outputs | SearchOutputs
             outputs = outputs_for(prefix)
@@ -1160,6 +1200,8 @@ class Workspace:
                 count = len(records)
             elif mode == "dsl" and pattern_file:
                 source = self.policy.check(pattern_file)
+                if not source.is_file():
+                    return {"error": "pattern_read_failed"}
                 results, outputs = match_files(
                     source, paths, prefix, run_id, settings, force=force
                 )
@@ -1196,8 +1238,10 @@ class Workspace:
             PatternFileError,
         ):
             return {"error": "bad_query_or_input"}
-        except OSError:
-            return {"error": "export_failed"}
+        except WorkerStartError:
+            return {"error": "source_internal"}
+        except OSError as error:
+            return {"error": _export_error(error, written, force=force)}
         files = [
             {
                 "path": str(path),
@@ -1214,6 +1258,7 @@ class Workspace:
         from cpe.export.snapshot import write
         from cpe.match.run import outputs_for
 
+        written: tuple[Path, ...] = ()
         try:
             prefix = self.policy.check(output_prefix, write=True)
             outputs = outputs_for(prefix)
@@ -1221,11 +1266,14 @@ class Workspace:
             for path in written:
                 self.policy.check(path, write=True)
             view = getattr(service, "snapshot_view", None)
-            snapshot: dict[str, Any] = (
-                view(search_id, defer_records=True)
-                if callable(view)
-                else service.snapshot(search_id)
-            )
+            snapshot: dict[str, Any]
+            if callable(view):
+                try:
+                    snapshot = view(search_id, defer_records=True, lazy_rows=True)
+                except TypeError:
+                    snapshot = view(search_id, defer_records=True)
+            else:
+                snapshot = service.snapshot(search_id)
             if "error" in snapshot:
                 return snapshot
             if self.disclosure is not None:
@@ -1241,8 +1289,46 @@ class Workspace:
             )
         except PolicyError as error:
             return {"error": error.code}
-        except OSError:
-            return {"error": "export_failed"}
+        except OSError as error:
+            return {"error": _export_error(error, written, force=force)}
+
+    def read_local_context(
+        self,
+        service: SearchService,
+        search_id: str,
+        row_id: str,
+        before_chars: int = DEFAULT_LOCAL_CONTEXT_RADIUS,
+        after_chars: int = DEFAULT_LOCAL_CONTEXT_RADIUS,
+    ) -> dict[str, Any]:
+        """Read more of the local text around one result, as the desktop does."""
+        selected = service.select_row(search_id, row_id)
+        if "error" in selected:
+            return selected
+        source_id = selected["source_id"]
+        if source_id not in LOCAL_SOURCES:
+            return {"error": "local_context_unsupported"}
+        if self.disclosure is not None and not self.disclosure.allows(source_id):
+            return {
+                "error": "source_text_disabled",
+                "disclosure": self.disclosure.describe(source_id),
+            }
+        span = matched_span(selected["record"])
+        if span is None or selected["text_sha256"] is None:
+            return {"error": "local_context_unavailable"}
+        slot = self.library_slot(source_id)
+        if slot.library is None:
+            return {"error": slot.error or "local_unconfigured"}
+        answer = excerpt(
+            slot.library,
+            source_id,
+            span,
+            selected["text_sha256"],
+            before_chars,
+            after_chars,
+        )
+        if "error" not in answer and self.disclosure is not None:
+            answer["disclosure"] = self.disclosure.describe(source_id)
+        return answer
 
     def search_dsl(
         self,
@@ -1279,12 +1365,15 @@ class Workspace:
             pattern_path = self.policy.check(pattern_file) if pattern_file else None
             content: bytes | None = None
             if pattern_path is not None:
-                if not pattern_path.is_file():
+                try:
+                    if not pattern_path.is_file():
+                        return {"error": "pattern_read_failed"}
+                    if pattern_path.stat().st_size > MAX_PATTERN_FILE_BYTES:
+                        return {"error": "pattern_file_large"}
+                    with pattern_path.open("rb") as handle:
+                        content = handle.read(MAX_PATTERN_FILE_BYTES + 1)
+                except OSError:
                     return {"error": "pattern_read_failed"}
-                if pattern_path.stat().st_size > MAX_PATTERN_FILE_BYTES:
-                    return {"error": "pattern_file_large"}
-                with pattern_path.open("rb") as handle:
-                    content = handle.read(MAX_PATTERN_FILE_BYTES + 1)
                 if len(content) > MAX_PATTERN_FILE_BYTES:
                     return {"error": "pattern_file_large"}
             matcher_scope = service.withheld_matcher_scope(source_id, "dsl")
@@ -1317,14 +1406,21 @@ class Workspace:
             }
             check()
             return service.publish_results(
-                operation, source_id, query, page_size, answer
+                operation,
+                source_id,
+                query,
+                page_size,
+                answer,
+                owned_rows=True,
+                library=library,
             )
         except PolicyError as error:
             return {"error": error.code}
         except InterruptedError:
             return {"error": "search_cancelled"}
-        except OSError:
-            return {"error": "pattern_read_failed"}
+        except Exception:
+            log_failure("search_dsl")
+            return {"error": "source_internal"}
         finally:
             service.finish_operation(operation)
 
@@ -1654,6 +1750,7 @@ class Workspace:
         except InterruptedError:
             return {"error": "search_cancelled"}
         except Exception:
+            log_failure("check")
             self._rollback_itkc_locked(
                 session,
                 prior_session,
@@ -1703,5 +1800,4 @@ class Workspace:
             worker.join(timeout=1)
         if itkc is not None:
             itkc.cancel()
-        self.api.close_external_jobs()
-        self.api._release_jobs.close()
+        self.api.close()

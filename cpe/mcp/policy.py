@@ -288,7 +288,10 @@ class PathPolicy:
                         if name.startswith("."):
                             continue
                         path = parent / name
-                        if entry.is_dir():
+                        # Only candidate files need target checks. Following an
+                        # unrelated link here can reject the entire folder on ELOOP.
+                        candidate = name.lower().endswith(_LIBRARY_SUFFIXES)
+                        if entry.is_dir(follow_symlinks=candidate):
                             link_stat = entry.stat(follow_symlinks=False)
                             if not is_directory_link(path, link_stat) and is_within(
                                 root, path
@@ -297,7 +300,7 @@ class PathPolicy:
                                     raise PolicyError("path_not_allowed")
                                 pending.append(path)
                             continue
-                        if not name.lower().endswith(_LIBRARY_SUFFIXES):
+                        if not candidate:
                             continue
                         if _is_windows() and _platform_component_problem(name):
                             raise PolicyError("path_not_allowed")

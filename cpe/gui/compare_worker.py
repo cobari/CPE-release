@@ -34,14 +34,6 @@ _MYERS_MAX_HALF_D = 1024
 # witnesses against one base text).
 MAX_WORKERS = 3
 
-# Primary worker state. One primary worker serves opcodes() calls and slot 0 of
-# opcodes_many(). A comparison waiting for _LOCK is behind one whose cancel
-# event the Api has already set when it started (see Api._begin_comparison), so
-# the wait ends within about POLL_SECONDS.
-_LOCK = threading.Lock()
-_PROCESS: BaseProcess | None = None
-_CONNECTION: Any = None
-
 
 class ComparisonCancelled(Exception):
     """The comparison's cancel event was set before its alignment finished."""
@@ -607,75 +599,21 @@ class _WorkerSlot:
         return result
 
 
+# One primary worker serves opcodes() calls and slot 0 of opcodes_many(). A
+# comparison waiting for _PRIMARY_SLOT.lock is behind one whose cancel event
+# the Api has already set when it started (see Api._begin_comparison), so the
+# wait ends within about POLL_SECONDS.
+_PRIMARY_SLOT = _WorkerSlot()
 _EXTRA_SLOTS: tuple[_WorkerSlot, ...] = tuple(
     _WorkerSlot() for _ in range(MAX_WORKERS - 1)
 )
 
 
-def _stop_primary() -> None:
-    global _PROCESS, _CONNECTION
-    connection = _CONNECTION
-    _CONNECTION = None
-    process = _PROCESS
-    _PROCESS = None
-    try:
-        if connection is not None:
-            connection.close()
-    finally:
-        _stop_process(process)
-
-
 def _stop() -> None:
-    _stop_primary()
+    _PRIMARY_SLOT.stop()
     for slot in _EXTRA_SLOTS:
         with slot.lock:
             slot.stop()
-
-
-def _ensure_worker() -> Any:
-    global _PROCESS, _CONNECTION
-    if _PROCESS is not None and not _PROCESS.is_alive():
-        _stop_primary()
-    if _PROCESS is None:
-        process, parent = _spawn_worker()
-        _CONNECTION = parent
-        _PROCESS = process
-    return _CONNECTION
-
-
-def _opcodes_primary(
-    base_keys: list[str],
-    witness_keys: list[str],
-    cancel: threading.Event,
-    abort: threading.Event | None = None,
-) -> Opcodes:
-    with _LOCK:
-        if cancel.is_set():
-            raise ComparisonCancelled
-        if abort is not None and abort.is_set():
-            raise _BatchAborted
-        try:
-            connection = _ensure_worker()
-            connection.send((base_keys, witness_keys))
-            while not connection.poll(POLL_SECONDS):
-                if cancel.is_set():
-                    raise ComparisonCancelled
-                if abort is not None and abort.is_set():
-                    raise _BatchAborted
-            result: Opcodes = connection.recv()
-        except (
-            OSError,
-            EOFError,
-            RuntimeError,
-            pickle.PickleError,
-            ValueError,
-        ) as error:
-            _stop_primary()
-            raise AlignmentWorkerError(str(error)) from error
-        except BaseException:
-            _stop_primary()
-            raise
-    return result
 
 
 def opcodes(
@@ -688,7 +626,7 @@ def opcodes(
     failure also ends the worker, so a later call never reads a stale answer
     left in the pipe.
     """
-    return _opcodes_primary(base_keys, witness_keys, cancel)
+    return _PRIMARY_SLOT.run(base_keys, witness_keys, cancel)
 
 
 _DEFAULT_OPCODES = opcodes
@@ -730,12 +668,8 @@ def opcodes_many(
                 res = opcodes(base_keys, witness_keys, cancel)
             else:
                 slot_idx = idx % MAX_WORKERS
-                if slot_idx == 0:
-                    res = _opcodes_primary(base_keys, witness_keys, cancel, abort)
-                else:
-                    res = _EXTRA_SLOTS[slot_idx - 1].run(
-                        base_keys, witness_keys, cancel, abort
-                    )
+                slot = _PRIMARY_SLOT if slot_idx == 0 else _EXTRA_SLOTS[slot_idx - 1]
+                res = slot.run(base_keys, witness_keys, cancel, abort)
             results[idx] = res
         except _BatchAborted:
             return
@@ -767,9 +701,7 @@ def opcodes_many(
 
 
 def _shutdown() -> None:
-    with _LOCK:
-        _stop_primary()
-    for slot in _EXTRA_SLOTS:
+    for slot in (_PRIMARY_SLOT, *_EXTRA_SLOTS):
         with slot.lock:
             slot.stop()
 

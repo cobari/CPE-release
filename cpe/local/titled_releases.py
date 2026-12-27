@@ -1,7 +1,9 @@
 """Source-scoped historical XML subsets from NIKH and NAHF.
 
 Only these release identities enable title-bearing paragraphs and the observed
-nontext link forms. Notes exclude whole articles; no witness reading is chosen.
+nontext link forms. A note either excludes its article, is dropped as modern
+apparatus, or stays between note markers as original text, by collection and
+type; no witness reading is chosen.
 Format and edition evidence: docs/research/titled-history-releases.md and
 docs/research/northern-joseon-import.md and
 docs/research/foreign-histories-import.md.
@@ -27,14 +29,18 @@ from cpe.local.releases import (
     ZIP_READ_ERRORS,
     ReleaseDocument,
     ReleaseError,
+    ValidatedBundle,
+    ValidatedBundleWriter,
     _check_duplicate_members,
+    bundle_name,
     is_release_member,
     publish_works,
     read_zip_member,
-    save_bundles,
+    save_streamed_bundles,
     strip_xml_indentation,
     unpack_document,
 )
+from cpe.nikh.importer import NOTE_CLOSE, NOTE_OPEN
 
 _LEVEL = re.compile(r"level[1-9][0-9]*$")
 _REVIEW = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af□]")
@@ -227,6 +233,12 @@ NAHF_NOTE_TYPES = {
     JO_DB.key: frozenset({"교감주", "번역주", "각주"}),
     JB_DB.key: frozenset({"소자쌍행", "교감주"}),
 }
+# Small double-line text is part of the source (諱, 臣, 禮物上同), not apparatus.
+# Dropping it would lose source text and join the characters around it.
+NAHF_ORIGINAL_NOTE = "소자쌍행"
+NAHF_ORIGINAL_NOTE_KEYS = frozenset(
+    key for key, types in NAHF_NOTE_TYPES.items() if NAHF_ORIGINAL_NOTE in types
+)
 NAHF_HEADING_ATTRS = {
     BD.key: ({"align": "left", "type": "주제목"},),
     BH.key: (
@@ -337,10 +349,36 @@ def _link(element: ET.Element, parent: str, profile: Profile) -> None:
     raise _Excluded("unsupported_link")
 
 
-def _inline(
-    element: ET.Element, profile: Profile, *, include_titles: bool = True
-) -> str:
+def _note(note: ET.Element, profile: Profile) -> str:
+    """An accepted note: original text between note markers, or "" for apparatus."""
+    if note.get("type") != NAHF_ORIGINAL_NOTE:
+        return ""
+    content = note[0] if len(note) == 1 else None
+    if (
+        content is None
+        or content.tag != "noteContent"
+        or content.attrib
+        or not _layout(note.text)
+        or not _layout(content.tail)
+        # The loader rejects nested note markers.
+        or any(
+            inner.get("type") == NAHF_ORIGINAL_NOTE
+            for inner in content.iter("annotation")
+        )
+    ):
+        raise _Excluded("original_note_structure")
+    text = strip_xml_indentation(_inline_with_prose(content, profile)[0])
+    text = text.strip(" \t\r\n")
+    if not text:
+        raise _Excluded("original_note_structure")
+    return NOTE_OPEN + text + NOTE_CLOSE
+
+
+def _inline_with_prose(
+    element: ET.Element, profile: Profile, *, in_title: bool = False
+) -> tuple[str, bool]:
     parts = [element.text or ""]
+    has_prose = not in_title and bool((element.text or "").strip())
     for child in element:
         if child.tag == "pTitle" and element.tag == "paragraph":
             if profile == FOREIGN:
@@ -363,9 +401,8 @@ def _inline(
                     attrs["align"] = "left"
                 if child.attrib != attrs:
                     raise _Excluded("unsupported_heading")
-            title_text = _inline(child, profile, include_titles=include_titles)
-            if include_titles:
-                parts.append(title_text)
+            title_text, _ = _inline_with_prose(child, profile, in_title=True)
+            parts.append(title_text)
         elif child.tag == "index" and profile != DONGIN:
             kinds: set[str]
             if profile.key in NAHF_KEYS:
@@ -381,14 +418,26 @@ def _inline(
                 for note in child:
                     if note.tag != "annotation" or note.get("type") not in note_types:
                         raise _Excluded("unsupported_index")
-                parts.append(child.text or "")
+                index_text = child.text or ""
+                parts.append(index_text)
+                if not in_title and index_text.strip():
+                    has_prose = True
                 for note in child:
-                    parts.append(note.tail or "")
+                    parts.append(_note(note, profile))
+                    note_tail = note.tail or ""
+                    parts.append(note_tail)
+                    if not in_title and note_tail.strip():
+                        has_prose = True
             else:
-                parts.append(child.text or "")
+                index_text = child.text or ""
+                parts.append(index_text)
+                if not in_title and index_text.strip():
+                    has_prose = True
         elif child.tag == "annotation" and profile.key in NAHF_NOTE_TYPES:
             if child.get("type") not in NAHF_NOTE_TYPES[profile.key]:
                 raise _Excluded("unsupported_note")
+            # A note alone is not prose: many headings carry only their writer.
+            parts.append(_note(child, profile))
         elif child.tag == "name" and profile in (JC, GB):
             allowed = (
                 {"align": "left"}
@@ -397,7 +446,10 @@ def _inline(
             )
             if child.attrib != allowed or len(child):
                 raise _Excluded("unsupported_inline")
-            parts.append(child.text or "")
+            text = child.text or ""
+            parts.append(text)
+            if not in_title and text.strip():
+                has_prose = True
         elif child.tag == "emph" and (profile == JC or profile.key in NAHF_EMPH_KEYS):
             emph_attrs = (
                 ({"type": "bold", "align": "left"},)
@@ -409,17 +461,26 @@ def _inline(
             )
             if child.attrib not in emph_attrs or len(child):
                 raise _Excluded("unsupported_inline")
-            parts.append(child.text or "")
+            text = child.text or ""
+            parts.append(text)
+            if not in_title and text.strip():
+                has_prose = True
         elif child.tag in ("link", "linkid") and profile.key in NAHF_LINK_KEYS:
             pass
         elif child.tag == "pDate" and profile == BH:
             if child.attrib != {"align": "left", "type": "작성일"} or len(child):
                 raise _Excluded("unsupported_inline")
-            parts.append(child.text or "")
+            text = child.text or ""
+            parts.append(text)
+            if not in_title and text.strip():
+                has_prose = True
         elif child.tag == "quotation" and profile == BH:
             if child.attrib or len(child):
                 raise _Excluded("unsupported_inline")
-            parts.append(child.text or "")
+            text = child.text or ""
+            parts.append(text)
+            if not in_title and text.strip():
+                has_prose = True
         elif child.tag == "br" and not child.attrib and not len(child):
             if not _layout(child.text):
                 raise _Excluded("unsupported_inline")
@@ -427,8 +488,11 @@ def _inline(
             _link(child, element.tag, profile)
         else:
             raise _Excluded("unsupported_inline")
-        parts.append(child.tail or "")
-    return "".join(parts)
+        tail = child.tail or ""
+        parts.append(tail)
+        if not in_title and tail.strip():
+            has_prose = True
+    return "".join(parts), has_prose
 
 
 def _nahf_paragraph_ok(attributes: dict[str, str]) -> bool:
@@ -453,10 +517,14 @@ def _body(text: ET.Element, profile: Profile) -> str:
             has_bad_note = True
     if has_bad_note:
         raise _Excluded("unsupported_note")
+    if profile.key in NAHF_ORIGINAL_NOTE_KEYS and any(
+        mark in part for part in text.itertext() for mark in (NOTE_OPEN, NOTE_CLOSE)
+    ):
+        raise _Excluded("note_marker_in_source")
     if text.attrib or not _layout(text.text):
         raise _Excluded("unsupported_body_structure")
     paragraphs: list[str] = []
-    prose: list[str] = []
+    has_prose = False
     contents = 0
     for child in text:
         if not _layout(child.tail):
@@ -496,14 +564,15 @@ def _body(text: ET.Element, profile: Profile) -> str:
                     or not _layout(paragraph.tail)
                 ):
                     raise _Excluded("unsupported_paragraph")
-            value = strip_xml_indentation(_inline(paragraph, profile)).strip(" \t\r\n")
-            paragraphs.append(value)
+            raw_para, para_has_prose = _inline_with_prose(paragraph, profile)
             # Title-only cross references do not establish that article's body.
-            prose.append(_inline(paragraph, profile, include_titles=False))
+            has_prose = has_prose or para_has_prose
+            value = strip_xml_indentation(raw_para).strip(" \t\r\n")
+            paragraphs.append(value)
     if contents != 1:
         raise _Excluded("unsupported_body_structure")
     body = "\n".join(value for value in paragraphs if value)
-    if not "".join(prose).strip():
+    if not has_prose:
         raise _Excluded("title_only_or_empty_body")
     if _REVIEW.search(body):
         raise _Excluded("mixed_script_or_placeholder_review")
@@ -525,168 +594,205 @@ def import_documents(
     found: Iterable[ReleaseDocument], folder: Path, expected: Profile | None = None
 ) -> dict[str, object]:
     profile: Profile | None = None
-    groups: dict[str, list[dict[str, Any]]] = {}
+    accepted = 0
     skipped: list[dict[str, str]] = []
     excluded_documents: list[dict[str, str]] = []
     hashes: list[str] = []
     seen: set[str] = set()
     documents_seen: set[str] = set()
+    volume_ids: dict[str, set[str]] = {}
+    with tempfile.TemporaryDirectory(prefix="cpe-titled-") as temporary:
+        spool = Path(temporary)
+        volume_files: dict[str, Path] = {}
+        writers: dict[str, ValidatedBundleWriter] = {}
 
-    def visit(level: ET.Element, titles: list[str], volume: str) -> None:
-        assert profile is not None
-        id_ = level.get("id", "")
-        if not profile.identity.fullmatch(id_):
-            raise ReleaseError("release_unknown")
-        try:
-            title = _title(level)
-            here = [*titles, *([title] if title else [])]
-        except _Excluded:
-            here = []
-            # An unsupported ancestor title also excludes its descendants.
-            for entry in level.iter():
-                if entry.find("text") is not None:
-                    skipped.append(
-                        {"id": entry.get("id", ""), "reason": "unsupported_title"}
-                    )
-            return
-        texts = level.findall("text")
-        if texts:
-            try:
-                if len(texts) != 1:
-                    raise _Excluded("unsupported_body_structure")
-                body = _body(texts[0], profile)
-            except _Excluded as error:
-                skipped.append({"id": id_, "reason": error.reason})
-            else:
-                record: dict[str, Any] = {
-                    "text_id": profile.namespace + id_,
-                    "title": " · ".join([profile.book, *here]),
-                    "source": profile.source,
-                    "edition": profile.edition,
-                    "range": "excerpt",
-                    "boundary_start": "truncated",
-                    "boundary_end": "truncated",
-                    "text": body,
-                }
-                if profile.halfwidth:
-                    record["halfwidth_punctuation"] = True
-                date = level.find("front/biblioData/date/dateOccured")
-                if date is not None:
-                    if len(date):
-                        skipped.append({"id": id_, "reason": "unsupported_date"})
-                    else:
-                        match = _DATE.match(date.get("date", ""))
-                        if match and int(match[1]) != 9999:
-                            record["year"] = int(match[1])
-                        if date.text:
-                            record["era"] = date.text.strip()
-                        groups.setdefault(volume, []).append(record)
-                else:
-                    groups.setdefault(volume, []).append(record)
-        for child in level:
-            if _LEVEL.fullmatch(child.tag):
-                if profile.key not in NAHF_PREFIX_RELAXED and not child.get(
-                    "id", ""
-                ).startswith(id_ + "_"):
-                    raise ReleaseError("release_unknown")
-                visit(child, here, volume)
+        def emit_record(volume: str, record: dict[str, Any]) -> None:
+            nonlocal accepted
+            assert profile is not None
+            writer = writers.get(volume)
+            if writer is None:
+                path = spool / f"volume-{len(volume_files)}.texts.jsonl"
+                volume_files[volume] = path
+                writer = ValidatedBundleWriter(
+                    path, bundle_name(volume), profile.namespace
+                )
+                writers[volume] = writer
+            writer.write_record(record)
+            volume_ids.setdefault(volume, set()).add(record["text_id"])
+            accepted += 1
 
-    for document in found:
-        raw, root = unpack_document(document)
-        if expected is not None:
-            if root.tag != "item" or root.get("itemName") != expected.book:
+        def visit(level: ET.Element, titles: list[str], volume: str) -> None:
+            assert profile is not None
+            id_ = level.get("id", "")
+            if not profile.identity.fullmatch(id_):
                 raise ReleaseError("release_unknown")
-            current = expected
-        else:
-            current = _profile(root)
-        if profile is not None and current != profile:
-            raise ReleaseError("release_unknown")
-        profile = current
-        hashes.append(hashlib.sha256(raw).hexdigest())
-        root_id = root.get("id", "")
-        doc_key = root_id
-        if profile.key in NAHF_KEYS:
-            level1_ids = [
-                child.get("id", "") for child in root if child.tag == "level1"
-            ]
-            doc_key = root_id + ":" + ",".join(level1_ids)
-        if doc_key in documents_seen:
-            raise ReleaseError("release_existing_conflict")
-        documents_seen.add(doc_key)
-        if (profile == DONGMUN and not root_id.startswith("dh.d_")) or (
-            profile == FOREIGN and not root_id.startswith("jo.d_")
-        ):
-            excluded_documents.append(
-                {"id": root_id, "reason": "translation_or_modified_layer"}
-            )
-            continue
-        for element in root.iter():
-            if _LEVEL.fullmatch(element.tag):
-                id_ = element.get("id", "")
-                if not profile.identity.fullmatch(id_):
-                    raise ReleaseError("release_unknown")
-                if id_ in seen:
-                    raise ReleaseError("release_existing_conflict")
-                seen.add(id_)
-        if root.tag == "item" and any(
-            child.tag != "front" and not _LEVEL.fullmatch(child.tag) for child in root
-        ):
-            raise ReleaseError("release_unknown")
-        if root.tag == "level1":
-            visit(root, [], root_id)
-        else:
-            for child in root:
+            try:
+                title = _title(level)
+                here = [*titles, *([title] if title else [])]
+            except _Excluded:
+                here = []
+                # An unsupported ancestor title also excludes its descendants.
+                for entry in level.iter():
+                    if entry.find("text") is not None:
+                        skipped.append(
+                            {"id": entry.get("id", ""), "reason": "unsupported_title"}
+                        )
+                return
+            texts = level.findall("text")
+            if texts:
+                try:
+                    if len(texts) != 1:
+                        raise _Excluded("unsupported_body_structure")
+                    body = _body(texts[0], profile)
+                except _Excluded as error:
+                    skipped.append({"id": id_, "reason": error.reason})
+                else:
+                    record: dict[str, Any] = {
+                        "text_id": profile.namespace + id_,
+                        "title": " · ".join([profile.book, *here]),
+                        "source": profile.source,
+                        "edition": profile.edition,
+                        "range": "excerpt",
+                        "boundary_start": "truncated",
+                        "boundary_end": "truncated",
+                        "text": body,
+                    }
+                    if profile.key in NAHF_ORIGINAL_NOTE_KEYS:
+                        record["note_open"] = NOTE_OPEN
+                        record["note_close"] = NOTE_CLOSE
+                    if profile.halfwidth:
+                        record["halfwidth_punctuation"] = True
+                    date = level.find("front/biblioData/date/dateOccured")
+                    if date is not None:
+                        if len(date):
+                            skipped.append({"id": id_, "reason": "unsupported_date"})
+                        else:
+                            match = _DATE.match(date.get("date", ""))
+                            if match and int(match[1]) != 9999:
+                                record["year"] = int(match[1])
+                            if date.text:
+                                record["era"] = date.text.strip()
+                            emit_record(volume, record)
+                    else:
+                        emit_record(volume, record)
+            for child in level:
                 if _LEVEL.fullmatch(child.tag):
-                    if profile in (DONGMUN, FOREIGN) and (
-                        child.tag != "level1" or child.get("id") != root_id
-                    ):
+                    if profile.key not in NAHF_PREFIX_RELAXED and not child.get(
+                        "id", ""
+                    ).startswith(id_ + "_"):
                         raise ReleaseError("release_unknown")
-                    if profile == NORTHERN and (
-                        child.tag != "level1"
-                        or not re.fullmatch(r"jb\.d_\d{4}", child.get("id", ""))
-                    ):
+                    visit(child, here, volume)
+
+        try:
+            for document in found:
+                raw, root = unpack_document(document)
+                del document
+                if expected is not None:
+                    if root.tag != "item" or root.get("itemName") != expected.book:
                         raise ReleaseError("release_unknown")
-                    if profile == JC and (
-                        child.tag != "level1"
-                        or not re.fullmatch(r"jc\.d_\d{4}", child.get("id", ""))
-                    ):
-                        raise ReleaseError("release_unknown")
-                    visit(
-                        child,
-                        [],
-                        root_id
-                        if profile in (DONGMUN, FOREIGN)
-                        else child.get("id", ""),
+                    current = expected
+                else:
+                    current = _profile(root)
+                if profile is not None and current != profile:
+                    raise ReleaseError("release_unknown")
+                profile = current
+                hashes.append(hashlib.sha256(raw).hexdigest())
+                del raw
+                root_id = root.get("id", "")
+                doc_key = root_id
+                if profile.key in NAHF_KEYS:
+                    level1_ids = [
+                        child.get("id", "") for child in root if child.tag == "level1"
+                    ]
+                    doc_key = root_id + ":" + ",".join(level1_ids)
+                if doc_key in documents_seen:
+                    raise ReleaseError("release_existing_conflict")
+                documents_seen.add(doc_key)
+                if (profile == DONGMUN and not root_id.startswith("dh.d_")) or (
+                    profile == FOREIGN and not root_id.startswith("jo.d_")
+                ):
+                    excluded_documents.append(
+                        {"id": root_id, "reason": "translation_or_modified_layer"}
                     )
-    if profile is None or not groups:
-        raise ReleaseError("release_empty")
-    accepted = sum(len(records) for records in groups.values())
-    report = (
-        json.dumps(
-            {
-                "schema": 1,
-                "importer": profile.key,
-                "book": profile.book,
-                "source": profile.source,
-                "input_sha256": hashes,
-                "accepted": accepted,
-                "skipped": len(skipped),
-                "skipped_articles": skipped,
-                "excluded_documents": excluded_documents,
-            },
-            ensure_ascii=False,
-            indent=1,
-        )
-        + "\n"
-    )
-    target = folder / profile.key
-    save_bundles(
-        target,
-        groups,
-        profile.namespace,
-        report=report,
-        keep_existing=True,
-    )
+                    del root
+                    continue
+                for element in root.iter():
+                    if _LEVEL.fullmatch(element.tag):
+                        id_ = element.get("id", "")
+                        if not profile.identity.fullmatch(id_):
+                            raise ReleaseError("release_unknown")
+                        if id_ in seen:
+                            raise ReleaseError("release_existing_conflict")
+                        seen.add(id_)
+                if root.tag == "item" and any(
+                    child.tag != "front" and not _LEVEL.fullmatch(child.tag)
+                    for child in root
+                ):
+                    raise ReleaseError("release_unknown")
+                if root.tag == "level1":
+                    visit(root, [], root_id)
+                else:
+                    for child in root:
+                        if _LEVEL.fullmatch(child.tag):
+                            if profile in (DONGMUN, FOREIGN) and (
+                                child.tag != "level1" or child.get("id") != root_id
+                            ):
+                                raise ReleaseError("release_unknown")
+                            if profile == NORTHERN and (
+                                child.tag != "level1"
+                                or not re.fullmatch(r"jb\.d_\d{4}", child.get("id", ""))
+                            ):
+                                raise ReleaseError("release_unknown")
+                            if profile == JC and (
+                                child.tag != "level1"
+                                or not re.fullmatch(r"jc\.d_\d{4}", child.get("id", ""))
+                            ):
+                                raise ReleaseError("release_unknown")
+                            visit(
+                                child,
+                                [],
+                                root_id
+                                if profile in (DONGMUN, FOREIGN)
+                                else child.get("id", ""),
+                            )
+                for writer in writers.values():
+                    writer.release_fd()
+                del root
+            if profile is None or not accepted:
+                raise ReleaseError("release_empty")
+            publish_files: dict[str, Path | ValidatedBundle] = {
+                volume: writer.close() for volume, writer in writers.items()
+            }
+            report = (
+                json.dumps(
+                    {
+                        "schema": 1,
+                        "importer": profile.key,
+                        "book": profile.book,
+                        "source": profile.source,
+                        "input_sha256": hashes,
+                        "accepted": accepted,
+                        "skipped": len(skipped),
+                        "skipped_articles": skipped,
+                        "excluded_documents": excluded_documents,
+                    },
+                    ensure_ascii=False,
+                    indent=1,
+                )
+                + "\n"
+            )
+            target = folder / profile.key
+            save_streamed_bundles(
+                target,
+                publish_files,
+                profile.namespace,
+                volume_ids=volume_ids,
+                report=report,
+                keep_existing=True,
+            )
+        finally:
+            for writer in writers.values():
+                writer.release_fd()
     return {
         "book": profile.book,
         "articles": accepted,

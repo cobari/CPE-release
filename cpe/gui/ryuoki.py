@@ -1,4 +1,4 @@
-"""Present Rekidai Hoan catalogue references without original-text claims."""
+"""Present Ryukyu archive catalogue references without original-text claims."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ from cpe.gui.search_support import (
     single_term_response,
 )
 from cpe.ryuoki.search import (
+    COLLECTIONS,
+    DEFAULT_COLLECTION,
     FORBIDDEN,
     MAX_CHARS,
     PAGE_ITEMS,
@@ -27,10 +29,13 @@ def search_ryuoki(
     client: RyuokiClient,
     checkpoint: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
+    collection = request.get("collection", DEFAULT_COLLECTION)
+    if not isinstance(collection, str) or collection not in COLLECTIONS:
+        return {"error": "ryuoki_collection"}
     query, fetched, failure = run_single_term_search(
         request,
         "ryuoki_query",
-        lambda term: client.search(term, checkpoint),
+        lambda term: client.search(term, checkpoint, collection=collection),
         cap_error=RyuokiCapReached,
         source_error=RyuokiError,
         checkpoint=checkpoint,
@@ -55,6 +60,7 @@ def search_ryuoki(
         rows,
         {
             "name": "ryuoki",
+            "collection": collection,
             "phrase": query,
             "provider": PROVIDER,
             "items": len(rows),

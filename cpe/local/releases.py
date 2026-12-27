@@ -29,7 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from cpe.cancellation import Checkpoint
 from cpe.http import MAX_XML_DEPTH as MAX_XML_DEPTH
@@ -41,10 +41,102 @@ from cpe.local.txt import (
     BUNDLE_SUFFIX,
     MANIFEST_SUFFIX,
     InputError,
+    _unique_object,
     iter_bundle_ids,
+    parse_bundle_id_line,
     parse_manifest_bytes,
     validate_bundle_record,
 )
+
+
+@dataclass(frozen=True)
+class ValidatedBundle:
+    """A spooled JSONL bundle validated as it was written, bound to its SHA-256."""
+
+    path: Path
+    ordered_ids: tuple[str, ...]
+    sha256: bytes
+    size: int
+    flat: bool
+
+
+_BUNDLE_JSON_ENCODE = json.JSONEncoder(ensure_ascii=False).encode
+_FLAT_SCALAR_TYPES = frozenset((str, int, bool, type(None)))
+
+
+def _is_flat_record(record: Mapping[str, Any]) -> bool:
+    for key, value in record.items():
+        if type(key) is not str or type(value) not in _FLAT_SCALAR_TYPES:
+            return False
+    return True
+
+
+def _validate_and_encode_record(
+    record: Mapping[str, Any], name: str
+) -> tuple[bool, str]:
+    flat = _is_flat_record(record)
+    if flat:
+        try:
+            validate_bundle_record(record, name)
+        except InputError:
+            raise ReleaseError("release_unreadable") from None
+    return flat, _BUNDLE_JSON_ENCODE(record) + "\n"
+
+
+class ValidatedBundleWriter:
+    """Validate flat bundle records and hash bytes while streaming to a spool file."""
+
+    def __init__(self, path: Path, name: str, id_prefix: str) -> None:
+        self._path = path
+        self._name = name
+        self._id_prefix = id_prefix
+        self._stream: IO[bytes] | None = None
+        self._opened = False
+        self._digest = hashlib.sha256()
+        self._size = 0
+        self._ordered_ids: list[str] = []
+        self._flat = True
+
+    def _ensure_open(self) -> IO[bytes]:
+        if self._stream is None:
+            self._stream = self._path.open("ab" if self._opened else "wb")
+            self._opened = True
+        return self._stream
+
+    def release_fd(self) -> None:
+        """Close the open file descriptor without finalizing the bundle."""
+        if self._stream is not None:
+            self._stream.close()
+            self._stream = None
+
+    def write_record(self, record: Mapping[str, Any]) -> None:
+        text_id = record.get("text_id")
+        if not isinstance(text_id, str) or not text_id.startswith(self._id_prefix):
+            raise ReleaseError("release_existing_conflict")
+        is_flat, line = _validate_and_encode_record(record, self._name)
+        if not is_flat:
+            self._flat = False
+        encoded = line.encode("utf-8")
+        self._ensure_open().write(encoded)
+        self._digest.update(encoded)
+        self._size += len(encoded)
+        self._ordered_ids.append(text_id)
+
+    def close(self) -> ValidatedBundle:
+        self.release_fd()
+        return ValidatedBundle(
+            self._path,
+            tuple(self._ordered_ids),
+            self._digest.digest(),
+            self._size,
+            self._flat,
+        )
+
+    def __enter__(self) -> ValidatedBundleWriter:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.release_fd()
 
 
 @dataclass
@@ -169,6 +261,22 @@ def strip_xml_indentation(value: str | None) -> str:
     return _WHITESPACE_RUN.sub(
         lambda match: "" if "\n" in match.group(0) else match.group(0), value
     )
+
+
+def strip_note_brackets(note: str) -> str:
+    """Drop the 【 】 that enclose a whole note.
+
+    Brackets that only begin and end the note as two separate groups, as in
+    【甲】乙【丙】, belong to its text and stay.
+    """
+    if not (note.startswith("【") and note.endswith("】")):
+        return note
+    depth = 0
+    for char in note[:-1]:
+        depth += (char == "【") - (char == "】")
+        if depth == 0:
+            return note
+    return note[1:-1]
 
 
 # ZIP opening and decompression errors only, never publication errors.
@@ -421,6 +529,11 @@ def parse(document: bytes) -> ET.Element:
         raise ReleaseError("release_unreadable") from None
     except ET.ParseError:
         pass
+    except (LookupError, ValueError):
+        # An encoding the parser cannot decode is not a ParseError: an unknown name
+        # raises LookupError and a multi-byte one (EUC-KR) ValueError. Either would
+        # stop cpe.local.batch `import_directory` at this file.
+        raise ReleaseError("release_unreadable") from None
     try:
         return parse_xml_bounded(join_surrogates(document))
     except ET.ParseError:
@@ -501,19 +614,10 @@ def save_bundles(
             ids.add(text_id)
             group_ids[name].add(text_id)
             record_ids.append(text_id)
-            # Only native scalar fields round-trip without coercing keys or
-            # containers. Reparse any more complex JSON via the ordinary reader.
-            if all(
-                type(k) is str and type(v) in (str, int, bool, type(None))
-                for k, v in record.items()
-            ):
-                try:
-                    validate_bundle_record(record, name)
-                except InputError:
-                    raise ReleaseError("release_unreadable") from None
-            else:
+            is_flat, line = _validate_and_encode_record(record, name)
+            if not is_flat:
                 flat = False
-            lines.append(json.dumps(record, ensure_ascii=False) + "\n")
+            lines.append(line)
         ordered_ids[name] = tuple(record_ids)
         contents[name] = "".join(lines)
     if report is not None:
@@ -533,7 +637,7 @@ def save_bundles(
 
 def save_streamed_bundles(
     target: Path,
-    volume_files: dict[str, Path],
+    volume_files: Mapping[str, Path | ValidatedBundle],
     id_prefix: str,
     *,
     volume_ids: dict[str, set[str]] | None = None,
@@ -543,13 +647,18 @@ def save_streamed_bundles(
     checkpoint: Checkpoint = None,
 ) -> None:
     """Install pre-staged volume files under the existing release transaction."""
-    contents: dict[str, str | Path] = {}
+    contents: dict[str, str | Path | ValidatedBundle] = {}
     expected: dict[str, set[str]] | None = {} if volume_ids is not None else None
     for volume, source in volume_files.items():
         if checkpoint:
             checkpoint()
         name = bundle_name(volume)
-        if name in contents or is_directory_link(source) or not source.is_file():
+        source_path = source.path if isinstance(source, ValidatedBundle) else source
+        if (
+            name in contents
+            or is_directory_link(source_path)
+            or not source_path.is_file()
+        ):
             raise ReleaseError("release_existing_conflict")
         if volume_ids is not None and expected is not None and volume in volume_ids:
             expected[name] = volume_ids[volume]
@@ -567,9 +676,52 @@ def save_streamed_bundles(
     )
 
 
+def _write_encoded_content(
+    content: str, target: Path, checkpoint: Checkpoint
+) -> tuple[bytes, int]:
+    encoded = content.encode("utf-8")
+    digest = hashlib.sha256(encoded).digest()
+    with target.open("wb") as output:
+        for offset in range(0, len(encoded), 65536):
+            if checkpoint:
+                checkpoint()
+            output.write(encoded[offset : offset + 65536])
+    return digest, len(encoded)
+
+
+def _copy_and_validate_bundle(
+    source: Path,
+    target: Path,
+    id_prefix: str,
+    seen_ids: set[str],
+    checkpoint: Checkpoint,
+) -> tuple[bytes, int, set[str], tuple[str, ...]]:
+    digest = hashlib.sha256()
+    total = 0
+    found: set[str] = set()
+    ordered: list[str] = []
+    decoder = json.JSONDecoder(object_pairs_hook=_unique_object)
+    with source.open("rb") as incoming, target.open("wb") as output:
+        for number, raw in enumerate(incoming, 1):
+            if checkpoint:
+                checkpoint()
+            digest.update(raw)
+            total += len(raw)
+            output.write(raw)
+            text_id = parse_bundle_id_line(source, number, raw, decoder)
+            if text_id is None:
+                continue
+            if not text_id.startswith(id_prefix) or text_id in seen_ids:
+                raise ReleaseError("release_existing_conflict")
+            seen_ids.add(text_id)
+            found.add(text_id)
+            ordered.append(text_id)
+    return digest.digest(), total, found, tuple(ordered)
+
+
 def _save_prepared_bundles(
     target: Path,
-    contents: Mapping[str, str | Path],
+    contents: Mapping[str, str | Path | ValidatedBundle],
     id_prefix: str,
     expected: Mapping[str, set[str]] | None,
     keep_existing: bool,
@@ -595,18 +747,60 @@ def _save_prepared_bundles(
         prewarm: list[tuple[bytes, int, tuple[str, ...]]] = []
         for name, content in contents.items():
             path = source_dir / name
-            if isinstance(content, Path):
+            is_bundle = name.endswith(BUNDLE_SUFFIX)
+            if isinstance(content, ValidatedBundle):
+                content_digest, content_size = _copy_content(
+                    content.path, path, checkpoint
+                )
+                staged[name] = path
+                if is_bundle:
+                    if content.flat:
+                        if (
+                            content_digest != content.sha256
+                            or content_size != content.size
+                        ):
+                            raise ReleaseError("release_unreadable")
+                        found_valid: set[str] = set()
+                        for text_id in content.ordered_ids:
+                            if not text_id.startswith(id_prefix) or text_id in ids:
+                                raise ReleaseError("release_existing_conflict")
+                            ids.add(text_id)
+                            found_valid.add(text_id)
+                        if expected is not None and name in expected:
+                            if expected[name] != found_valid:
+                                raise ReleaseError("release_existing_conflict")
+                        groups[name] = found_valid
+                        prewarm.append(
+                            (content_digest, content_size, content.ordered_ids)
+                        )
+                        continue
+            elif isinstance(content, Path):
+                if is_bundle:
+                    try:
+                        (
+                            content_digest,
+                            content_size,
+                            found,
+                            ordered_tuple,
+                        ) = _copy_and_validate_bundle(
+                            content, path, id_prefix, ids, checkpoint
+                        )
+                    except InputError:
+                        raise ReleaseError("release_unreadable") from None
+                    staged[name] = path
+                    if expected is not None and expected.get(name) != found:
+                        raise ReleaseError("release_existing_conflict")
+                    groups[name] = found
+                    prewarm.append((content_digest, content_size, ordered_tuple))
+                    continue
                 content_digest, content_size = _copy_content(content, path, checkpoint)
+                staged[name] = path
             else:
-                path.write_text(content, encoding="utf-8", newline="")
-                encoded = content.encode("utf-8")
-                content_digest = hashlib.sha256(encoded).digest()
-                content_size = len(encoded)
-            staged[name] = path
-            if name.endswith(BUNDLE_SUFFIX):
-                if flat_records and isinstance(content, str) and expected is not None:
-                    if not _same_content(path, content, checkpoint):
-                        raise ReleaseError("release_unreadable")
+                content_digest, content_size = _write_encoded_content(
+                    content, path, checkpoint
+                )
+                staged[name] = path
+                if is_bundle and flat_records and expected is not None:
                     groups[name] = expected[name]
                     ids.update(expected[name])
                     if ordered_expected is not None and name in ordered_expected:
@@ -614,7 +808,8 @@ def _save_prepared_bundles(
                             (content_digest, content_size, ordered_expected[name])
                         )
                     continue
-                found: set[str] = set()
+            if is_bundle:
+                found = set()
                 ordered_found: list[str] = []
                 try:
                     for text_id in _bundle_ids(path, checkpoint):
@@ -1229,16 +1424,25 @@ def _remove_abandoned_backups(target: Path) -> None:
     be open, and a later run retries. Failures leave the directory in place and
     never fail the install, whose work is already published.
     """
-    prefix = f".{target.name}.previous."
+    prefix = re.escape(f".{target.name}.previous.")
+    remove_abandoned_folders(target.parent, re.compile(prefix + _ORPHAN_STAMP.pattern))
+
+
+def remove_abandoned_folders(parent: Path, pattern: re.Pattern[str]) -> None:
+    """Delete folders whose name matches pattern and whose process has exited.
+
+    The pattern's first group is the process ID in the name.
+    """
     try:
-        with os.scandir(target.parent) as entries:
-            candidates = [entry for entry in entries if entry.name.startswith(prefix)]
+        with os.scandir(parent) as entries:
+            candidates = [
+                (entry, found)
+                for entry in entries
+                if (found := pattern.fullmatch(entry.name))
+            ]
     except OSError:
         return
-    for entry in candidates:
-        stamp = _ORPHAN_STAMP.fullmatch(entry.name, len(prefix))
-        if stamp is None:
-            continue
+    for entry, stamp in candidates:
         path = Path(entry.path)
         try:
             if not entry.is_dir(follow_symlinks=False) or is_directory_link(path):
@@ -1356,6 +1560,10 @@ def import_release(
 
     if checkpoint:
         checkpoint()
+    if path.is_file() and path.suffix.lower() == ".csv":
+        from cpe.aks.diary_csv import import_csv
+
+        return import_csv(path, folder, checkpoint=checkpoint)
     nahf_codes: set[str] = set()
     if path.is_file() and zipfile.is_zipfile(path):
         try:

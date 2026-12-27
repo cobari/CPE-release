@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from cpe._stream import emit_line
+from cpe.version import cpe_version
 
 OUTPUT_HELP = "output prefix; writes PREFIX.csv, PREFIX.jsonl and PREFIX.run.json"
 # The bundled pattern file sits next to the package in a source checkout. The
@@ -41,6 +42,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Parse a command and return its exit status."""
     multiprocessing.freeze_support()
     parser = argparse.ArgumentParser(prog="cpe", description="Classic Pattern Explorer")
+    parser.add_argument("--version", action="version", version=f"cpe {cpe_version()}")
     subcommands = parser.add_subparsers(dest="command", required=True)
     match = subcommands.add_parser(
         "match",

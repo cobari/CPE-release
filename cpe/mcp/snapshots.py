@@ -6,25 +6,61 @@ import copy
 import json
 import secrets
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any, NamedTuple, overload
 
 from cpe.export.deferred import DEFERRED_RECORD_TYPES, DeferredRecord
-from cpe.export.evidence import copy_json_value
+from cpe.export.evidence import (
+    _TEXT_VIEWS,
+    copy_json_value,
+    group_semantics,
+    restore_row_evidence,
+    shallow_compact_row,
+)
 from cpe.export.record_size import snapshot_strings
-from cpe.gui.search_session import sorted_rows
-from cpe.gui.sort_scope import SORTS, date_coverage, sort_scope
+from cpe.gui.sort_scope import SORTS, date_coverage, era_year, sort_scope
 from cpe.mcp.disclosure import DisclosurePolicy
-from cpe.mcp.evidence import annotate_row
-from cpe.mcp.response import response_limit_error, wire_fragment_size, wire_size
+from cpe.mcp.response import (
+    _JSON_ENCODER,
+    response_limit_error,
+    wire_fragment_size,
+    wire_size,
+)
 from cpe.mcp.sources import LOCAL_SOURCE_IDS, english_catalog
+
+if TYPE_CHECKING:
+    from cpe.gui.service import Library
 
 DEFAULT_PAGE_SIZE = 20
 DEFAULT_RETENTION_BYTES = 64 * 1024 * 1024
 _SESSION_OVERHEAD = 128
 _CURSOR_RESERVE = "x" * 64
 _CURSOR_RETENTION = 128
+
+_GROUP_SEMANTICS_BYTES: dict[str, int] = {
+    group: len(
+        f',"group_semantics":{_JSON_ENCODER.encode(group_semantics(group))}'.encode()
+    )
+    for group in ("likely", "less", "")
+}
+_TEXT_VIEWS_BYTES: int = len(
+    f',"text_views":{_JSON_ENCODER.encode(_TEXT_VIEWS)}'.encode()
+)
+
+
+def _omitted_prose_bytes(row: Mapping[str, Any], group: str) -> int:
+    extra = 0
+    if "group_semantics" not in row:
+        cached = _GROUP_SEMANTICS_BYTES.get(group)
+        if cached is None:
+            cached = len(
+                f',"group_semantics":{_JSON_ENCODER.encode(group_semantics(group))}'.encode()
+            )
+        extra += cached
+    if "text_views" not in row:
+        extra += _TEXT_VIEWS_BYTES
+    return extra
 
 
 def valid_page_size(value: Any) -> bool:
@@ -38,9 +74,7 @@ def format_limit(limit: int) -> str:
 
 
 def json_size(value: Any) -> int:
-    return len(
-        json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    )
+    return len(_JSON_ENCODER.encode(value).encode("utf-8"))
 
 
 _SORT_WARNINGS = frozenset(
@@ -85,14 +119,151 @@ def with_sort_warning(warnings: list[Any], warning: str | None) -> list[Any]:
     return kept
 
 
+def public_continuation(continuation: Mapping[str, Any]) -> dict[str, Any]:
+    """The provider page position a client sees, without the received identities."""
+    return {
+        key: continuation[key]
+        for key in ("page", "max_pages", "page_size", "records", "total", "has_more")
+        if key in continuation
+    }
+
+
+class _StoredRowRef(NamedTuple):
+    group: str
+    year: int | float | None
+    start: int
+    end: int
+    size: int
+    deferred: DeferredRecord | None
+
+
+_EXPORT_BATCH_ROWS = 200
+
+
+class _LazyMcpExportRows:
+    """Sized, re-iterable row stream decoding MCP display_buffer in batches."""
+
+    def __init__(
+        self,
+        stored: _StoredRows,
+        indices: range | tuple[int, ...],
+        *,
+        copy_rows: bool,
+        defer_records: bool,
+    ) -> None:
+        self._stored = stored
+        self._indices = indices
+        self._copy_rows = copy_rows
+        self._defer_records = defer_records
+
+    def __len__(self) -> int:
+        return len(self._indices)
+
+    def __iter__(self) -> Iterator[dict[str, Any]]:
+        indices = self._indices
+        if not indices:
+            return
+        buf = self._stored.display_buffer
+        refs = self._stored.refs
+        has_deferred = self._stored.has_deferred
+        copy_rows = self._copy_rows
+        defer_records = self._defer_records
+        for start in range(0, len(indices), _EXPORT_BATCH_ROWS):
+            batch_indices = indices[start : start + _EXPORT_BATCH_ROWS]
+            payload = (
+                b"["
+                + b",".join(buf[refs[i].start : refs[i].end] for i in batch_indices)
+                + b"]"
+            )
+            decoded = json.loads(payload)
+            if has_deferred:
+                for i, row in zip(batch_indices, decoded, strict=True):
+                    restored = restore_row_evidence(row, deep_copy=copy_rows)
+                    rec = refs[i].deferred
+                    if rec is not None:
+                        yield {
+                            **restored,
+                            "record": rec if defer_records else rec.materialize(),
+                        }
+                    else:
+                        yield restored
+            else:
+                for row in decoded:
+                    yield restore_row_evidence(row, deep_copy=copy_rows)
+
+
+class _BufferRowView(Sequence[dict[str, Any]]):
+    """Read-only sequence decoding rows on demand from compact UTF-8 bytes."""
+
+    def __init__(
+        self,
+        display_buffer: bytes,
+        refs: tuple[_StoredRowRef, ...],
+        order: tuple[int, ...],
+    ) -> None:
+        self._display_buffer = display_buffer
+        self._refs = refs
+        self._order = order
+
+    def __len__(self) -> int:
+        return len(self._order)
+
+    @overload
+    def __getitem__(self, index: int) -> dict[str, Any]: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> list[dict[str, Any]]: ...
+
+    def __getitem__(self, index: int | slice) -> dict[str, Any] | list[dict[str, Any]]:
+        if isinstance(index, slice):
+            indices = self._order[index]
+            if not indices:
+                return []
+            buf = self._display_buffer
+            refs = self._refs
+            payload = (
+                b"["
+                + b",".join(buf[refs[i].start : refs[i].end] for i in indices)
+                + b"]"
+            )
+            return list(json.loads(payload))
+        ref = self._refs[self._order[index]]
+        row: dict[str, Any] = json.loads(self._display_buffer[ref.start : ref.end])
+        return row
+
+
+def _sort_group_indices(
+    refs: tuple[_StoredRowRef, ...], group: str, order: str
+) -> list[int]:
+    indices = [idx for idx, ref in enumerate(refs) if ref.group == group]
+    if order == "source":
+        return indices
+    direction = -1 if order == "era-desc" else 1
+
+    def key(item: tuple[int, int]) -> tuple[int, float, int]:
+        pos, idx = item
+        year = refs[idx].year
+        if year is None:
+            return 1, 0.0, pos
+        return 0, direction * year, pos
+
+    return [idx for _, idx in sorted(enumerate(indices), key=key)]
+
+
 @dataclass(frozen=True, eq=False)
 class _StoredRows:
-    """Projected source rows. Only page and export copies may be edited."""
+    """Compact UTF-8 projected source rows shared across sort orders."""
 
-    rows: tuple[dict[str, Any], ...]
-    sizes: tuple[int, ...]
+    display_buffer: bytes
+    refs: tuple[_StoredRowRef, ...]
     bytes: int
-    deferred: tuple[DeferredRecord | None, ...] | None = None
+    likely_count: int
+    less_count: int
+    coverage: dict[str, Any]
+    has_deferred: bool
+    # The hash each local text with a canonical record had when it was searched.
+    # Positions are read back only from a text that still has this hash.
+    text_hashes: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -105,18 +276,36 @@ class _Session:
     mode: str
     query: dict[str, Any]
     source: dict[str, Any]
-    rows: tuple[dict[str, Any], ...]
     stored: _StoredRows
-    row_sizes: tuple[int, ...]
+    order: tuple[int, ...]
     wire_sizes: list[int | None]
     counts: dict[str, int] | None
     page_size: int
     bytes: int
-    deferred: tuple[DeferredRecord | None, ...] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
     warnings: list[Any] = field(default_factory=list)
     cursors: dict[str, int] = field(default_factory=dict)
     cursor_at: dict[int, str] = field(default_factory=dict)
+    # The provider page cursor with the identities already received, which stay
+    # here: extra["continuation"] is the part a client sees.
+    continuation: dict[str, Any] | None = None
+    continued_as: str = ""
+
+    @property
+    def rows(self) -> _BufferRowView:
+        return _BufferRowView(self.stored.display_buffer, self.stored.refs, self.order)
+
+    @property
+    def row_sizes(self) -> tuple[int, ...]:
+        refs = self.stored.refs
+        return tuple(refs[i].size for i in self.order)
+
+    @property
+    def deferred(self) -> tuple[DeferredRecord | None, ...] | None:
+        if not self.stored.has_deferred:
+            return None
+        refs = self.stored.refs
+        return tuple(refs[i].deferred for i in self.order)
 
 
 @dataclass
@@ -231,19 +420,31 @@ class SnapshotStore:
         shared: _StoredRows | None = None,
         matcher_scope: str = "",
         batch: SnapshotBatch | None = None,
+        owned_rows: bool = False,
+        library: Library | None = None,
     ) -> dict[str, Any]:
         """Publish new results or another order of this host's projected rows."""
         if not isinstance(answer, dict):
             return {"error": "source_failed"}
         if "error" in answer:
             return {"error": str(answer["error"])}
-        likely, less = self._validated_groups(answer)
-        if likely is None or less is None:
-            return {"error": "source_failed"}
+        if shared is None:
+            likely, less = self._validated_groups(answer)
+            if likely is None or less is None:
+                return {"error": "source_failed"}
+            likely_count = len(likely)
+            less_count = len(less)
+            coverage = date_coverage(likely, less)
+        else:
+            likely = []
+            less = []
+            likely_count = shared.likely_count
+            less_count = shared.less_count
+            coverage = shared.coverage
         counts: dict[str, int] | None = {
-            "likely": len(likely),
-            "less": len(less),
-            "total": len(likely) + len(less),
+            "likely": likely_count,
+            "less": less_count,
+            "total": likely_count + less_count,
         }
         source = source_metadata(source_id, answer)
         extra = {
@@ -251,11 +452,17 @@ class SnapshotStore:
             for key in ("external_search_url", "server_sort")
             if key in answer
         }
+        continuation = answer.get("continuation")
+        if not isinstance(continuation, dict):
+            continuation = None
+        else:
+            continuation = copy.deepcopy(continuation)
+            extra["continuation"] = public_continuation(continuation)
         scope = sort_scope(
             request_query.get("sort", "source"),
             local=source_id in LOCAL_SOURCE_IDS,
-            received=len(likely) + len(less),
-            coverage=date_coverage(likely, less),
+            received=likely_count + less_count,
+            coverage=coverage,
             server_sort=answer.get("server_sort"),
             received_opt_in=request_query.get("sort_received") is True,
         )
@@ -278,6 +485,7 @@ class SnapshotStore:
             + json_size(warnings)
             + json_size({"mode": mode, "query": request_query, "counts": counts})
             + json_size(extra)
+            + (json_size(continuation) if continuation is not None else 0)
             + _SESSION_OVERHEAD
         )
         external_bytes = self._external_retained()
@@ -294,10 +502,12 @@ class SnapshotStore:
             return self._storage_limit(retained + external_bytes)
         # Cursor offsets belong to each view even when row payloads are shared.
         if shared is None:
-            rows: list[dict[str, Any]] = []
-            size_list: list[int] = []
-            deferred_list: list[DeferredRecord | None] = []
+            parts: list[bytes] = []
+            refs_list: list[_StoredRowRef] = []
+            offset = 0
+            total_row_bytes = 0
             has_deferred = False
+            text_hashes: dict[str, str] = {}
             allows_records = policy is None or policy.allows(source_id)
             measure = snapshot_strings()
             for group, group_rows in (("likely", likely), ("less", less)):
@@ -305,66 +515,98 @@ class SnapshotStore:
                     raw_record = row.get("record")
                     if allows_records and isinstance(raw_record, DEFERRED_RECORD_TYPES):
                         has_deferred = True
-                        display_row = {
-                            key: value for key, value in row.items() if key != "record"
-                        }
-                        tagged = annotate_row(
-                            display_row, group, matcher_scope=raw_record.evidence_scope
-                        )
+                        if owned_rows:
+                            tagged = shallow_compact_row(
+                                row,
+                                group,
+                                matcher_scope=raw_record.evidence_scope,
+                                omit_record=True,
+                            )
+                        else:
+                            display_row = {
+                                key: copy_json_value(value)
+                                for key, value in row.items()
+                                if key != "record"
+                            }
+                            tagged = shallow_compact_row(
+                                display_row,
+                                group,
+                                matcher_scope=raw_record.evidence_scope,
+                            )
                         tagged["group"] = group
+                        encoded = _JSON_ENCODER.encode(tagged).encode("utf-8")
                         row_size = (
-                            json_size(tagged)
+                            len(encoded)
+                            + _omitted_prose_bytes(tagged, group)
                             + 10
                             + raw_record.serialized_bytes(measure)
                         )
                         deferred_entry: DeferredRecord | None = raw_record
+                        if library is not None:
+                            text_id = row.get("text_id")
+                            if text_id and text_id not in text_hashes:
+                                text = library.texts_by_id.get(text_id)
+                                if text is not None:
+                                    text_hashes[text_id] = text.local.sha256
                     else:
-                        if policy is not None:
-                            tagged = policy.search_row(
+                        if policy is not None and not policy.allows(source_id):
+                            projected = policy.search_row(
                                 row, source_id, group, matcher_scope=matcher_scope
                             )
+                            tagged = shallow_compact_row(projected, group)
+                        elif owned_rows:
+                            tagged = shallow_compact_row(
+                                row, group, matcher_scope=matcher_scope
+                            )
                         else:
-                            tagged = annotate_row(row, group)
+                            copied = copy_json_value(row)
+                            tagged = shallow_compact_row(
+                                copied, group, matcher_scope=matcher_scope
+                            )
                         tagged["group"] = group
-                        row_size = json_size(tagged)
+                        encoded = _JSON_ENCODER.encode(tagged).encode("utf-8")
+                        row_size = len(encoded) + _omitted_prose_bytes(tagged, group)
                         deferred_entry = None
                     retained += row_size + _CURSOR_RETENTION
                     if retained + external_bytes > self.max_retained_bytes:
                         checkpoint()
                         return self._storage_limit(retained + external_bytes)
-                    rows.append(tagged)
-                    size_list.append(row_size)
-                    deferred_list.append(deferred_entry)
+                    parts.append(encoded)
+                    end = offset + len(encoded)
+                    refs_list.append(
+                        _StoredRowRef(
+                            group,
+                            era_year(tagged),
+                            offset,
+                            end,
+                            row_size,
+                            deferred_entry,
+                        )
+                    )
+                    offset = end
+                    total_row_bytes += row_size
+            hash_bytes = json_size(text_hashes) if text_hashes else 0
+            retained += hash_bytes
+            if retained + external_bytes > self.max_retained_bytes:
+                checkpoint()
+                return self._storage_limit(retained + external_bytes)
             shared = _StoredRows(
-                tuple(rows),
-                tuple(size_list),
-                sum(size_list),
-                tuple(deferred_list) if has_deferred else None,
+                b"".join(parts),
+                tuple(refs_list),
+                total_row_bytes + hash_bytes,
+                likely_count,
+                less_count,
+                coverage,
+                has_deferred,
+                text_hashes,
             )
         else:
-            retained += shared.bytes + len(shared.rows) * _CURSOR_RETENTION
-        size_by_identity = {
-            id(row): size for row, size in zip(shared.rows, shared.sizes, strict=True)
-        }
-        session_rows = tuple(
-            row
-            for group in ("likely", "less")
-            for row in sorted_rows(
-                [row for row in shared.rows if row["group"] == group],
-                scope["applied"],
-            )
+            retained += shared.bytes + len(shared.refs) * _CURSOR_RETENTION
+        order = tuple(
+            _sort_group_indices(shared.refs, "likely", scope["applied"])
+            + _sort_group_indices(shared.refs, "less", scope["applied"])
         )
-        sizes = tuple(size_by_identity[id(row)] for row in session_rows)
-        session_deferred: tuple[DeferredRecord | None, ...] | None = None
-        if shared.deferred is not None:
-            deferred_by_identity = {
-                id(row): rec
-                for row, rec in zip(shared.rows, shared.deferred, strict=True)
-            }
-            session_deferred = tuple(
-                deferred_by_identity[id(row)] for row in session_rows
-            )
-        wire_sizes: list[int | None] = [None] * len(session_rows)
+        wire_sizes: list[int | None] = [None] * len(order)
         checkpoint()
         search_id = "search_" + secrets.token_urlsafe(18)
         now = self._clock()
@@ -375,16 +617,15 @@ class SnapshotStore:
             mode=mode,
             query=dict(request_query),
             source=source,
-            rows=session_rows,
             stored=shared,
-            row_sizes=sizes,
+            order=order,
             wire_sizes=wire_sizes,
             counts=counts,
             page_size=page_size,
             bytes=retained,
-            deferred=session_deferred,
             extra=extra,
             warnings=warnings,
+            continuation=continuation,
         )
         # This session is private until insertion. Build and validate the page
         # before taking the lock, since a too-large response must not evict rows.
@@ -483,6 +724,80 @@ class SnapshotStore:
                 session.last_access = self._clock()
             return session
 
+    def continuation(self, search_id: str) -> dict[str, Any]:
+        """What the next provider page of one search needs, without its rows."""
+        session = self._capture_session(search_id)
+        if session is None:
+            return {"error": "search_not_found"}
+        with self._lock:
+            continued_as = session.continued_as
+            if continued_as not in self._sessions:
+                continued_as = ""
+        return {
+            "source_id": session.query.get("source_id", session.source["name"]),
+            "mode": session.mode,
+            "query": copy_json_value(session.query),
+            "continuation": copy.deepcopy(session.continuation),
+            "continued_as": continued_as,
+        }
+
+    def mark_continued(self, search_id: str, continued_as: str) -> None:
+        with self._lock:
+            session = self._sessions.get(search_id)
+            if session is not None:
+                session.continued_as = continued_as
+
+    def end_continuation(self, search_id: str) -> None:
+        """Stop offering further pages after the provider repeated one."""
+        with self._lock:
+            session = self._sessions.get(search_id)
+            if session is not None and session.continuation is not None:
+                ended = {**session.continuation, "has_more": False}
+                session.continuation = ended
+                session.extra = {
+                    **session.extra,
+                    "continuation": public_continuation(ended),
+                }
+
+    def select_row(self, search_id: str, row_id: str) -> dict[str, Any]:
+        """One stored row with its canonical range, without paging to it.
+
+        A row ID that occurs twice is refused: the first match could be another
+        passage than the one the client chose.
+        """
+        session = self._capture_session(search_id)
+        if session is None:
+            return {"error": "search_not_found"}
+        buffer = session.stored.display_buffer
+        encoded_id = _JSON_ENCODER.encode(row_id).encode("utf-8")
+        found: tuple[dict[str, Any], _StoredRowRef] | None = None
+        for ref in session.stored.refs:
+            if buffer.find(encoded_id, ref.start, ref.end) < 0:
+                continue
+            row = json.loads(buffer[ref.start : ref.end])
+            if row.get("id", row.get("result_id")) != row_id:
+                continue
+            if found is not None:
+                return {"error": "row_not_unique"}
+            found = row, ref
+        if found is None:
+            return {"error": "row_not_found"}
+        row, ref = found
+        record = (
+            ref.deferred.context_record()
+            if ref.deferred is not None
+            else row.get("record")
+        )
+        text_id = record.get("text_id") if isinstance(record, dict) else None
+        return {
+            "source_id": session.query.get("source_id", session.source["name"]),
+            "row": row,
+            "record": record,
+            "text_sha256": session.stored.text_hashes.get(text_id)
+            if isinstance(text_id, str)
+            else None,
+        }
+
     def snapshot(
         self,
         search_id: str,
@@ -490,25 +805,48 @@ class SnapshotStore:
         source_order: bool,
         copy_rows: bool,
         defer_records: bool = False,
+        lazy_rows: bool = False,
     ) -> dict[str, Any]:
         session = self._capture_session(search_id)
         if session is None:
             return {"error": "search_not_found"}
-        # Retirement removes the registry entry, not the captured immutable rows.
-        raw_rows = session.stored.rows if source_order else session.rows
-        deferred = session.stored.deferred if source_order else session.deferred
-        if deferred is not None:
-            materialized_rows: Any = [
-                {
-                    **(copy_json_value(row) if copy_rows else row),
-                    "record": rec if defer_records else rec.materialize(),
-                }
-                if rec is not None
-                else (copy_json_value(row) if copy_rows else row)
-                for row, rec in zip(raw_rows, deferred, strict=True)
-            ]
+        # Retirement removes the registry entry, not the captured immutable bytes.
+        refs = session.stored.refs
+        indices: range | tuple[int, ...] = (
+            range(len(refs)) if source_order else session.order
+        )
+        materialized_rows: Any
+        if lazy_rows:
+            materialized_rows = _LazyMcpExportRows(
+                session.stored,
+                indices,
+                copy_rows=copy_rows,
+                defer_records=defer_records,
+            )
+        elif not indices:
+            materialized_rows = [] if session.stored.has_deferred else ()
         else:
-            materialized_rows = copy_json_value(raw_rows) if copy_rows else raw_rows
+            buf = session.stored.display_buffer
+            payload = (
+                b"["
+                + b",".join(buf[refs[i].start : refs[i].end] for i in indices)
+                + b"]"
+            )
+            decoded = json.loads(payload)
+            if session.stored.has_deferred:
+                materialized_rows = [
+                    {
+                        **restore_row_evidence(row, deep_copy=copy_rows),
+                        "record": rec if defer_records else rec.materialize(),
+                    }
+                    if (rec := refs[i].deferred) is not None
+                    else restore_row_evidence(row, deep_copy=copy_rows)
+                    for i, row in zip(indices, decoded, strict=True)
+                ]
+            else:
+                materialized_rows = tuple(
+                    restore_row_evidence(row, deep_copy=copy_rows) for row in decoded
+                )
         return {
             "search_id": search_id,
             "mode": session.mode,
@@ -538,14 +876,13 @@ class SnapshotStore:
         session = self._capture_session(search_id)
         if session is None:
             return {"error": "search_not_found"}
-        # The startup disclosure policy is fixed. Sharing its projected rows
+        # The startup disclosure policy is fixed. Sharing its compact buffer
         # preserves evidence labels even when the canonical record was withheld.
         answer = {
             **session.extra,
             "source": session.source,
             "warnings": session.warnings,
-            "likely": [row for row in session.stored.rows if row["group"] == "likely"],
-            "less": [row for row in session.stored.rows if row["group"] == "less"],
+            "continuation": session.continuation,
         }
         query = {**session.query, "sort": sort, "sort_received": sort_received}
         return self.publish(
@@ -605,7 +942,7 @@ class SnapshotStore:
         # A dummy cursor reserves its maximum serialized size. The real token is
         # shorter, so a page accepted against this envelope cannot exceed the
         # advertised budget once the actual next_cursor is written.
-        more = index < len(session.rows)
+        more = index < len(session.order)
         next_cursor = f"{session.search_id}:{_CURSOR_RESERVE}" if more else None
         return {
             **copy_json_value(session.extra),
@@ -634,10 +971,12 @@ class SnapshotStore:
         current_wire = wire_size(base)
         if current_wire > self.response_byte_budget:
             return self._response_limit(base)
-        while index < len(session.rows) and (
-            len(rows) + len(omitted) < session.page_size
-        ):
-            row_size = session.row_sizes[index]
+        refs = session.stored.refs
+        order = session.order
+        buf = session.stored.display_buffer
+        while index < len(order) and (len(rows) + len(omitted) < session.page_size):
+            ref = refs[order[index]]
+            row_size = ref.size
             if row_size > self.response_byte_budget:
                 entry = {
                     "result_index": index,
@@ -665,11 +1004,15 @@ class SnapshotStore:
                 if rows or omitted:
                     break
                 return self._response_limit(payload)
-            deferred = session.deferred[index] if session.deferred is not None else None
-            if deferred is not None:
-                row = {**session.rows[index], "record": deferred.materialize()}
-            else:
-                row = session.rows[index]
+            # Each page gets its own detached row dict decoded from immutable
+            # UTF-8 bytes with default prose restored. The MCP page tools
+            # project rows in place (server.create_server ``present_page``);
+            # reusing stored dicts would let one response redact evidence.
+            row = restore_row_evidence(
+                json.loads(buf[ref.start : ref.end]), deep_copy=True
+            )
+            if ref.deferred is not None:
+                row["record"] = ref.deferred.materialize()
             row_wire = session.wire_sizes[index]
             if row_wire is None:
                 row_wire = wire_fragment_size(row)
@@ -710,16 +1053,16 @@ class SnapshotStore:
                 index += 1
                 continue
             return self._response_limit(payload)
-        next_cursor = (
-            self._cursor(session, index) if index < len(session.rows) else None
-        )
-        # Each page gets its own row copies. The MCP page tools project them in
-        # place (server.create_server ``present_page``); returning the snapshot's
-        # own rows would let one response redact the stored evidence.
-        answer = self._page_payload(
-            session, [copy_json_value(row) for row in rows], omitted, index
-        )
-        answer["next_cursor"] = next_cursor
-        if wire_size(answer) > self.response_byte_budget:
-            return self._response_limit(answer)
-        return answer
+        next_cursor = self._cursor(session, index) if index < len(order) else None
+        base["rows"] = rows
+        base["omitted"] = omitted
+        base["returned"] = len(rows)
+        base["next_cursor"] = next_cursor
+        max_cursor_len = len(session.search_id) + 1 + len(_CURSOR_RESERVE)
+        if (
+            next_cursor is not None
+            and len(next_cursor) > max_cursor_len
+            and wire_size(base) > self.response_byte_budget
+        ):
+            return self._response_limit(base)
+        return base

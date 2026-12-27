@@ -52,6 +52,7 @@ from cpe.local.releases import (
 PREFIX = "word:"
 FOLDER = "word"
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 _DOCUMENT = "word/document.xml"
 # A Word file packs the document with images; only the document member is read,
 # so the file itself may be larger than one release member.
@@ -187,7 +188,9 @@ def _paragraph_text(paragraph: Any, counts: Counter[str]) -> str:
     """Visible text of one body paragraph; tabs and breaks are spaces.
 
     Text boxes, footnotes and drawings are not body text: they are counted and
-    left out, so a text box inside a paragraph never duplicates its text.
+    left out, so a text box inside a paragraph never duplicates its text. A
+    phonetic guide (ruby) annotates its base text: read as body text, its Hangul
+    would pass for hanto and add a pause that the document does not have.
     """
     parts: list[str] = []
 
@@ -206,6 +209,11 @@ def _paragraph_text(paragraph: Any, counts: Counter[str]) -> str:
                 counts["note_references"] += 1
             elif tag == _W + "sym":
                 counts["symbols"] += 1
+            elif tag == _W + "rt":
+                counts["phonetic_guides"] += 1
+            elif tag == _MC + "AlternateContent":
+                # Every branch holds the same content for a different reader.
+                walk(child[:1])
             elif tag == _W + "p":
                 continue
             else:

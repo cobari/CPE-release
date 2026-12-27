@@ -17,8 +17,20 @@ _LOCK = threading.Lock()
 _PROCESS: BaseProcess | None = None
 _CONNECTION: Any = None
 TIMEOUT = 2.0
+# Booting Python and importing this module takes seconds on a loaded machine and
+# says nothing about the pattern, so TIMEOUT counts only after the worker's _READY.
+START_TIMEOUT = 30.0
+_READY = "ready"
 _BATCH_MAX_ITEMS = 256
 _BATCH_MAX_CHARS = 65_536
+
+
+class WorkerStartError(OSError):
+    """The worker process never became ready; no pattern has been evaluated.
+
+    Callers that turn a regex failure into a query error must let this through:
+    simplifying the regular expression cannot help.
+    """
 
 
 def _match_spans(pattern: re.Pattern[str], text: str) -> list[tuple[int, int]]:
@@ -29,19 +41,34 @@ def _match_spans(pattern: re.Pattern[str], text: str) -> list[tuple[int, int]]:
 
 def _serve(connection: Any) -> None:
     try:
+        try:
+            connection.send(_READY)
+        except OSError:
+            return
         while True:
             try:
                 request = connection.recv()
-                if len(request) == 3 and request[0] == "batch":
-                    _, pattern, texts = request
+                if len(request) in (3, 4) and request[0] == "batch":
+                    _, pattern, texts = request[:3]
+                    flush_interval = request[3] if len(request) == 4 else 0.02
+                    pending: list[list[tuple[int, int]]] = []
+                    last_flush = time.monotonic()
+                    failed = False
                     for item in texts:
                         try:
                             item_result = _match_spans(pattern, item)
                         except (re.error, RecursionError) as error:
+                            pending.clear()
+                            failed = True
                             connection.send((False, str(error)))
                             break
-                        else:
-                            connection.send((True, item_result))
+                        pending.append(item_result)
+                        if time.monotonic() - last_flush >= flush_interval:
+                            connection.send((True, pending))
+                            pending = []
+                            last_flush = time.monotonic()
+                    if not failed and pending:
+                        connection.send((True, pending))
                     continue
                 try:
                     pattern, text = request
@@ -81,7 +108,38 @@ def _stop() -> None:
             _PROCESS = None
 
 
-def _ensure_worker() -> Any:
+def _is_ready(connection: Any, wait: float) -> bool:
+    try:
+        if not connection.poll(wait):
+            return False
+        message = connection.recv()
+    except (EOFError, OSError) as error:
+        raise WorkerStartError(
+            "the regular expression worker exited at startup"
+        ) from error
+    if message != _READY:
+        raise WorkerStartError("the regular expression worker sent no ready message")
+    return True
+
+
+def _wait_until_ready(
+    process: BaseProcess, connection: Any, checkpoint: Checkpoint
+) -> None:
+    deadline = time.monotonic() + START_TIMEOUT
+    while not _is_ready(connection, 0.05):
+        if checkpoint:
+            checkpoint()
+        # On Windows a child that dies before unpickling its end of the pipe
+        # never closes it, so the pipe alone would look like a slow start.
+        if not process.is_alive():
+            raise WorkerStartError("the regular expression worker exited at startup")
+        if time.monotonic() >= deadline:
+            raise WorkerStartError(
+                "the regular expression worker did not start in time"
+            )
+
+
+def _ensure_worker(checkpoint: Checkpoint = None) -> Any:
     global _PROCESS, _CONNECTION
     if _PROCESS is not None and not _PROCESS.is_alive():
         _stop()
@@ -91,13 +149,22 @@ def _ensure_worker() -> Any:
         process = context.Process(target=_serve, args=(child,), daemon=True)
         try:
             process.start()
-        except BaseException:
+        except BaseException as error:
             parent.close()
+            if isinstance(error, OSError):
+                raise WorkerStartError(
+                    f"the regular expression worker did not start: {error}"
+                ) from error
             raise
         finally:
             child.close()
         _CONNECTION = parent
         _PROCESS = process
+        try:
+            _wait_until_ready(process, parent, checkpoint)
+        except BaseException:
+            _stop()
+            raise
     return _CONNECTION
 
 
@@ -113,7 +180,7 @@ def spans(
         checkpoint()
     with _LOCK:
         try:
-            connection = _ensure_worker()
+            connection = _ensure_worker(checkpoint)
             connection.send((pattern, text))
             deadline = time.monotonic() + timeout
             while True:
@@ -166,9 +233,11 @@ def spans_batch(
             checkpoint()
         with _LOCK:
             try:
-                connection = _ensure_worker()
-                connection.send(("batch", pattern, chunk))
-                for _ in range(len(chunk)):
+                connection = _ensure_worker(checkpoint)
+                flush_interval = min(0.02, timeout / 10)
+                connection.send(("batch", pattern, chunk, flush_interval))
+                received = 0
+                while received < len(chunk):
                     if checkpoint:
                         checkpoint()
                     deadline = time.monotonic() + timeout
@@ -182,10 +251,18 @@ def spans_batch(
                             break
                         if checkpoint:
                             checkpoint()
-                    ok, item_result = connection.recv()
+                    ok, payload = connection.recv()
                     if not ok:
-                        raise ValueError(str(item_result))
-                    results.append(list(item_result))
+                        raise ValueError(str(payload))
+                    if (
+                        not isinstance(payload, list)
+                        or not payload
+                        or received + len(payload) > len(chunk)
+                    ):
+                        raise RuntimeError("regex worker protocol error")
+                    for item_result in payload:
+                        results.append(list(item_result))
+                    received += len(payload)
             except BaseException:
                 _stop()
                 raise

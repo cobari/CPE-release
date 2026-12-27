@@ -7,7 +7,6 @@ retains bibliographic headings only. See docs/research/cand-search-window.md.
 from __future__ import annotations
 
 import re
-import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
@@ -19,6 +18,7 @@ from cpe.http import (
     RateLimitedSearchClient,
     has_unsafe_query_chars,
 )
+from cpe.http import Transport as Transport
 from cpe.http import open_url as open_url
 
 BASE = "https://tool.hankeidou.jp/"
@@ -38,7 +38,6 @@ EDITIONS = {
     "山陽詩鈔": "sanyoshisho-fulltext/",
     "杜少陵詩集": "toshouryoushishu-fulltext/",
 }
-Transport = Callable[[urllib.request.Request, float], bytes]
 
 
 class CandError(RuntimeError):
@@ -172,25 +171,6 @@ class CandClient(RateLimitedSearchClient):
     _max_redirects = 0
     _redirect_handler = _NoRedirect
     _supports_opener = True
-
-    def __init__(
-        self,
-        transport: Transport | None = None,
-        *,
-        min_interval: float = 1.0,
-        max_calls: int = 30,
-        timeout: float = 30.0,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self._init_session(
-            transport,
-            min_interval=min_interval,
-            max_calls=max_calls,
-            timeout=timeout,
-            clock=clock,
-            sleep=sleep,
-        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None

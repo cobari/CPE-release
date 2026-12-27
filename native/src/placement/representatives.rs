@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
 use super::Stop;
+use crate::bmp::BmpSet;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -21,41 +22,52 @@ enum Rule {
 
 #[derive(Default)]
 struct Literals {
-    singles: Vec<char>,
+    singles: Option<BmpSet>,
+    longer_edges: Option<BmpSet>,
     longer: HashMap<char, Vec<Vec<char>>>,
 }
 
 impl Literals {
     fn new(items: Vec<String>, prefix: bool) -> PyResult<Self> {
-        let mut matches = Self::default();
+        let mut single_chars = Vec::new();
+        let mut edge_chars = Vec::new();
+        let mut longer: HashMap<char, Vec<Vec<char>>> = HashMap::new();
         for item in items {
             let literal: Vec<_> = item.chars().collect();
             match literal.as_slice() {
                 [] => return Err(PyValueError::new_err("empty heuristic literal")),
-                [c] => matches.singles.push(*c),
+                [c] => single_chars.push(*c),
                 [first, .., last] => {
                     let key = if prefix { *first } else { *last };
-                    matches.longer.entry(key).or_default().push(literal);
+                    edge_chars.push(key);
+                    longer.entry(key).or_default().push(literal);
                 }
             }
         }
-        matches.singles.sort_unstable();
-        Ok(matches)
+        Ok(Self {
+            singles: (!single_chars.is_empty()).then(|| BmpSet::from_chars(single_chars)),
+            longer_edges: (!edge_chars.is_empty()).then(|| BmpSet::from_chars(edge_chars)),
+            longer,
+        })
     }
 
     fn matches(&self, text: &[char], prefix: bool) -> bool {
         let edge = if prefix { text.first() } else { text.last() };
         let Some(c) = edge else { return false };
-        self.singles.binary_search(c).is_ok()
-            || self.longer.get(c).is_some_and(|alternatives| {
-                alternatives.iter().any(|s| {
-                    if prefix {
-                        text.starts_with(s)
-                    } else {
-                        text.ends_with(s)
-                    }
-                })
-            })
+        self.singles.as_ref().is_some_and(|set| set.contains(*c))
+            || (self
+                .longer_edges
+                .as_ref()
+                .is_some_and(|set| set.contains(*c))
+                && self.longer.get(c).is_some_and(|alternatives| {
+                    alternatives.iter().any(|s| {
+                        if prefix {
+                            text.starts_with(s)
+                        } else {
+                            text.ends_with(s)
+                        }
+                    })
+                }))
     }
 }
 
@@ -90,7 +102,7 @@ impl Rules {
     pub(super) fn select(
         &self,
         text: &[char],
-        clauses: &[char],
+        clauses: Option<&BmpSet>,
         base: usize,
         b: usize,
         ends: RangeInclusive<usize>,
@@ -101,7 +113,7 @@ impl Rules {
             return Ok(Vec::new());
         }
         let proposes = |rule: &Rule, e: usize| match rule {
-            Rule::Clause => e < text.len() && clauses.binary_search(&text[e]).is_ok(),
+            Rule::Clause => e < text.len() && clauses.is_some_and(|set| set.contains(text[e])),
             Rule::Connective => self.connectives.matches(&text[e..], true),
             Rule::Particle => self.particles.matches(&text[b..e], false),
             Rule::Segment => e == text.len(),
@@ -175,7 +187,7 @@ mod tests {
         .unwrap();
         let text: Vec<_> = "甲乙甲乙甲".chars().collect();
         assert_eq!(
-            rules.select(&text, &[], 40, 0, 1..=5, || Ok(())).unwrap(),
+            rules.select(&text, None, 40, 0, 1..=5, || Ok(())).unwrap(),
             [(41, 1, 0b0110), (43, 2, 0b0110), (45, 0, 0b1011)]
         );
     }
@@ -190,8 +202,34 @@ mod tests {
         .unwrap();
         let text: Vec<_> = "甲乙丙丁".chars().collect();
         assert_eq!(
-            rules.select(&text, &[], 0, 1, 2..=2, || Ok(())).unwrap(),
+            rules.select(&text, None, 0, 1, 2..=2, || Ok(())).unwrap(),
             [(2, 1, 0b110)]
+        );
+    }
+
+    #[test]
+    fn bmp_set_handles_bmp_and_astral_characters() {
+        let clauses = BmpSet::from_chars(['，', '。', '\u{20000}']);
+        assert!(clauses.contains('，'));
+        assert!(clauses.contains('。'));
+        assert!(clauses.contains('\u{20000}'));
+        assert!(!clauses.contains('甲'));
+        assert!(!clauses.contains('\u{20001}'));
+
+        let rules = Rules::new((
+            vec!["clause_boundary".into(), "final_particle".into()],
+            vec![],
+            vec!["\u{20000}".into()],
+        ))
+        .unwrap();
+        let text: Vec<_> = "甲\u{20000}，\u{20000}乙".chars().collect();
+        // Limit is 3: pass 1 selects e=1 (clause '\u{20000}') and e=2 (particle '\u{20000}' + clause '，');
+        // pass 2 selects e=3 (clause '\u{20000}').
+        assert_eq!(
+            rules
+                .select(&text, Some(&clauses), 10, 0, 1..=4, || Ok(()))
+                .unwrap(),
+            [(11, 0, 0b001), (12, 1, 0b011), (13, 0, 0b001)]
         );
     }
 }

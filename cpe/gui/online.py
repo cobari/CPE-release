@@ -7,31 +7,33 @@ connected one at a time"). Errors are codes; the page words them from its catalo
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from typing import Any
+import copy
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
 
-from cpe.aks import archive as aks_archive
 from cpe.cancellation import Checkpoint
 from cpe.cbeta import adapter as cbeta
 from cpe.cyberseodang import adapter as cyberseodang
 from cpe.docusky import adapter as docusky
 from cpe.export import csv_out
+from cpe.export.deferred import DEFERRED_RECORD_TYPES
 from cpe.gui.search_support import (
-    recorded_year,
     reference_row,
     run_single_term_search,
     single_term,
     single_term_response,
+    undecoded,
 )
 from cpe.gui.service import (
     Library,
+    Text,
     search_pair,
     search_words,
     snippet_edges,
     text_from,
 )
 from cpe.gui.sort_scope import server_sort_metadata
-from cpe.historydb import search as historydb_search
 from cpe.ith import search as ith_search
 from cpe.itkc import adapter
 from cpe.itkc.client import ApiError, CallCapReached, ITKCClient, LocalStorageError
@@ -67,10 +69,12 @@ from cpe.vietdien import adapter as vietdien
 # can neither save nor show.
 SOURCE_OPTION_KEYS = (
     "historydb_site",
-    "historydb_item",
     "nahf_item",
     "ships_database",
     "kyudb_collection",
+    "sinoryukyu_collection",
+    "ryuoki_collection",
+    "sinicacorp_collection",
 )
 SOURCE_OPTION_MAX_LENGTH = 64
 
@@ -180,6 +184,79 @@ def itkc_plan(request: dict[str, Any]) -> tuple[dict[str, str] | None, str | Non
     return None, "bad_request"
 
 
+@dataclass(frozen=True, slots=True)
+class _OnlineQuery:
+    mode: Literal["pair", "words"]
+    first: str
+    second: str
+    query: str
+    words: list[str]
+    tree: Node | None = None
+
+
+def _parse_online_query(
+    request: dict[str, Any],
+    *,
+    alternatives_error: str,
+    query_error: str,
+    normalize_tree: Callable[[Node], Node] | None = None,
+) -> tuple[_OnlineQuery | None, str | None]:
+    """Validate a pair/words request where at least one box or word must be sendable."""
+    if request.get("mode") == "pair":
+        first = str(request.get("first", "")).strip()
+        second = str(request.get("second", "")).strip()
+        if not first or not second:
+            return None, "empty"
+        boxes = _sendable(first, second)
+        if not boxes:
+            return None, alternatives_error
+        if not _pair_boxes_valid(first, second):
+            return None, "bad_box"
+        return _OnlineQuery("pair", first, second, "", boxes), None
+    if request.get("mode") == "words":
+        query = str(request.get("query", "")).strip()
+        if not query:
+            return None, "empty"
+        try:
+            raw_tree = parse(query)
+            tree = normalize_tree(raw_tree) if normalize_tree is not None else raw_tree
+        except QueryError:
+            return None, "bad_query"
+        words = mandatory_query_words(raw_tree)
+        if words is None:
+            return None, query_error
+        return _OnlineQuery("words", "", "", query, words, tree), None
+    return None, "bad_request"
+
+
+def _match_fetched_texts(
+    texts: Sequence[Text],
+    *,
+    mode: str,
+    first: str = "",
+    second: str = "",
+    query: str = "",
+    settings: Settings,
+    checkpoint: Checkpoint = None,
+    include_records: bool = False,
+) -> dict[str, Any]:
+    library = Library(texts, settings)
+    if mode == "pair":
+        return search_pair(
+            library,
+            first,
+            second,
+            checkpoint=checkpoint,
+            include_records=include_records,
+        )
+    return search_words(
+        library,
+        query,
+        checkpoint=checkpoint,
+        include_records=include_records,
+    )
+
+
 def search_itkc(
     request: dict[str, Any],
     client: ITKCClient,
@@ -214,31 +291,24 @@ def search_itkc(
         return {"error": "local_log_failed"}
     except InterruptedError:
         raise
-    except (ApiError, OSError):
+    except ApiError as failure:
+        return {"error": failure.code}
+    except OSError:
         return {"error": "source_failed"}
-    library = Library(
+    answer = _match_fetched_texts(
         [
             text_from(local, settings, item.eras.get(local.text_id))
             for item in fetched
             for local in item.texts
         ],
-        settings,
+        mode=plan["mode"],
+        first=plan.get("first", ""),
+        second=plan.get("second", ""),
+        query=plan.get("query", ""),
+        settings=settings,
+        checkpoint=checkpoint,
+        include_records=include_records,
     )
-    if plan["mode"] == "pair":
-        answer = search_pair(
-            library,
-            plan["first"],
-            plan["second"],
-            checkpoint=checkpoint,
-            include_records=include_records,
-        )
-    else:
-        answer = search_words(
-            library,
-            plan["query"],
-            checkpoint=checkpoint,
-            include_records=include_records,
-        )
     answer["source"] = {
         "name": "itkc",
         "collections": [
@@ -281,58 +351,36 @@ def search_ndl(
     *,
     include_records: bool = False,
 ) -> dict[str, Any]:
-    if request.get("mode") == "pair":
-        first = str(request.get("first", "")).strip()
-        second = str(request.get("second", "")).strip()
-        if not first or not second:
-            return {"error": "empty"}
-        boxes = _sendable(first, second)
-        if not boxes:
-            return {"error": "ndl_alternatives"}
-        if not _pair_boxes_valid(first, second):
-            return {"error": "bad_box"}
-        phrase = _ndl_phrase(boxes)
-    elif request.get("mode") == "words":
-        query = str(request.get("query", "")).strip()
-        if not query:
-            return {"error": "empty"}
-        try:
-            tree = parse(query)
-        except QueryError:
-            return {"error": "bad_query"}
-        words = mandatory_query_words(tree)
-        if words is None:
-            return {"error": "ndl_query"}
-        phrase = _ndl_phrase(words)
-    else:
-        return {"error": "bad_request"}
+    parsed, error = _parse_online_query(
+        request,
+        alternatives_error="ndl_alternatives",
+        query_error="ndl_query",
+    )
+    if error is not None:
+        return {"error": error}
+    assert parsed is not None
+    phrase = _ndl_phrase(parsed.words)
     if phrase is None:
         return {"error": "ndl_short"}
     try:
         fetched = ndl.fetch(phrase, client, checkpoint=checkpoint)
     except ndl.NdlCapReached:
         return {"error": "source_cap"}
-    except ndl.NdlError:
-        return {"error": "source_failed"}
-    library = Library(
+    except ndl.NdlError as failure:
+        return {"error": failure.code}
+    answer = _match_fetched_texts(
         [
             text_from(local, settings, fetched.eras.get(local.text_id))
             for local in fetched.texts
         ],
-        settings,
+        mode=parsed.mode,
+        first=parsed.first,
+        second=parsed.second,
+        query=parsed.query,
+        settings=settings,
+        checkpoint=checkpoint,
+        include_records=include_records,
     )
-    if request.get("mode") == "pair":
-        answer = search_pair(
-            library,
-            first,
-            second,
-            checkpoint=checkpoint,
-            include_records=include_records,
-        )
-    else:
-        answer = search_words(
-            library, query, checkpoint=checkpoint, include_records=include_records
-        )
     answer["source"] = {
         "name": "ndl",
         "phrase": phrase,
@@ -355,31 +403,15 @@ def search_cbeta(
     A single character is a valid CBETA query; NEAR between two of them was too slow
     to use, so one phrase is sent and the matcher checks the other element.
     """
-    if request.get("mode") == "pair":
-        first = str(request.get("first", "")).strip()
-        second = str(request.get("second", "")).strip()
-        if not first or not second:
-            return {"error": "empty"}
-        boxes = _sendable(first, second)
-        if not boxes:
-            return {"error": "cbeta_alternatives"}
-        if not _pair_boxes_valid(first, second):
-            return {"error": "bad_box"}
-        phrase = max(boxes, key=len)
-    elif request.get("mode") == "words":
-        query = str(request.get("query", "")).strip()
-        if not query:
-            return {"error": "empty"}
-        try:
-            tree = parse(query)
-        except QueryError:
-            return {"error": "bad_query"}
-        words = mandatory_query_words(tree)
-        if words is None:
-            return {"error": "cbeta_query"}
-        phrase = max(words, key=len)
-    else:
-        return {"error": "bad_request"}
+    parsed, error = _parse_online_query(
+        request,
+        alternatives_error="cbeta_alternatives",
+        query_error="cbeta_query",
+    )
+    if error is not None:
+        return {"error": error}
+    assert parsed is not None
+    phrase = max(parsed.words, key=len)
     raw_sort = request.get("sort", "source")
     if not isinstance(raw_sort, str) or raw_sort not in cbeta.SORT_ORDERS:
         return {"error": "bad_request"}
@@ -390,27 +422,21 @@ def search_cbeta(
             fetched = cbeta.fetch(phrase, client, checkpoint=checkpoint, sort=raw_sort)
     except cbeta.CbetaCapReached:
         return {"error": "source_cap"}
-    except cbeta.CbetaError:
-        return {"error": "source_failed"}
-    library = Library(
+    except cbeta.CbetaError as failure:
+        return {"error": failure.code}
+    answer = _match_fetched_texts(
         [
             text_from(local, settings, fetched.eras.get(local.text_id))
             for local in fetched.texts
         ],
-        settings,
+        mode=parsed.mode,
+        first=parsed.first,
+        second=parsed.second,
+        query=parsed.query,
+        settings=settings,
+        checkpoint=checkpoint,
+        include_records=include_records,
     )
-    if request.get("mode") == "pair":
-        answer = search_pair(
-            library,
-            first,
-            second,
-            checkpoint=checkpoint,
-            include_records=include_records,
-        )
-    else:
-        answer = search_words(
-            library, query, checkpoint=checkpoint, include_records=include_records
-        )
     answer["source"] = {
         "name": "cbeta",
         "phrase": phrase,
@@ -450,32 +476,15 @@ def search_docusky(
     # database keeps its first page.
     if requested_page != 1 and not profile.reviewed:
         return {"error": "bad_request"}
-    if request.get("mode") == "pair":
-        first = str(request.get("first", "")).strip()
-        second = str(request.get("second", "")).strip()
-        if not first or not second:
-            return {"error": "empty"}
-        boxes = _sendable(first, second)
-        if not boxes:
-            return {"error": "docusky_alternatives"}
-        if not _pair_boxes_valid(first, second):
-            return {"error": "bad_box"}
-        words = boxes
-    elif request.get("mode") == "words":
-        query = str(request.get("query", "")).strip()
-        if not query:
-            return {"error": "empty"}
-        try:
-            tree = parse(query)
-        except QueryError:
-            return {"error": "bad_query"}
-        mandatory = mandatory_query_words(tree)
-        if mandatory is None:
-            return {"error": "docusky_query"}
-        words = mandatory
-    else:
-        return {"error": "bad_request"}
-    sendable = [word for word in words if docusky.literal_phrase(word)]
+    parsed, error = _parse_online_query(
+        request,
+        alternatives_error="docusky_alternatives",
+        query_error="docusky_query",
+    )
+    if error is not None:
+        return {"error": error}
+    assert parsed is not None
+    sendable = [word for word in parsed.words if docusky.literal_phrase(word)]
     if not sendable:
         return {"error": "docusky_query"}
     phrase = max(sendable, key=len)
@@ -490,21 +499,18 @@ def search_docusky(
             )
     except docusky.DocuskyCapReached:
         return {"error": "source_cap"}
-    except docusky.DocuskyError:
-        return {"error": "source_failed"}
-    library = Library([text_from(local, settings) for local in fetched.texts], settings)
-    if request.get("mode") == "pair":
-        answer = search_pair(
-            library,
-            first,
-            second,
-            checkpoint=checkpoint,
-            include_records=include_records,
-        )
-    else:
-        answer = search_words(
-            library, query, checkpoint=checkpoint, include_records=include_records
-        )
+    except docusky.DocuskyError as failure:
+        return {"error": failure.code}
+    answer = _match_fetched_texts(
+        [text_from(local, settings) for local in fetched.texts],
+        mode=parsed.mode,
+        first=parsed.first,
+        second=parsed.second,
+        query=parsed.query,
+        settings=settings,
+        checkpoint=checkpoint,
+        include_records=include_records,
+    )
     answer["source"] = {
         "name": "docusky",
         "phrase": phrase,
@@ -553,8 +559,8 @@ def merge_docusky_page_results(
     """Merge a later page's ``continuation`` metadata into ``existing``, by identity.
 
     Updates only ``continuation`` metadata (page, counts, and deduplicated
-    identities); ``Api.apply_docusky_page`` merges the ``likely``/``less`` rows
-    and row counts. Raises ValueError when the page repeats only identities
+    identities); ``merge_docusky_page`` merges the ``likely``/``less`` rows and row
+    counts. Raises ValueError when the page repeats only identities
     already displayed, so the caller keeps the current page instead of applying
     the same rows twice.
     """
@@ -582,14 +588,93 @@ def merge_docusky_page_results(
     return merged
 
 
+def continue_row_ids(
+    kept: Sequence[dict[str, Any]], added: Sequence[dict[str, Any]]
+) -> None:
+    """Renumber appended rows in place so every row ID in the snapshot is unique.
+
+    Each search call numbers its rows from r000001, so a later page arrives with
+    IDs the kept rows already use. ``select_row`` and the review fingerprint
+    resolve a row by this ID; a repeated ID would make them return the first
+    page's row instead. Kept rows keep their IDs because the displayed panel and
+    saved review candidates already refer to them. A canonical record carrying
+    the same ID is renumbered with its row so the export does not disagree with
+    the display.
+    """
+    used = {row.get("id") for row in kept}
+    number = len(kept)
+    for row in added:
+        old = row.get("id")
+        number += 1
+        while f"r{number:06d}" in used:
+            number += 1
+        new = f"r{number:06d}"
+        used.add(new)
+        row["id"] = new
+        record = row.get("record")
+        if isinstance(record, dict) and record.get("result_id") == old:
+            record["result_id"] = new
+        elif isinstance(record, DEFERRED_RECORD_TYPES) and (
+            record.current_result_id() == old
+        ):
+            row["record"] = record.with_result_id(new)
+
+
+def merge_docusky_page(
+    existing: Mapping[str, Any], next_answer: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The stored search with a fetched page's rows, counts and totals added.
+
+    ``existing`` holds its displayed rows under ``rows``, each naming its
+    ``group``; the result holds them under ``likely`` and ``less``. Shared by the
+    desktop panel and the MCP snapshot. Raises ValueError on a repeated page.
+    """
+    merged = merge_docusky_page_results(dict(existing), dict(next_answer))
+    existing_rows = [row for row in merged.pop("rows", []) if isinstance(row, dict)]
+    seen = {
+        str(item)
+        for item in (existing.get("continuation") or {}).get("identities") or []
+    }
+    added = {
+        group: [
+            copy.deepcopy(row)
+            for row in next_answer.get(group) or []
+            if isinstance(row, dict)
+            and (not seen or str(row.get("text_id", "")) not in seen)
+        ]
+        for group in ("likely", "less")
+    }
+    continue_row_ids(existing_rows, added["likely"] + added["less"])
+    for group in ("likely", "less"):
+        merged[group] = [
+            {key: value for key, value in row.items() if key != "group"}
+            for row in existing_rows
+            if row.get("group") == group
+        ] + added[group]
+    merged["counts"] = {
+        "likely": len(merged["likely"]),
+        "less": len(merged["less"]),
+        "total": len(merged["likely"]) + len(merged["less"]),
+    }
+    continuation = merged["continuation"]
+    merged["source"] = {
+        **(merged.get("source") or {}),
+        **{
+            key: continuation[key]
+            for key in ("total", "records", "accepted", "excluded")
+        },
+    }
+    return merged
+
+
 def docusky_catalog(client: docusky.DocuskyClient) -> dict[str, Any]:
     """The provider's public databases, offered as profile choices."""
     try:
         entries = client.catalog()
     except docusky.DocuskyCapReached:
         return {"error": "source_cap"}
-    except docusky.DocuskyError:
-        return {"error": "source_failed"}
+    except docusky.DocuskyError as failure:
+        return {"error": failure.code}
     return {
         "default": docusky.TEMPLE.database,
         "databases": [
@@ -682,19 +767,23 @@ def search_cyberseodang(
 ) -> dict[str, Any]:
     """Check normalized conditions only on fields the provider actually returns."""
     options = settings.normalization
-    if request.get("mode") == "pair":
-        first = str(request.get("first", "")).strip()
-        second = str(request.get("second", "")).strip()
-        if not first or not second:
-            return {"error": "empty"}
-        boxes = _sendable(first, second)
-        if not boxes:
-            return {"error": "cyberseodang_alternatives"}
-        if not _pair_boxes_valid(first, second):
-            return {"error": "bad_box"}
-        phrase = max(boxes, key=len)
-        first_options = [options.literal(part.strip()) for part in first.split("|")]
-        second_options = [options.literal(part.strip()) for part in second.split("|")]
+    parsed, error = _parse_online_query(
+        request,
+        alternatives_error="cyberseodang_alternatives",
+        query_error="cyberseodang_query",
+        normalize_tree=lambda raw: normalize_query(raw, options),
+    )
+    if error is not None:
+        return {"error": error}
+    assert parsed is not None
+    if parsed.mode == "pair":
+        phrase = max(parsed.words, key=len)
+        first_options = [
+            options.literal(part.strip()) for part in parsed.first.split("|")
+        ]
+        second_options = [
+            options.literal(part.strip()) for part in parsed.second.split("|")
+        ]
         if (
             not all(first_options + second_options)
             or len(set(first_options)) != len(first_options)
@@ -702,32 +791,21 @@ def search_cyberseodang(
         ):
             return {"error": "bad_box"}
         condition_terms = first_options + second_options
-    elif request.get("mode") == "words":
-        query = str(request.get("query", "")).strip()
-        if not query:
-            return {"error": "empty"}
-        try:
-            raw_tree = parse(query)
-            tree = normalize_query(raw_tree, options)
-        except QueryError:
-            return {"error": "bad_query"}
-        words = mandatory_query_words(raw_tree)
-        if words is None:
-            return {"error": "cyberseodang_query"}
+    else:
+        assert parsed.tree is not None
+        tree = parsed.tree
         # Provider retrieval keeps the user's supplied phrase. Normalization
         # verifies only returned fields and does not broaden remote coverage.
-        phrase = max(words, key=len)
+        phrase = max(parsed.words, key=len)
         condition_terms = [
             leaf.text for leaf in positive_leaves(tree) if isinstance(leaf, Term)
         ]
-    else:
-        return {"error": "bad_request"}
     try:
         fetched = cyberseodang.fetch(phrase, client, checkpoint=checkpoint)
     except cyberseodang.CyberseodangCapReached:
         return {"error": "source_cap"}
-    except cyberseodang.CyberseodangError:
-        return {"error": "source_failed"}
+    except cyberseodang.CyberseodangError as failure:
+        return {"error": failure.code}
     likely_rows: list[dict[str, Any]] = []
     less_rows: list[dict[str, Any]] = []
     for index, item in enumerate(fetched.items, 1):
@@ -820,8 +898,8 @@ def search_nrich(
         snapshot = client.snapshot(checkpoint)
     except nrich.NrichCapReached:
         return {"error": "source_cap"}
-    except nrich.NrichError:
-        return {"error": "source_failed"}
+    except nrich.NrichError as failure:
+        return {"error": failure.code}
     if checkpoint:
         checkpoint()
 
@@ -933,7 +1011,7 @@ def _snippet_fields(
         "segment": segment + snippet[end:],
         "edges": snippet_edges(truncated, marked=True),
         "matched_field": field,
-        "reasons": [reason],
+        "reasons": [reason, *undecoded(title, snippet)],
     }
 
 
@@ -974,7 +1052,7 @@ def search_sillok(
                 title=item.title or item.article_id,
                 link=sillok_search.article_url(item.article_id),
                 segment=cyberseodang.mark_occurrences(item.snippet, [term]),
-                reasons=[reason],
+                reasons=[reason, *undecoded(item.title, item.snippet)],
                 matched_field=matched_field,
             )
         )
@@ -1022,7 +1100,9 @@ def search_ith(
             text_id=f"ith:{item.url}",
             title=item.title or item.url,
             link=item.url,
-            **_snippet_fields(term, item.snippet, item.truncated, verify=False),
+            **_snippet_fields(
+                term, item.snippet, item.truncated, verify=False, title=item.title
+            ),
         )
         for idx, item in enumerate(fetched.items, start=1)
     ]
@@ -1097,61 +1177,6 @@ def search_nahf(
     )
 
 
-def search_aksarchive(
-    request: dict[str, Any],
-    client: aks_archive.AksArchiveClient,
-    settings: Settings,
-    checkpoint: Callable[[], None] | None = None,
-) -> dict[str, Any]:
-    """Search the AKS manuscript archive's first original-text page.
-
-    The archive returns server-rendered rows with a title, a highlighted
-    transcription excerpt, a date and a record UCI. Only the first page is
-    read. Results are candidate references; the excerpt verifies the term only
-    when it contains the exact characters sent.
-    """
-    del settings
-    term, fetched, failure = run_single_term_search(
-        request,
-        "aksarchive_query",
-        lambda q: client.search(q, checkpoint),
-        cap_error=aks_archive.AksArchiveCapReached,
-        source_error=aks_archive.AksArchiveError,
-        checkpoint=checkpoint,
-        forbidden='|{}()@"?*†$',
-    )
-    if failure is not None:
-        return failure
-    assert fetched is not None
-
-    likely: list[dict[str, Any]] = []
-    for index, item in enumerate(fetched.items, start=1):
-        likely.append(
-            reference_row(
-                row_id=f"aksarchive:{item.uci}#{index}",
-                text_id=f"aksarchive:{item.uci}",
-                title=item.title,
-                link=item.url,
-                era=recorded_year(item.date),
-                citation={"uci": item.uci, "date": item.date},
-                **_snippet_fields(
-                    term, item.snippet, item.truncated, verify=True, title=item.title
-                ),
-            )
-        )
-    return single_term_response(
-        likely,
-        {
-            "name": "aksarchive",
-            "phrase": term,
-            "total": fetched.total,
-            "items": len(likely),
-            "first_page_only": True,
-            "page_items": aks_archive.PAGE_ITEMS,
-        },
-    )
-
-
 def search_sat(
     request: dict[str, Any],
     client: sat_search.SatClient,
@@ -1221,7 +1246,7 @@ def search_vietdien(
     settings: Settings,
     checkpoint: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """Search the Việt Điện Hán-Nôm OCR corpus and show first-page candidates.
+    """Search the Việt Điển Hán-Nôm OCR corpus and show first-page candidates.
 
     The provider returns page-level OCR snippets for one query. Only the first
     page is read; titles, snippets and viewer links are shown. OCR is
@@ -1272,98 +1297,3 @@ def search_vietdien(
             "ocr": True,
         },
     )
-
-
-def search_historydb(
-    request: dict[str, Any],
-    client: historydb_search.HistoryDbClient,
-    settings: Settings,
-    checkpoint: Callable[[], None] | None = None,
-) -> dict[str, Any]:
-    """Search one NIKH Korean History Database era and item.
-
-    The integrated page only counts items; the rows come from the era subsite and
-    need a selected item in five of six eras. Only the first original-text page is
-    read. Results are candidate references with provider excerpts and links; no
-    pagination, article-page fetch or storage is performed.
-    """
-    del settings
-    term, error = single_term(request, "historydb_query", "|{}()@?*")
-    # A wrong mode or non-string query keeps its query error ahead of site/item
-    # validation; the remaining term errors keep the established site/item order.
-    if request.get("mode") != "words" or not isinstance(request.get("query"), str):
-        return {"error": error}
-    site = request.get("site")
-    item = request.get("item", "")
-    if not isinstance(site, str) or site not in historydb_search.SITES:
-        return {"error": "historydb_site"}
-    if not isinstance(item, str):
-        return {"error": "historydb_item"}
-    if error:
-        return {"error": error}
-    try:
-        catalog = client.catalog(site, checkpoint)
-        if any(entry.item_id == item for entry in catalog):
-            pass
-        elif not catalog and not item:
-            pass
-        else:
-            return {"error": "historydb_item"}
-        fetched = client.search(term, site, item, "o", checkpoint)
-    except historydb_search.HistoryDbCapReached:
-        return {"error": "source_cap"}
-    except historydb_search.HistoryDbError as error:
-        code = str(error)
-        if code in ("catalog_layout", "search_result_layout"):
-            return {"error": "historydb_layout"}
-        if code == "search_query":
-            return {"error": "historydb_query"}
-        if code == "search_site":
-            return {"error": "historydb_site"}
-        if code == "search_item":
-            return {"error": "historydb_item"}
-        if code == "search_types":
-            return {"error": "historydb_types"}
-        return {"error": "source_failed"}
-    if checkpoint:
-        checkpoint()
-
-    likely: list[dict[str, Any]] = []
-    for idx, item_row in enumerate(fetched.items, start=1):
-        matched_field, reason = _reference_evidence(
-            term, item_row.title, item_row.snippet
-        )
-        likely.append(
-            {
-                "id": f"historydb:{item_row.level_id}#{idx}",
-                "text_id": f"historydb:{item_row.level_id}",
-                "title": item_row.title or item_row.level_id,
-                "link": historydb_search.article_url(item_row.level_id),
-                "era": site,
-                "kind": "occurrence",
-                "before": "",
-                "segment": cyberseodang.mark_occurrences(item_row.snippet, [term]),
-                "after": "",
-                "a": "",
-                "b": [],
-                "reasons": [reason],
-                "matched_field": matched_field,
-            }
-        )
-    item_label = next((entry.label for entry in catalog if entry.item_id == item), "")
-    return {
-        "mode": "words",
-        "likely": likely,
-        "less": [],
-        "source": {
-            "name": "historydb",
-            "phrase": term,
-            "total": fetched.total,
-            "items": len(fetched.items),
-            "site": site,
-            "item": item,
-            "item_label": item_label,
-            "types": "o",
-            "first_page_only": True,
-        },
-    }

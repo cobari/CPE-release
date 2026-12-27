@@ -1,12 +1,14 @@
-"""Batch import official XML releases from local directory into text bundles.
+"""Batch import official releases from a local directory into text bundles.
 
-Processes official institute releases (NIKH, ITKC) in batch from a local directory.
-Each .zip or .xml file is treated as a complete standalone release.
+Processes official institute releases (NIKH, ITKC, AKS, NAHF) in batch from a local
+directory. Each .zip or .xml file, and each AKS old-book diary .csv file, is treated
+as a complete standalone release.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 import xml.etree.ElementTree as ET
@@ -16,6 +18,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
+from cpe.aks.diary_csv import may_be_diary_csv
 from cpe.cancellation import Checkpoint
 from cpe.local.file_lock import FileBusyError, exclusive
 from cpe.local.paths import is_directory_link, is_within, resolve_path
@@ -25,10 +28,11 @@ from cpe.local.releases import (
     _BundleReceipt,
     _capture_bundle_receipts,
     import_release,
+    remove_abandoned_folders,
 )
 from cpe.local.txt import BUNDLE_SUFFIX, InputError, iter_bundle_ids
 
-_RELEASE_SUFFIXES = {".zip", ".xml"}
+_RELEASE_SUFFIXES = {".zip", ".xml", ".csv"}
 _REPORT_NAME = "import-report.json"
 _FILE_COMPARE_CHUNK = 65536
 
@@ -75,7 +79,11 @@ def _destination_locks(destinations: list[Path]) -> Iterator[None]:
 
 
 def _find_candidate_files(source: Path) -> list[Path]:
-    """Find release files (.zip, .xml) recursively in source in deterministic order.
+    """Find release files recursively in source in deterministic order.
+
+    A .zip or .xml file is always a candidate. A .csv file is one only if it may
+    be an AKS diary release: tables of the researcher's own are ordinary in a
+    folder, and counting them as failed releases would hide a real failure.
 
     Directory links are skipped to prevent circular references and directory
     traversal escapes. `os.walk(followlinks=False)` does not recognise a Windows
@@ -99,8 +107,12 @@ def _find_candidate_files(source: Path) -> list[Path]:
             file_path = Path(root) / name
             if file_path.is_symlink():
                 continue
-            if file_path.suffix.lower() in _RELEASE_SUFFIXES:
-                candidates.append(file_path)
+            suffix = file_path.suffix.lower()
+            if suffix not in _RELEASE_SUFFIXES:
+                continue
+            if suffix == ".csv" and not may_be_diary_csv(file_path):
+                continue
+            candidates.append(file_path)
     return sorted(candidates, key=lambda p: p.as_posix())
 
 
@@ -564,6 +576,9 @@ def _process_staged_release(
         }
 
 
+_STAGE_NAME = re.compile(r"\.stage-([0-9]+)-[a-z0-9_]+")
+
+
 def import_directory(
     source: Path,
     folder: Path,
@@ -571,10 +586,12 @@ def import_directory(
     checkpoint: Checkpoint = None,
     progress: Callable[[int, int, str], None] | None = None,
 ) -> dict[str, Any]:
-    """Import official XML release files in batches from source into folder.
+    """Import official release files in batches from source into folder.
 
     Parameters:
-        source: Directory containing official release ZIP or XML files.
+        source: Directory containing official release ZIP or XML files, or the
+            AKS old-book diary CSV. Other files, other CSV files included, are
+            ignored and not counted.
         folder: Target text folder where imported work directories are placed.
 
     Returns:
@@ -616,6 +633,8 @@ def import_directory(
         }
 
     folder.mkdir(parents=True, exist_ok=True)
+    # A process that ended during an import could not remove its stage.
+    remove_abandoned_folders(folder, _STAGE_NAME)
     items: list[dict[str, Any]] = []
 
     imported_count = 0
@@ -630,7 +649,7 @@ def import_directory(
             checkpoint()
         temp_dir: str | None = None
         try:
-            temp_dir = tempfile.mkdtemp(prefix=".stage-", dir=folder)
+            temp_dir = tempfile.mkdtemp(prefix=f".stage-{os.getpid()}-", dir=folder)
             result = _process_staged_release(
                 file_path, folder, Path(temp_dir), checkpoint
             )

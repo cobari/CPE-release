@@ -23,10 +23,12 @@ from cpe.http import (
     DEFAULT_USER_AGENT,
     RequestBudget,
     RequestBudgetMixin,
+    SourceError,
     fetch_bounded_get,
     has_xml_dtd_or_entity,
     load_json_response,
     parse_xml_bounded,
+    received_error_code,
     relaxed_tls_context,
 )
 from cpe.local.txt import LocalText
@@ -491,6 +493,25 @@ GUIZHITANG = Profile(
     HOME_URL,
     ignored=frozenset({"Annotation"}),
 )
+TAIWAN_FANGZHI_WUCHAN = Profile(
+    "taiwan-fangzhi-wuchan",
+    "臺灣方志物產合庫",
+    frozenset({"臺灣方志文獻集"}),
+    HOME_URL,
+    inline=frozenset(
+        {
+            "Date",
+            "LocName",
+            "PersonName",
+            "Udef_Book",
+            "Udef_Disease",
+            "Udef_Organization",
+            "Udef_Product",
+            "Udef_ProductAuth",
+        }
+    ),
+    markers=("{{", "}}"),
+)
 PROFILES = {
     profile.code: profile
     for profile in (
@@ -523,6 +544,7 @@ PROFILES = {
         YIWEN,
         YAOFANG,
         GUIZHITANG,
+        TAIWAN_FANGZHI_WUCHAN,
     )
 }
 BY_DATABASE = {profile.database: profile for profile in PROFILES.values()}
@@ -576,7 +598,7 @@ def known_profile(profile: Profile) -> bool:
     return valid_database_name(profile.database)
 
 
-class DocuskyError(RuntimeError):
+class DocuskyError(SourceError):
     """A failed public read or an invalid provider response."""
 
 
@@ -607,7 +629,9 @@ def urllib_transport(
         require_https=True,
         headers={"User-Agent": AGENT},
         context=tls_context(),
-        on_overflow=lambda _: DocuskyError("response byte limit exceeded"),
+        on_overflow=lambda _: DocuskyError(
+            "response byte limit exceeded", code="source_large"
+        ),
         on_http_error=lambda error: DocuskyError(str(error)),
         on_value_error=lambda error: DocuskyError(str(error)),
     )
@@ -653,7 +677,9 @@ class DocuskyClient(RequestBudgetMixin):
                 else:
                     raw = self.transport(url, params, self.timeout)
                 if len(raw) > bound:
-                    raise DocuskyError("response byte limit exceeded")
+                    raise DocuskyError(
+                        "response byte limit exceeded", code="source_large"
+                    )
                 response = load_json_response(raw)
             except InterruptedError:
                 raise
@@ -663,7 +689,9 @@ class DocuskyClient(RequestBudgetMixin):
                 ValueError,
                 OverflowError,
             ) as error:
-                raise DocuskyError(str(error)) from None
+                raise DocuskyError(
+                    str(error), code=received_error_code(error)
+                ) from None
             if checkpoint:
                 checkpoint()
         if (
@@ -671,7 +699,7 @@ class DocuskyClient(RequestBudgetMixin):
             or type(response.get("code")) is not int
             or response["code"] != 0
         ):
-            raise DocuskyError("public query failed")
+            raise DocuskyError("public query failed", code="source_layout")
         return response
 
     def search(
@@ -714,7 +742,7 @@ class DocuskyClient(RequestBudgetMixin):
         response = self._send(API_URL, params, checkpoint)
         message = response.get("message")
         if not isinstance(message, dict):
-            raise DocuskyError("query message must be an object")
+            raise DocuskyError("query message must be an object", code="source_layout")
         if (
             message.get("target") != "OPEN"
             or message.get("db") != profile.database
@@ -725,7 +753,9 @@ class DocuskyClient(RequestBudgetMixin):
             or message.get("page") != page
             or message.get("pageSize") != size
         ):
-            raise DocuskyError("response query scope does not match the request")
+            raise DocuskyError(
+                "response query scope does not match the request", code="source_layout"
+            )
         total = message.get("totalFound")
         docs = message.get("docList")
         if (
@@ -735,16 +765,16 @@ class DocuskyClient(RequestBudgetMixin):
             or not isinstance(docs, list)
             or len(docs) > size
         ):
-            raise DocuskyError("invalid query result counts")
+            raise DocuskyError("invalid query result counts", code="source_layout")
         # A page cannot return more records than the provider reports, counting
         # the records skipped by earlier pages.
         if page == 1:
             if len(docs) > total:
-                raise DocuskyError("invalid query result counts")
+                raise DocuskyError("invalid query result counts", code="source_layout")
         elif (page - 1) * size + len(docs) > total:
-            raise DocuskyError("invalid query result counts")
+            raise DocuskyError("invalid query result counts", code="source_layout")
         if not docs and (page - 1) * size < total:
-            raise DocuskyError("invalid query result counts")
+            raise DocuskyError("invalid query result counts", code="source_layout")
         return message
 
     def catalog(
@@ -755,11 +785,11 @@ class DocuskyClient(RequestBudgetMixin):
         response = self._send(CATALOG_URL, params, checkpoint, limit=CATALOG_MAX_BYTES)
         rows = response.get("message")
         if not isinstance(rows, list):
-            raise DocuskyError("catalog must be a list")
+            raise DocuskyError("catalog must be a list", code="source_layout")
         corpora: dict[str, set[str]] = {}
         for row in rows:
             if not isinstance(row, dict) or row.get("target") != "OPEN":
-                raise DocuskyError("invalid catalog row")
+                raise DocuskyError("invalid catalog row", code="source_layout")
             database, corpus = row.get("db"), row.get("corpus")
             if (
                 not isinstance(database, str)
@@ -767,7 +797,7 @@ class DocuskyClient(RequestBudgetMixin):
                 or not valid_database_name(database)
                 or not corpus.strip()
             ):
-                raise DocuskyError("invalid catalog identity")
+                raise DocuskyError("invalid catalog identity", code="source_layout")
             corpora.setdefault(database, set()).add(corpus)
         return [
             CatalogEntry(database, tuple(sorted(names)))
@@ -1081,11 +1111,6 @@ def profile_paragraphs(value: str, profile: Profile = TEMPLE) -> list[str]:
     return paragraphs
 
 
-def original_paragraphs(value: str) -> list[str]:
-    """Plain source Paragraphs only (the reviewed profile's rule)."""
-    return profile_paragraphs(value, TEMPLE)
-
-
 def _title(info: dict[str, Any]) -> str:
     title_xml = info.get("docTitleXml")
     title_root = _xml(title_xml) if isinstance(title_xml, str) else None
@@ -1221,12 +1246,14 @@ def fetch(
         if checkpoint:
             checkpoint()
         if not isinstance(doc, dict) or not isinstance(doc.get("docInfo"), dict):
-            raise DocuskyError("document information must be an object")
+            raise DocuskyError(
+                "document information must be an object", code="source_layout"
+            )
         found = result_texts(doc["docInfo"], profile)
         if found:
             ids = {text.text_id for text in found}
             if ids & seen:
-                raise DocuskyError("duplicate document identity")
+                raise DocuskyError("duplicate document identity", code="source_layout")
             seen.update(ids)
             texts.extend(found)
             accepted += 1

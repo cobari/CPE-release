@@ -15,6 +15,7 @@ from cpe.match.engine import KIND_ORDER, Settings
 from cpe.match.pattern_file import PatternSpec
 from cpe.match.result import Result
 from cpe.normalize.options import Options
+from cpe.version import cpe_version
 
 ENGINE_VERSION = "cpe-match/0.1"
 # Version of the representative rule semantics of spec 6; the rule lists and
@@ -49,6 +50,7 @@ def build(info: RunInfo, results: Sequence[Result]) -> dict[str, Any]:
     return {
         "schema": "cpe.run/1",
         "run_id": info.run_id,
+        "cpe_version": cpe_version(),
         "engine_version": ENGINE_VERSION,
         "mode": "reproducible",
         "pattern_file": {
@@ -131,15 +133,7 @@ def inputs_section(texts: Sequence[LocalText]) -> list[dict[str, Any]]:
 
 
 def normalization_section(options: Options) -> dict[str, Any]:
-    variant_digest = None
-    if options.variants is not None:
-        mapping = json.dumps(
-            dict(options.variants.map),
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        variant_digest = hashlib.sha256(mapping).hexdigest()
+    variant_digest = None if options.variants is None else options.variants.sha256
     return {
         "name": options.name,
         "variation_selectors": options.variation_selectors,

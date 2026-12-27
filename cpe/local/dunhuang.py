@@ -67,6 +67,9 @@ _MEMBERS = {
 }
 
 
+ZENODO_MEMBERS = _MEMBERS
+
+
 def member_size(filename: str) -> int:
     """Bound reads to one extracted member. Wrappers and notes are ineligible."""
     if filename not in _MEMBERS:
@@ -93,6 +96,7 @@ def _name(node: ET.Element) -> str:
 def _block(
     ab: ET.Element,
     block: str,
+    source_url: str,
     units: list[Unit],
     excluded: list[dict[str, Any]],
     control: DownloadControl | None,
@@ -107,7 +111,7 @@ def _block(
         parts.clear()
         if text.strip():
             locator = f"{block}/{line}" if line else block
-            units.append(Unit(f"{locator}:{after}", text, _SOURCE))
+            units.append(Unit(f"{locator}:{after}", text, source_url))
 
     for index, child in enumerate(ab, 1):
         if control:
@@ -147,12 +151,8 @@ def _block(
         excluded.append({"id": block, "reason": reason, "children": positions})
 
 
-def witness(
-    raw: bytes, id_: str, filename: str, control: DownloadControl | None
-) -> Download:
-    """Keep only contiguous, directly encoded text in a witness body."""
-    if (len(raw), zlib.crc32(raw)) != _MEMBERS.get(filename):
-        raise ExternalError("external_offline_format")
+def parse_tei_root(raw: bytes) -> ET.Element:
+    """Decode and parse one bounded TEI P5 witness without DTD or entities."""
     try:
         document = raw.decode("utf-8-sig")
         if "\0" in document or has_xml_dtd_or_entity(document):
@@ -166,10 +166,22 @@ def witness(
         if (value := item.get(_XML_ID))
     ):
         raise ExternalError("external_offline_format")
-    heading = _one(root, "t:teiHeader/t:fileDesc/t:titleStmt/t:title[@type='simple']")
-    title = (heading.text or "").strip()
-    if not title or len(heading):
-        raise ExternalError("external_offline_format")
+    return root
+
+
+def extract_witness_body(
+    root: ET.Element,
+    source_url: str,
+    control: DownloadControl | None,
+    *,
+    allow_p_blocks: bool = False,
+) -> tuple[list[Unit], list[dict[str, Any]]]:
+    """Extract contiguous Unicode text units from ``text/body/div/ab`` blocks.
+
+    When ``allow_p_blocks`` is True (used by DMCT witnesses), ``div/p`` blocks
+    are also accepted and receive a deterministic positional locator when
+    ``xml:id`` is omitted.
+    """
     text = _one(root, "t:text")
     body = _one(text, "t:body")
     units: list[Unit] = []
@@ -193,7 +205,13 @@ def witness(
                 if not block.strip() or block in blocks:
                     raise ExternalError("external_offline_format")
                 blocks.add(block)
-                _block(child, block, units, excluded, control)
+                _block(child, block, source_url, units, excluded, control)
+            elif allow_p_blocks and parent.tag == _TEI + "div" and name == "p":
+                block = (child.get(_XML_ID) or "").strip() or f"{locator}/p[{index}]"
+                if block in blocks:
+                    raise ExternalError("external_offline_format")
+                blocks.add(block)
+                _block(child, block, source_url, units, excluded, control)
             else:
                 excluded.append(
                     {"id": child_id, "reason": "nonprose_or_unsupported_container"}
@@ -204,6 +222,21 @@ def witness(
         raise ExternalError("external_offline_format")
     if not units and not excluded:
         raise ExternalError("external_offline_empty")
+    return units, excluded
+
+
+def witness(
+    raw: bytes, id_: str, filename: str, control: DownloadControl | None
+) -> Download:
+    """Keep only contiguous, directly encoded text in a witness body."""
+    if (len(raw), zlib.crc32(raw)) != _MEMBERS.get(filename):
+        raise ExternalError("external_offline_format")
+    root = parse_tei_root(raw)
+    heading = _one(root, "t:teiHeader/t:fileDesc/t:titleStmt/t:title[@type='simple']")
+    title = (heading.text or "").strip()
+    if not title or len(heading):
+        raise ExternalError("external_offline_format")
+    units, excluded = extract_witness_body(root, _SOURCE, control)
     work, _, label = filename.removesuffix(".xml").partition("-")
     return Download(
         "dunhuang",

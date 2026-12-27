@@ -15,14 +15,14 @@ from __future__ import annotations
 
 import html
 import re
-import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from cpe.html_tree import replace_html_tag, strip_html_tags
-from cpe.http import RateLimitedSearchClient, has_unsafe_query_chars
+from cpe.html_tree import replace_html_tag, separate_html_tags
+from cpe.http import PositionalSearchClient, has_unsafe_query_chars
+from cpe.http import Transport as Transport
 from cpe.http import open_url as open_url
 
 BASE = "https://21dzk.l.u-tokyo.ac.jp/SAT/"
@@ -33,7 +33,6 @@ MAX_SNIPPET = 600
 MAX_QUERY = 100
 AGENT = "classic-pattern-explorer (research tool; personal non-commercial use)"
 
-Transport = Callable[[urllib.request.Request, float], bytes]
 _TOTAL_MARKER = 'name="totalHits"'
 _TOTAL_VALUE = re.compile(r"\s*([0-9]+)\s+hits?")
 _COUNT_INT = re.compile(r"(?:0|[1-9][0-9]*)")
@@ -83,7 +82,7 @@ class Fetched:
 
 
 def _clean(raw: str) -> str:
-    return html.unescape(strip_html_tags(raw)).strip()
+    return html.unescape(separate_html_tags(raw)).strip()
 
 
 def _snippet(raw: str) -> tuple[str, int, bool, tuple[int, ...]]:
@@ -209,7 +208,7 @@ def parse(raw: bytes) -> Fetched:
     return Fetched(total, tuple(items))
 
 
-class SatClient(RateLimitedSearchClient):
+class SatClient(PositionalSearchClient):
     """One-query client with request spacing and a session cap."""
 
     _user_agent = AGENT
@@ -218,24 +217,6 @@ class SatClient(RateLimitedSearchClient):
     _transport_error = SatError
     _allowed_hosts = ("21dzk.l.u-tokyo.ac.jp",)
     _require_https = True
-
-    def __init__(
-        self,
-        transport: Transport | None = None,
-        min_interval: float = 1.0,
-        max_calls: int = 30,
-        timeout: float = 30.0,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self._init_session(
-            transport,
-            min_interval=min_interval,
-            max_calls=max_calls,
-            timeout=timeout,
-            clock=clock,
-            sleep=sleep,
-        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None

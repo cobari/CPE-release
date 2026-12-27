@@ -154,7 +154,7 @@ def read_file(path: Path) -> Generator[Any, None, None]:
 def read_parts(stream: BinaryIO) -> Iterator[Any]:
     """Read one JSON document with a bounded decoder for each version-2 part."""
     first = stream.readline(MAX_PART_BYTES + 1)
-    if first.removeprefix(b"\xef\xbb\xbf") != _HEADER:
+    if first.removeprefix(b"\xef\xbb\xbf") not in (_HEADER, _HEADER[:-1] + b"\r\n"):
         payload = first + stream.read(MAX_PART_BYTES + 1 - len(first))
         if len(payload) > MAX_PART_BYTES:
             raise BackupLimit("review backup exceeds byte limit")
@@ -169,12 +169,15 @@ def read_parts(stream: BinaryIO) -> Iterator[Any]:
     size = len(first)
     count = 0
     while True:
-        line = stream.readline(MAX_PART_BYTES + 2)
+        # The longest separator is a comma followed by CRLF. Count the raw
+        # bytes against the archive limit before removing the separator.
+        line = stream.readline(MAX_PART_BYTES + 3)
         size += len(line)
         if size > MAX_ARCHIVE_BYTES:
             raise BackupLimit("review archive exceeds byte limit")
-        more = line.endswith(b",\n")
-        payload = line[:-2] if more else line[:-1]
+        more = line.endswith((b",\n", b",\r\n"))
+        ending = 2 if line.endswith(b"\r\n") else 1
+        payload = line[: -(ending + int(more))]
         if len(payload) > MAX_PART_BYTES:
             raise BackupLimit("review backup part exceeds byte limit")
         if not line.endswith(b"\n"):
@@ -185,8 +188,8 @@ def read_parts(stream: BinaryIO) -> Iterator[Any]:
         count += 1
         if not more:
             break
-    trailer = stream.read(len(_FOOTER))
-    if count < 2 or trailer != _FOOTER[1:]:
+    trailer = stream.read(len(_FOOTER) + 1)
+    if count < 2 or trailer not in (_FOOTER[1:], _FOOTER[1:-1] + b"\r\n"):
         raise ValueError("invalid review archive ending")
     if size + len(trailer) > MAX_ARCHIVE_BYTES:
         raise BackupLimit("review archive exceeds byte limit")

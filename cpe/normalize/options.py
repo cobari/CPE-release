@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import tomllib
 from array import array
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
@@ -51,6 +53,7 @@ class VariantTable:
     _items: tuple[tuple[str, str], ...] = field(
         init=False, repr=False, compare=False, hash=True
     )
+    _sha256: str | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         frozen: dict[str, str] = {}
@@ -69,6 +72,21 @@ class VariantTable:
         object.__setattr__(self, "map", MappingProxyType(frozen))
         object.__setattr__(self, "_items", tuple(sorted(frozen.items())))
 
+    @property
+    def sha256(self) -> str:
+        cached = self._sha256
+        if cached is not None:
+            return cached
+        mapping = json.dumps(
+            dict(self.map),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        digest = hashlib.sha256(mapping).hexdigest()
+        object.__setattr__(self, "_sha256", digest)
+        return digest
+
     def to_mapping(self) -> dict[str, Any]:
         """Serialize without internal fields or read-only MappingProxyType."""
         return {"id": self.id, "version": self.version, "map": dict(self.map)}
@@ -82,6 +100,7 @@ class VariantTable:
         object.__setattr__(self, "version", state["version"])
         object.__setattr__(self, "map", MappingProxyType(frozen))
         object.__setattr__(self, "_items", tuple(sorted(frozen.items())))
+        object.__setattr__(self, "_sha256", None)
 
 
 def variant_table(
@@ -451,16 +470,32 @@ def _append_kept_runs(
     return norm_len
 
 
+@dataclass(frozen=True, slots=True)
+class _FastTranslation:
+    """Cached 1-to-1 translation table paired with any unshadowed expanding keys."""
+
+    trans: dict[int, int | None]
+    kept_re: re.Pattern[str] | None
+    expanding_keys: tuple[str, ...]
+    expanding_re: re.Pattern[str] | None
+
+    def has_expanding(self, reference: str) -> bool:
+        if not self.expanding_keys:
+            return False
+        if self.expanding_re is not None:
+            return self.expanding_re.search(reference) is not None
+        return any(key in reference for key in self.expanding_keys)
+
+
 @lru_cache(maxsize=64)
 def _cached_fast_translation(
     table: VariantTable | None,
     delete_lb: bool,
     delete_ws: bool,
     delete_vs: bool,
-) -> tuple[dict[int, int | None], re.Pattern[str] | None] | None:
-    if table is not None and any(len(value) != 1 for value in table.map.values()):
-        return None
+) -> _FastTranslation:
     trans: dict[int, int | None] = {}
+    expanding: list[str] = []
     if table is not None:
         for key, value in table.map.items():
             if (
@@ -468,6 +503,9 @@ def _cached_fast_translation(
                 or (delete_ws and key in WHITESPACE)
                 or (delete_vs and is_selector(key))
             ):
+                continue
+            if len(value) != 1:
+                expanding.append(key)
                 continue
             trans[ord(key)] = ord(value)
     if delete_lb:
@@ -483,12 +521,16 @@ def _cached_fast_translation(
         if (delete_lb or delete_ws or delete_vs)
         else None
     )
-    return trans, kept_re
+    expanding_keys = tuple(expanding)
+    expanding_re = (
+        re.compile("[" + "".join(re.escape(key) for key in expanding_keys) + "]")
+        if len(expanding_keys) > 4
+        else None
+    )
+    return _FastTranslation(trans, kept_re, expanding_keys, expanding_re)
 
 
-def _fast_translation(
-    options: Options,
-) -> tuple[dict[int, int | None], re.Pattern[str] | None] | None:
+def _fast_translation(options: Options) -> _FastTranslation:
     return _cached_fast_translation(
         options.variants,
         options.line_breaks == "delete",
@@ -510,10 +552,9 @@ def _translate(text: str, trans: dict[int, int | None], options: Options) -> str
 
 def _fast_normalize_no_notes(reference: str, options: Options) -> NormalizedText | None:
     fast = _fast_translation(options)
-    if fast is None:
+    if fast.has_expanding(reference):
         return None
-    trans, kept_re = fast
-    text = _translate(reference, trans, options)
+    text = _translate(reference, fast.trans, options)
     if len(text) == len(reference):
         return NormalizedText(
             reference=reference,
@@ -521,10 +562,10 @@ def _fast_normalize_no_notes(reference: str, options: Options) -> NormalizedText
             spans=_IdentitySpans(len(reference)),
             _contiguous=True,
         )
-    assert kept_re is not None
+    assert fast.kept_re is not None
     norm_starts = array("I")
     src_starts = array("I")
-    _append_kept_runs(norm_starts, src_starts, 0, reference, 0, kept_re)
+    _append_kept_runs(norm_starts, src_starts, 0, reference, 0, fast.kept_re)
     return NormalizedText(
         reference=reference,
         text=text,
@@ -533,7 +574,27 @@ def _fast_normalize_no_notes(reference: str, options: Options) -> NormalizedText
     )
 
 
-def normalize(reference: str, options: Options) -> NormalizedText:
+@lru_cache(maxsize=64)
+def _without_markup(options: Options) -> Options:
+    if options.note_open is None and options.annotation_open is None:
+        return options
+    return replace(
+        options,
+        note_open=None,
+        note_close=None,
+        annotation_open=None,
+        annotation_close=None,
+    )
+
+
+def normalize(
+    reference: str,
+    options: Options,
+    *,
+    _notes: Sequence[tuple[int, int, str]] | None = None,
+) -> NormalizedText:
+    if _notes is not None and not _notes:
+        options = _without_markup(options)
     if (
         options.variants is None
         and options.variation_selectors == "keep"
@@ -547,6 +608,13 @@ def normalize(reference: str, options: Options) -> NormalizedText:
         and not _has_markup(reference, options)
     ):
         return identity(reference)
+    if (
+        _notes
+        and len(_notes) < 64
+        and options.variants is None
+        and options.variation_selectors == "keep"
+    ):
+        return _normalize_python(reference, options, _notes=_notes)
     if native is not None and (
         options.variants is not None
         or options.variation_selectors == "delete"
@@ -559,7 +627,7 @@ def normalize(reference: str, options: Options) -> NormalizedText:
             pass
         except ValueError as error:
             raise NormalizationError(str(error)) from None
-    return _normalize_python(reference, options)
+    return _normalize_python(reference, options, _notes=_notes)
 
 
 def _normalize_native(reference: str, options: Options) -> NormalizedText:
@@ -587,8 +655,13 @@ def _normalize_native(reference: str, options: Options) -> NormalizedText:
     )
 
 
-def _normalize_python(reference: str, options: Options) -> NormalizedText:
-    notes = _python_note_spans(reference, options)
+def _normalize_python(
+    reference: str,
+    options: Options,
+    *,
+    _notes: Sequence[tuple[int, int, str]] | None = None,
+) -> NormalizedText:
+    notes = _python_note_spans(reference, options) if _notes is None else _notes
     if not notes:
         fast = _fast_normalize_no_notes(reference, options)
         if fast is not None:
@@ -597,8 +670,9 @@ def _normalize_python(reference: str, options: Options) -> NormalizedText:
     removed: list[tuple[int, int, int]] = []
     attached: list[tuple[int, int, int]] = []
     spans: _RunSpans | _UnitSpans
-    if spec_trans is not None:
-        trans, kept_re = spec_trans
+    if not spec_trans.has_expanding(reference):
+        trans = spec_trans.trans
+        kept_re = spec_trans.kept_re
         chunks: list[str] = []
         norm_starts = array("I")
         src_starts = array("I")

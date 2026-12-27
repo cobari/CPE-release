@@ -8,7 +8,6 @@ See docs/research/uigwe-search-window.md for the checked form and rights.
 from __future__ import annotations
 
 import re
-import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable
@@ -21,6 +20,7 @@ from cpe.http import (
     RateLimitedSearchClient,
     has_unsafe_query_chars,
 )
+from cpe.http import Transport as Transport
 
 BASE = "https://www.museum.go.kr/uigwe"
 SEARCH_URL = BASE + "/search/search"
@@ -29,7 +29,6 @@ MAX_CHARS = 80
 MAX_BYTES = 2 * 1024 * 1024
 MAX_SNIPPET = 600
 FORBIDDEN = """+-|{}()@"'?*/\\[]<>=!~^:$&%_#"""
-Transport = Callable[[urllib.request.Request, float], bytes]
 _ACTION = re.compile(
     r"javascript:goView\('c','(uig_[0-9]{3})','([^']{1,80})',"
     r"'(uig_[0-9]{3}(?:_[0-9]{4}){1,4})'\);?"
@@ -208,25 +207,6 @@ class UigweClient(RateLimitedSearchClient):
     _require_https = True
     _max_redirects = 0
     _redirect_handler = NoRedirectHandler
-
-    def __init__(
-        self,
-        transport: Transport | None = None,
-        *,
-        min_interval: float = 1.0,
-        max_calls: int = 30,
-        timeout: float = 30.0,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self._init_session(
-            transport,
-            min_interval=min_interval,
-            max_calls=max_calls,
-            timeout=timeout,
-            clock=clock,
-            sleep=sleep,
-        )
 
     def search(
         self, term: str, checkpoint: Callable[[], None] | None = None

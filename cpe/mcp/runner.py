@@ -76,8 +76,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         choices=(*IMPORT_PROVIDERS, "all"),
         help=(
             "allow an import provider or all. Network providers need Internet. "
-            "cbeta, nikh-partial and dunhuang read host-readable XML files. "
-            "Local file/directory/Word imports use --read-root/--write-root. "
+            "cbeta, nikh-partial, dunhuang, dmct and shijing-net read local XML files. "
+            "Local file and folder imports use --read-root/--write-root. "
             "No imports enabled by default"
         ),
     )

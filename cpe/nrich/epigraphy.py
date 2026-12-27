@@ -7,10 +7,8 @@ See docs/research/nrich-epigraphy-search.md for the verified public form.
 from __future__ import annotations
 
 import re
-import time
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from cpe.cancellation import Checkpoint
@@ -18,9 +16,10 @@ from cpe.html_tree import HtmlTree, Node
 from cpe.http import (
     DEFAULT_USER_AGENT,
     NoRedirectHandler,
-    RateLimitedSearchClient,
+    PositionalSearchClient,
     has_unsafe_query_chars,
 )
+from cpe.http import Transport as Transport
 from cpe.nrich import portal
 
 HOST = "portal.nrich.go.kr"
@@ -34,7 +33,6 @@ FORBIDDEN = '|{}()@?*"'
 _DETAIL = re.compile(r"/kor/ksmUsrView\.do\?menuIdx=584&ksm_idx=([1-9][0-9]{0,9})")
 _HEADINGS = ("글번호", "명칭", "시대", "판독/해석문", "이미지")
 _LAYERS = re.compile(r"(?:\[판독\])?(?:\[해석\])?")
-Transport = Callable[[urllib.request.Request, float], bytes]
 
 
 class NrichEpigraphyError(RuntimeError):
@@ -164,7 +162,7 @@ def parse(raw: bytes, term: str) -> EpigraphyResult:
     return EpigraphyResult(items, total)
 
 
-class NrichEpigraphyClient(RateLimitedSearchClient):
+class NrichEpigraphyClient(PositionalSearchClient):
     """Submit one keyword to the portal's default all-fields search."""
 
     _user_agent = DEFAULT_USER_AGENT
@@ -174,24 +172,6 @@ class NrichEpigraphyClient(RateLimitedSearchClient):
     _allowed_hosts = (HOST,)
     _redirect_handler = NoRedirectHandler
     _reentrant_lock = True
-
-    def __init__(
-        self,
-        transport: Transport | None = None,
-        min_interval: float = 1.0,
-        max_calls: int = 30,
-        timeout: float = 30.0,
-        clock: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> None:
-        self._init_session(
-            transport,
-            min_interval=min_interval,
-            max_calls=max_calls,
-            timeout=timeout,
-            clock=clock,
-            sleep=sleep,
-        )
 
     def search(self, term: str, checkpoint: Checkpoint = None) -> EpigraphyResult:
         if (

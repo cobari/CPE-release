@@ -22,8 +22,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
 
-from cpe.html_tree import strip_html_tags
+from cpe.html_tree import FieldMarkup, strip_html_tags
 from cpe.http import RateLimitedSearchClient, has_unsafe_query_chars
+from cpe.http import Transport as Transport
 from cpe.http import open_url as open_url
 
 SEARCH_URL = "https://sillok.history.go.kr/search/searchResultList.do"
@@ -32,7 +33,6 @@ PAGE_SIZE = 50
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 AGENT = "classic-pattern-explorer (research tool; personal non-commercial use)"
 
-Transport = Callable[[urllib.request.Request, float], bytes]
 _COUNT_W = re.compile(r'name=["\']countW["\']\s+value=["\']([0-9]+)["\']')
 _GO_VIEW = re.compile(r"javascript:goView\('([A-Za-z0-9_]+)',\s*\d+\);")
 
@@ -81,6 +81,7 @@ class _SillokResults(HTMLParser):
         self._in_subject = False
         self._subject_done = False
         self._in_text = False
+        self._markup = FieldMarkup()
         self._title_parts: list[str] = []
         self._snippet_parts: list[str] = []
 
@@ -89,12 +90,16 @@ class _SillokResults(HTMLParser):
         self._in_subject = False
         self._subject_done = False
         self._in_text = False
+        self._markup.reset()
         self._title_parts.clear()
         self._snippet_parts.clear()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if self._done:
             return
+        in_field = self._in_subject or self._in_text
+        if self._markup.start(tag, attrs, in_field=in_field):
+            self._append_field("\n")
         attr_map = {k: v or "" for k, v in attrs}
         if tag == "div":
             classes = attr_map.get("class", "").split()
@@ -124,7 +129,10 @@ class _SillokResults(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if self._done or not self._in_box:
             return
+        if self._markup.end(tag):
+            self._append_field("\n")
         if tag == "a" and self._in_subject:
+            self._markup.reset()
             self._in_subject = False
             self._subject_done = True
         elif tag == "p" and self._in_text:
@@ -144,6 +152,10 @@ class _SillokResults(HTMLParser):
                 self._reset_candidate()
 
     def handle_data(self, data: str) -> None:
+        if not self._markup.hidden:
+            self._append_field(data)
+
+    def _append_field(self, data: str) -> None:
         if self._done or not self._in_box:
             return
         if self._in_subject:
@@ -190,7 +202,7 @@ class SillokClient(RateLimitedSearchClient):
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self._init_session(
+        super().__init__(
             transport,
             min_interval=min_interval,
             max_calls=max_calls,

@@ -34,6 +34,7 @@ from cpe.http import (
     RequestBudgetMixin,
     fetch_bounded_get,
     load_json_response,
+    received_error_code,
 )
 from cpe.local.file_lock import FileBusyError, exclusive
 from cpe.local.txt import InputError, read
@@ -130,9 +131,11 @@ class CtpClient(RequestBudgetMixin):
         except OverflowError:
             raise CtpError("ctp_response_large") from None
         except (OSError, http.client.HTTPException, ValueError) as error:
-            raise CtpError("source_failed", self._redact(str(error))) from None
+            raise CtpError(
+                received_error_code(error), self._redact(str(error))
+            ) from None
         if not isinstance(data, dict):
-            raise CtpError("source_failed", "unexpected response")
+            raise CtpError("source_layout", "unexpected response")
         problem = data.get("error")
         if isinstance(problem, dict):
             code = str(problem.get("code", ""))
@@ -181,7 +184,7 @@ def chapters(
 def _title(data: dict[str, Any]) -> str:
     title = data.get("title", "")
     if not isinstance(title, str):
-        raise CtpError("source_failed", "title must be a source string")
+        raise CtpError("source_layout", "title must be a source string")
     return title
 
 
@@ -198,9 +201,9 @@ def _collect(
     if checkpoint is not None:
         checkpoint()
     if urn in seen:
-        raise CtpError("source_failed", "cyclic subsections")
+        raise CtpError("source_layout", "cyclic subsections")
     if depth > MAX_SUBSECTION_DEPTH:
-        raise CtpError("source_failed", "subsection depth exceeded")
+        raise CtpError("source_layout", "subsection depth exceeded")
     seen.add(urn)
     title = _title(data)
     text = data.get("fulltext")
@@ -208,7 +211,7 @@ def _collect(
         not isinstance(text, list)
         or any(not isinstance(paragraph, str) for paragraph in text)
     ):
-        raise CtpError("source_failed", "fulltext must be a list of source strings")
+        raise CtpError("source_layout", "fulltext must be a list of source strings")
     if isinstance(text, list):
         paragraphs = [p for p in text if p]
         if paragraphs:
@@ -219,10 +222,10 @@ def _collect(
     if not isinstance(subsections, list) or any(
         not isinstance(sub, str) or not sub.startswith("ctp:") for sub in subsections
     ):
-        raise CtpError("source_failed", "subsections must be a list of source URNs")
+        raise CtpError("source_layout", "subsections must be a list of source URNs")
     for sub in subsections:
         if sub in seen:
-            raise CtpError("source_failed", "cyclic subsections")
+            raise CtpError("source_layout", "cyclic subsections")
         _collect(
             sub,
             client.call("gettext", checkpoint=checkpoint, urn=sub),

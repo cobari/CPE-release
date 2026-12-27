@@ -29,16 +29,18 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from cpe.html_tree import strip_html_tags
+from cpe.html_tree import separate_html_tags
 from cpe.http import (
     DEFAULT_USER_AGENT,
     RequestBudget,
     RequestBudgetMixin,
+    SourceError,
     UnsafeRedirectError,
     fetch_bounded_get,
     has_unsafe_query_chars,
     has_xml_dtd_or_entity,
     parse_xml_bounded,
+    received_error_code,
 )
 from cpe.http import SafeRedirectHandler as _HttpSafeRedirectHandler
 
@@ -54,7 +56,7 @@ class CyberseodangCapReached(RuntimeError):
     """The session reached its request cap; nothing more is sent."""
 
 
-class CyberseodangError(RuntimeError):
+class CyberseodangError(SourceError):
     pass
 
 
@@ -62,7 +64,7 @@ def clean_text(raw: str | None) -> str:
     """Strip XML/HTML tags and unescape entities, normalizing whitespace."""
     if not raw:
         return ""
-    stripped = strip_html_tags(raw)
+    stripped = separate_html_tags(raw)
     unescaped = html.unescape(stripped)
     return " ".join(unescaped.split())
 
@@ -186,7 +188,9 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
         require_https=True,
         headers={"User-Agent": AGENT},
         redirect_handler=SafeRedirectHandler,
-        on_overflow=lambda _: CyberseodangError("response exceeded size limit"),
+        on_overflow=lambda _: CyberseodangError(
+            "response exceeded size limit", code="source_large"
+        ),
         on_http_error=lambda error: CyberseodangError(str(error)),
         on_value_error=lambda error: CyberseodangError(str(error)),
     )
@@ -194,36 +198,51 @@ def urllib_transport(url: str, params: dict[str, Any], timeout: float) -> bytes:
 
 def parse_response(raw: bytes, page: int = 1) -> dict[str, Any]:
     if len(raw) > MAX_RESPONSE_BYTES:
-        raise CyberseodangError("response exceeded size limit")
+        raise CyberseodangError("response exceeded size limit", code="source_large")
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as error:
-        raise CyberseodangError(f"malformed XML UTF-8 encoding: {error}") from None
+        raise CyberseodangError(
+            f"malformed XML UTF-8 encoding: {error}", code="source_layout"
+        ) from None
 
     if "\x00" in text:
-        raise CyberseodangError("malformed XML: NUL bytes are forbidden")
+        raise CyberseodangError(
+            "malformed XML: NUL bytes are forbidden", code="source_layout"
+        )
 
     if has_xml_dtd_or_entity(text):
         raise CyberseodangError(
-            "DOCTYPE and entity declarations are forbidden in API response"
+            "DOCTYPE and entity declarations are forbidden in API response",
+            code="source_layout",
         )
     try:
         root = parse_xml_bounded(text)
     except (ET.ParseError, ValueError) as error:
-        raise CyberseodangError(f"malformed XML: {error}") from None
+        raise CyberseodangError(
+            f"malformed XML: {error}", code="source_layout"
+        ) from None
     if root.tag != "root":
-        raise CyberseodangError(f"unexpected root element: {root.tag}")
+        raise CyberseodangError(
+            f"unexpected root element: {root.tag}", code="source_layout"
+        )
 
     info_el = root.find("info")
     if info_el is None:
-        raise CyberseodangError("missing <info> element in API response")
+        raise CyberseodangError(
+            "missing <info> element in API response", code="source_layout"
+        )
 
     total_el = info_el.find("total")
     if total_el is None:
-        raise CyberseodangError("missing <total> element in API response")
+        raise CyberseodangError(
+            "missing <total> element in API response", code="source_layout"
+        )
     total_text = (total_el.text or "").strip()
     if not re.fullmatch(r"[0-9]{1,9}", total_text):
-        raise CyberseodangError(f"invalid total count: {total_text!r}")
+        raise CyberseodangError(
+            f"invalid total count: {total_text!r}", code="source_layout"
+        )
     total = int(total_text)
 
     items_el = root.find("items")
@@ -268,10 +287,13 @@ def parse_response(raw: bytes, page: int = 1) -> dict[str, Any]:
     # total.
     offset = (page - 1) * PAGE_SIZE
     if items and offset + len(items) > total:
-        raise CyberseodangError("unexpected result layout: items exceed the total")
+        raise CyberseodangError(
+            "unexpected result layout: items exceed the total", code="source_layout"
+        )
     if not items and offset < total:
         raise CyberseodangError(
-            f"unexpected result layout: total {total} but no usable items"
+            f"unexpected result layout: total {total} but no usable items",
+            code="source_layout",
         )
     return {"total": total, "items": items}
 
@@ -324,7 +346,9 @@ class CyberseodangClient(RequestBudgetMixin):
                 ValueError,
                 OverflowError,
             ) as error:
-                raise CyberseodangError(str(error)) from None
+                raise CyberseodangError(
+                    str(error), code=received_error_code(error)
+                ) from None
 
             return parse_response(raw, page)
 
