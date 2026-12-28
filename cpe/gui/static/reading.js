@@ -353,8 +353,10 @@
     feedback.textContent = "";
     if (preview.hidden) return;
     const result = buildPatternExpression();
-    previewError.textContent = result.errorKey ? t(result.errorKey, result.errorVars) : "";
-    previewError.hidden = !result.errorKey;
+    // Stays rendered while empty, or its message is not reliably announced; the
+    // same message is not written again for every key.
+    const error = result.errorKey ? t(result.errorKey, result.errorVars) : "";
+    if (previewError.textContent !== error) previewError.textContent = error;
     copy.hidden = copy.disabled = expression.hidden = !result.expression;
     expression.value = result.expression || "";
   }

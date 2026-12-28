@@ -314,6 +314,8 @@ summary { min-height: 24px; }
 #pattern-file-hint { flex: 1 1 12em; }
 #pattern-file-hint, #pattern-preset-start { margin: 0; font-size: var(--control-type); color: var(--muted); }
 #pattern-preview-error { margin: 0; color: var(--danger); overflow-wrap: anywhere; }
+/* Empty, it takes no row or gap but stays in the accessibility tree. */
+#pattern-preview-error:empty { position: absolute; }
 .pattern-panel { background: var(--surface-canvas); padding: var(--field-gap); border: 1px solid var(--border-subtle); border-radius: 10px; }
 .pattern-panel[hidden], .pattern-panel [hidden] { display: none; }
 .pattern-panel :is(input, select):not(#expression) { background: var(--surface-primary); }

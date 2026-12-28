@@ -2,7 +2,7 @@
   "version": "5.1",
   "tag": "v5.1",
   "source_repository": "https://github.com/cobari/CPE-release",
-  "source_commit": "1ad5dbdbc261c5493a2eb4464cc0d17e4c3b788e",
+  "source_commit": "2cf604c57ae2e079f116d1210480f4f8acff1de1",
   "interface_languages": [
     "ko",
     "ja",
@@ -12,7 +12,7 @@
     "en"
   ],
   "online_source_connections": 35,
-  "published": false,
+  "published": true,
   "source_working_tree_modified": false,
   "source_snapshot": {
     "CITATION.cff": "9b39e9ec3ca16d9981efc72883db2904781ad0fa98d8f60f13db017ad09b8400",
@@ -123,12 +123,12 @@
     "cpe/gui/sinoryukyu.py": "5933b57d70298646c3965bd8b547d0050da9afbe17a2eef969bf6db89d19a0a2",
     "cpe/gui/sort_scope.py": "017313a4b4efff2cf948f0369cf29b3ce2238cb73844da310a93496e8b8f218c",
     "cpe/gui/static/app.js": "8e90c45f73c979fb9bf5dd89d0ca082b55b9a6f8748b74bcfa45a220c782cf04",
-    "cpe/gui/static/index.html": "febf6a56171bd4c88537a0cff900fa44ebb52103b49e3ae282404042829b415e",
-    "cpe/gui/static/reading.js": "b923efb15147bfb9f15d8e2a11c4b966ce77ee9cde3ae8e9ec50edad165497e4",
+    "cpe/gui/static/index.html": "29271b1e4f171853338ed9f655bb954fafb8a39b2083479e7b10e76af8f92c76",
+    "cpe/gui/static/reading.js": "b353945388b416b297799d9a74c71006b9e1d3370f8c1a0886d8ffb036aff84f",
     "cpe/gui/static/result-state.js": "9b5c817c032c74854dc38d4545fe1b9f660e85070d71187672850e68a4dc1f99",
     "cpe/gui/static/review.js": "28b7346007d95f38cd8988977b993d5dee30a6a53e91cdcc1fd3ec8368cefde0",
     "cpe/gui/static/search-lifecycle.js": "64c6c4ff64fbfa890637cb26e8baeca30c77b3eb114ba5e522f231cfb3b7d3aa",
-    "cpe/gui/static/style.css": "9a2f9978d6cecd7957967780ef695eeb11a483ee5ac3d9cca0429787b871f469",
+    "cpe/gui/static/style.css": "b891ad41bd129435f3ffdf5dd61b37401f9e8a005caab54480d28fc3bcff0aea",
     "cpe/gui/thdl.py": "453453d35dd2a90aad7323d6b04073edd623a4e96235023d276a163bae6a9be7",
     "cpe/gui/uigwe.py": "896b018678f73b26bc6782b8da9a67c239eeca41fca24e972a8117e0ab948e65",
     "cpe/gui/waks.py": "faf92a4134aedfe47e9f546aa8dd76d9d4464eacf29d6141174599e26f739774",
@@ -336,18 +336,19 @@
       "ships"
     ]
   },
-  "binary_source_commit": "1ad5dbdbc261c5493a2eb4464cc0d17e4c3b788e",
+  "binary_source_commit": "2cf604c57ae2e079f116d1210480f4f8acff1de1",
   "release_url": "https://github.com/cobari/CPE-release/releases/tag/v5.1",
+  "released_on": "2026-12-28",
   "executables": {
     "cpe-gui.exe": {
-      "sha256": "ad2edac6a3978743e88b41fa148184f91642917a1b83d7d239f8ff2a13579b3d",
-      "bytes": 17400663,
-      "source_commit": "1ad5dbdbc261c5493a2eb4464cc0d17e4c3b788e"
+      "sha256": "1776cb61e9b3d22b47c7780e4970aab98cd113ba9156b0145a0305e42f63a9ed",
+      "bytes": 17399563,
+      "source_commit": "2cf604c57ae2e079f116d1210480f4f8acff1de1"
     },
     "cpe-mcp.exe": {
-      "sha256": "76e997631b7b072c5cfdf622f4e6bab14c9c4133c294a521e93bce15ed04b9bb",
-      "bytes": 21956621,
-      "source_commit": "1ad5dbdbc261c5493a2eb4464cc0d17e4c3b788e"
+      "sha256": "922d7b2cd5be329950dc51a251ba8c888ab65bf0a60ddb3754962d809b5bb151",
+      "bytes": 21956265,
+      "source_commit": "2cf604c57ae2e079f116d1210480f4f8acff1de1"
     }
   }
 }

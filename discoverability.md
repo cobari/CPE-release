@@ -94,7 +94,7 @@ The repository description, topics and website for v5.1 are listed below.
 
 ## Release updates and Zenodo DOI checklist
 
-[CPE 5.0](https://github.com/cobari/CPE-release/releases/tag/v5.0) was released on 2026-12-20.
+[CPE 5.1](https://github.com/cobari/CPE-release/releases/tag/v5.1) was released on 2026-12-28.
 The [release manifest](release.json) records the source snapshot, Windows
 verification scope and executable hashes.
 Use this checklist when preparing a subsequent release.
